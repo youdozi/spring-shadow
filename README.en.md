@@ -339,24 +339,33 @@ Build again after adding the profile files. The commands use OpenSSL to generate
   export SHADOW_TARGET_TOKEN
   jar=target/shadow-quote-0.0.1-SNAPSHOT.jar
 
-  java -jar "$jar" --spring.profiles.active=remote-target &
+  target_log=$(mktemp "${TMPDIR:-/tmp}/shadow-quote-target.XXXXXX")
+  java -jar "$jar" --spring.profiles.active=remote-target >"$target_log" 2>&1 &
   target_pid=$!
-  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true' EXIT
+  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true; rm -f "$target_log"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   printf 'TARGET PID %s\n' "$target_pid"
 
-  for attempt in $(seq 1 30); do
-    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 \
-      http://127.0.0.1:18842/_shadow/v1/compare) || status=000
-    if [ "$status" = 405 ]; then
-      break
+  elapsed=0
+  while kill -0 "$target_pid" 2>/dev/null; do
+    if grep -F 'Started QuoteApplication' "$target_log" &&
+      kill -0 "$target_pid" 2>/dev/null; then
+      java -jar "$jar" --spring.profiles.active=remote-source
+      exit "$?"
     fi
-    kill -0 "$target_pid"
+    [ "$elapsed" -lt 30 ] || break
     sleep 1
+    elapsed=$((elapsed + 1))
   done
-  [ "$status" = 405 ]
-  java -jar "$jar" --spring.profiles.active=remote-source
+
+  printf '%s\n' 'TARGET startup could not be confirmed within 30 seconds.' >&2
+  cat "$target_log" >&2
+  exit 1
 )
 ```
+
+SOURCE starts only after `Started QuoteApplication` appears in the new TARGET’s temporary log and its PID is still alive. If TARGET exits first or startup cannot be confirmed within 30 seconds, the command prints the TARGET log and exits.
 
 Wait for SOURCE to log `Started QuoteApplication` and send the same curl request. The body still shows 45,000 KRW, and the SOURCE report ends in `remote=true`. To observe candidate unavailability, stop the printed TARGET PID with `kill <TARGET_PID>` from another terminal and repeat the request. The SOURCE still returns HTTP 200 and the original quote.
 
@@ -364,7 +373,7 @@ Wait for SOURCE to log `Started QuoteApplication` and send the same curl request
 quote-shadow operation=order-quote status=REMOTE_TRANSPORT_FAILED final=- steps=[] remote=true
 ```
 
-Ctrl+C stops SOURCE and cleans up TARGET. To try disabled mode, start the app again as shown below. The same request returns the original quote without a comparison report.
+Ctrl+C stops SOURCE and any remaining TARGET process and removes the temporary log. To try disabled mode, start the app again as shown below. The same request returns the original quote without a comparison report.
 
 ```sh
 java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar --shadow.enabled=false

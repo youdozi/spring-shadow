@@ -339,24 +339,33 @@ shadow:
   export SHADOW_TARGET_TOKEN
   jar=target/shadow-quote-0.0.1-SNAPSHOT.jar
 
-  java -jar "$jar" --spring.profiles.active=remote-target &
+  target_log=$(mktemp "${TMPDIR:-/tmp}/shadow-quote-target.XXXXXX")
+  java -jar "$jar" --spring.profiles.active=remote-target >"$target_log" 2>&1 &
   target_pid=$!
-  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true' EXIT
+  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true; rm -f "$target_log"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
   printf 'TARGET PID %s\n' "$target_pid"
 
-  for attempt in $(seq 1 30); do
-    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 \
-      http://127.0.0.1:18842/_shadow/v1/compare) || status=000
-    if [ "$status" = 405 ]; then
-      break
+  elapsed=0
+  while kill -0 "$target_pid" 2>/dev/null; do
+    if grep -F 'Started QuoteApplication' "$target_log" &&
+      kill -0 "$target_pid" 2>/dev/null; then
+      java -jar "$jar" --spring.profiles.active=remote-source
+      exit "$?"
     fi
-    kill -0 "$target_pid"
+    [ "$elapsed" -lt 30 ] || break
     sleep 1
+    elapsed=$((elapsed + 1))
   done
-  [ "$status" = 405 ]
-  java -jar "$jar" --spring.profiles.active=remote-source
+
+  printf '%s\n' 'TARGET startup could not be confirmed within 30 seconds.' >&2
+  cat "$target_log" >&2
+  exit 1
 )
 ```
+
+새 TARGET의 전용 임시 로그에 `Started QuoteApplication`이 표시되고 해당 PID가 살아 있을 때만 SOURCE를 시작합니다. TARGET이 먼저 종료되거나 30초 안에 기동을 확인하지 못하면 TARGET 로그를 출력하고 종료합니다.
 
 SOURCE에 `Started QuoteApplication`이 표시되면 같은 curl 요청을 보냅니다. 응답은 45,000원이고 SOURCE 보고에는 `remote=true`가 표시됩니다. 후보 연결 실패를 확인하려면 다른 터미널에서 출력된 PID에 `kill <TARGET_PID>`를 실행한 뒤 같은 요청을 보냅니다. SOURCE는 HTTP 200과 기존 견적을 반환합니다.
 
@@ -364,7 +373,7 @@ SOURCE에 `Started QuoteApplication`이 표시되면 같은 curl 요청을 보�
 quote-shadow operation=order-quote status=REMOTE_TRANSPORT_FAILED final=- steps=[] remote=true
 ```
 
-Ctrl+C로 SOURCE를 종료하면 남아 있는 TARGET도 종료됩니다. 비교를 끈 상태를 확인하려면 다음 명령으로 새로 실행합니다. 같은 요청에 기존 견적을 반환하며 비교 보고는 생성되지 않습니다.
+Ctrl+C로 SOURCE를 종료하면 남아 있는 TARGET도 종료되고 임시 로그가 삭제됩니다. 비교를 끈 상태를 확인하려면 다음 명령으로 새로 실행합니다. 같은 요청에 기존 견적을 반환하며 비교 보고는 생성되지 않습니다.
 
 ```sh
 java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar --shadow.enabled=false
