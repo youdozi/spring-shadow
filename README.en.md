@@ -85,10 +85,10 @@ Stop the server with Ctrl+C.
 
 CI runs the full Maven build and tests on Linux. It checks the order REST flow in LOCAL and in separate REMOTE JVMs, including HTTP 200 and 400, disabled comparisons, and TARGET pause and shutdown. It also verifies the existing order samples’ comparisons, contracts, method and bean bindings, and the validation sample’s HTML reports and metrics.
 
-To reproduce the checks locally, use JDK 21, Maven 3.9 or later, and Python 3.13 in a POSIX shell at the project root.
+CI resolves dependencies through Google Cloud’s Maven Central mirror. To reproduce the checks locally, use JDK 21, Maven 3.9 or later, and Python 3.13 in a POSIX shell at the project root.
 
 ```sh
-mvn --batch-mode --no-transfer-progress clean verify
+mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
 python3 order-rest-sample/scripts/verify-http.py
 python3 scripts/verify-local-shadow.py
 python3 scripts/verify-remote.py --warmup 2 --runs 5

@@ -85,10 +85,10 @@ Ctrl+C로 서버를 종료합니다.
 
 Linux에서 전체 Maven 빌드와 테스트, 주문 REST의 LOCAL·별도 JVM REMOTE 흐름(HTTP 200/400, 비교 비활성, TARGET 일시 정지·종료)을 검증합니다. 기존 주문 예제의 비교, 계약, 메서드·빈 바인딩과 검증 예제의 HTML 보고서 및 지표도 확인합니다.
 
-로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
+CI는 의존성을 Google Cloud의 Maven Central 미러에서 받습니다. 로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
 
 ```sh
-mvn --batch-mode --no-transfer-progress clean verify
+mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
 python3 order-rest-sample/scripts/verify-http.py
 python3 scripts/verify-local-shadow.py
 python3 scripts/verify-remote.py --warmup 2 --runs 5

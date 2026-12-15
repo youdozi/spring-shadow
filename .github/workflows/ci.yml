@@ -37,7 +37,7 @@ jobs:
           python-version: '3.13'
 
       - name: Build and run Maven tests
-        run: mvn --batch-mode --no-transfer-progress clean verify
+        run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
 
       - name: Verify order REST in LOCAL and REMOTE
         run: python3 order-rest-sample/scripts/verify-http.py
