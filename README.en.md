@@ -2,82 +2,485 @@
 
 [한국어](README.md) · [User guide](docs/guide.en.md)
 
-Spring Shadow runs an existing implementation (AS-IS) and its proposed replacement (TO-BE) with the same input so you can compare results and execution times. The caller receives the existing implementation’s result or exception. For sampled requests, separate threads handle candidate execution and comparison reporting. **LOCAL** runs the candidate in the same JVM. **REMOTE** runs it in a separate TARGET JVM.
+Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-BE) using the same input. The caller receives the existing implementation’s result or exception. After an existing call succeeds and is sampled, Shadow runs the candidate and delivers a comparison report asynchronously. The example below returns an order quote of **45,000 KRW** while reporting a shipping discrepancy that would have raised the candidate’s quote to **48,000 KRW**.
 
-## Requirements
+## Choose a setup
 
-Use JDK 21 and Maven 3.9 or later. This source tree uses Spring Boot 4.2.0. The HTTP example uses curl, the REMOTE example uses OpenSSL, and the automated HTTP checks need a POSIX environment with Python 3.10 or later.
+| Goal | Setup |
+| --- | --- |
+| Try the bundled REST sample | Run the example below with its existing configuration. |
+| Compare two Java implementations in one app | Use **LOCAL** and pass both calculations to `Shadow.compare`. |
+| Compare in a separate JVM | Use **REMOTE SOURCE** for the existing request path and **REMOTE TARGET** for the candidate. The built-in transport uses loopback. |
+| Measure a method or an item in a loop | Use `@ShadowStep` for a Spring-proxied method called once per side, or `Trace.step` with a repeat key for each item. |
 
-The development version in this tree is `0.1.0-SNAPSHOT`. To use the starter in another app, install it into your local Maven repository from the project root. The bundled examples can run directly from the Maven multi-module build below.
+[Install](#install) · [Connect the order services](#connect-the-order-services) · [Run LOCAL and REMOTE](#run-local-and-remote) · [Annotations and contracts](#annotations-and-contracts) · [Spring beans](#spring-beans) · [Troubleshooting](#troubleshooting) · [Regression tests](#regression-tests)
+
+## Install
+
+Use JDK 21 and Maven 3.9 or later. This source tree uses Spring Boot 4.2.0 and the development version `0.1.0-SNAPSHOT`. Install the starter from the Spring Shadow repository root before building a separate app.
 
 ```sh
 mvn -pl shadow-spring-boot-starter -am install
 ```
 
-Add the coordinates from this source tree to the other Spring Boot app’s `pom.xml`.
-
-```xml
-<dependency>
-    <groupId>local.shadow</groupId>
-    <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-</dependency>
-```
-
-## Minimal LOCAL call
-
-Enable comparison in your app’s `application.yml`. The starter defaults to `shadow.enabled=false` and `LOCAL` mode.
-
-```yaml
-shadow:
-  enabled: true
-```
-
-Inject `local.shadow.Shadow` into a Spring bean and pass two calculations that capture immutable input.
-
-```java
-int amount = 100;
-int payable = shadow.compare("price", () -> amount - 10, () -> amount - 11);
-```
-
-`payable` is 90. The default collector logs `shadow status=COMPARED` and `mismatches=1` asynchronously. When disabled, Shadow runs only the first calculation.
-
-## Order REST example
-
-Build and run the example from the project root. The example enables LOCAL comparison and listens on loopback port 18841.
+The bundled example can be run directly from the same repository root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
 
 ```sh
 mvn -pl order-rest-sample -am package
 java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
 ```
 
-Once the log shows `Started OrderRestApplication`, send a quote request from another terminal.
+## Connect the order services
+
+Create a separate directory named `shadow-quote` with the files below. When a member buys two items at 25,000 KRW each, both calculations apply a discount of 5,000 KRW. The existing service checks the 50,000 KRW free-shipping threshold before the discount. The candidate checks it after the discount and charges 3,000 KRW. Both services only calculate values. Keep writes, messages and other side effects on the existing request path.
+
+<details>
+<summary>pom.xml and complete Spring Boot application</summary>
+
+`pom.xml`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+    <groupId>example</groupId>
+    <artifactId>shadow-quote</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <properties>
+        <java.version>21</java.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>local.shadow</groupId>
+            <artifactId>shadow-spring-boot-starter</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+```
+
+`src/main/java/example/quote/QuoteApplication.java`
+
+```java
+package example.quote;
+
+import java.util.Map;
+import java.util.function.ToLongFunction;
+
+import local.shadow.ReportCollector;
+import local.shadow.Shadow;
+import local.shadow.ShadowStep;
+import local.shadow.boot.RemoteContract;
+import local.shadow.boot.RemoteSource;
+import local.shadow.boot.RemoteTargetOperation;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@SpringBootApplication
+public class QuoteApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(QuoteApplication.class, args);
+    }
+
+    public record Order(int unitPrice, int quantity, boolean member) {
+        public Order {
+            if (unitPrice < 1 || unitPrice > 1_000_000 || quantity < 1 || quantity > 100) {
+                throw new IllegalArgumentException("Order is outside the allowed range");
+            }
+        }
+
+        Map<String, Long> fields() {
+            return Map.of("unit-price", (long) unitPrice, "quantity", (long) quantity,
+                    "member", member ? 1L : 0L);
+        }
+
+        static Order decode(Map<String, Long> fields) {
+            long member = fields.get("member");
+            if (member != 0 && member != 1) {
+                throw new IllegalArgumentException("Invalid membership flag");
+            }
+            return new Order(Math.toIntExact(fields.get("unit-price")),
+                    Math.toIntExact(fields.get("quantity")), member == 1);
+        }
+    }
+
+    public record Quote(long payable, String currency) {}
+
+    public interface Shipping {
+        long fee(long subtotal, long discount);
+    }
+
+    public static class ExistingShipping implements Shipping {
+        @Override
+        @ShadowStep(name = "shipping")
+        public long fee(long subtotal, long discount) {
+            return subtotal >= 50_000 ? 0 : 3_000;
+        }
+    }
+
+    public static class CandidateShipping implements Shipping {
+        @Override
+        @ShadowStep(name = "shipping")
+        public long fee(long subtotal, long discount) {
+            return subtotal - discount >= 50_000 ? 0 : 3_000;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class QuoteConfiguration {
+        @Bean
+        Shipping existingShipping() {
+            return new ExistingShipping();
+        }
+
+        @Bean
+        Shipping candidateShipping() {
+            return new CandidateShipping();
+        }
+
+        @Bean
+        @Profile("!remote-target")
+        ToLongFunction<Order> quote(Shadow shadow, ObjectProvider<RemoteSource> sourceProvider,
+                                    ObjectProvider<RemoteContract> contracts,
+                                    @Qualifier("existingShipping") Shipping existing,
+                                    @Qualifier("candidateShipping") Shipping candidate) {
+            var baseline = priceWith(existing);
+            RemoteSource source = sourceProvider.getIfAvailable();
+            if (source != null) {
+                var calculation = source.register(contracts.getObject(), Order::fields, baseline);
+                return calculation::compare;
+            }
+            var replacement = priceWith(candidate);
+            return order -> shadow.compare("order-quote", order, baseline, replacement);
+        }
+
+        @Bean
+        @Profile("remote-target")
+        @ConditionalOnProperty(prefix = "shadow", name = "enabled", havingValue = "true")
+        RemoteTargetOperation<Order, Long> quoteCandidate(RemoteContract contract,
+                                                          @Qualifier("candidateShipping") Shipping candidate) {
+            return new RemoteTargetOperation<>(contract, Order::decode, priceWith(candidate));
+        }
+
+        @Bean
+        @Profile("!remote-target")
+        ReportCollector quoteReports() {
+            var log = LoggerFactory.getLogger("example.quote.report");
+            return report -> log.info("quote-shadow operation={} status={} final={} steps={} remote={}",
+                    report.operation(), report.status(),
+                    report.finalCheck() == null ? "-" : report.finalCheck().value(),
+                    report.steps().stream().map(step -> step.key().stepId() + "=" + step.value()).toList(),
+                    report.comparisonId() != null);
+        }
+
+        private static Shadow.Operation<Order, Long, RuntimeException> priceWith(Shipping shipping) {
+            return (order, trace) -> {
+                long subtotal = (long) order.unitPrice() * order.quantity();
+                long discount = order.member() ? subtotal / 10 : 0;
+                long fee = shipping.fee(subtotal, discount);
+                return subtotal - discount + fee;
+            };
+        }
+    }
+
+    @RestController
+    @Profile("!remote-target")
+    static class QuoteController {
+        private final ToLongFunction<Order> quote;
+
+        QuoteController(ToLongFunction<Order> quote) {
+            this.quote = quote;
+        }
+
+        @PostMapping("/orders/quote")
+        Quote quote(@RequestBody Order order) {
+            return new Quote(quote.applyAsLong(order), "KRW");
+        }
+    }
+}
+```
+
+</details>
+
+`src/main/resources/application.yml` enables LOCAL with a 100% sample rate for this example. The starter defaults to disabled, LOCAL, a sample rate of `1.0`, and a comparison timeout of `250ms`.
+
+```yaml
+server:
+  address: 127.0.0.1
+  port: 18841
+shadow:
+  enabled: true
+  mode: LOCAL
+  sample-rate: 1.0
+  timeout: 2s
+  contract-location: classpath:order-quote-shadow.yml
+```
+
+`src/main/resources/order-quote-shadow.yml` declares the operation ID, contract version, input schema version, comparison modes and required shipping step. Both JVMs use this same file in REMOTE. Copy it into the app’s resources. `classpath:` reads bundled resources, while relative `file:` paths resolve from the JVM’s working directory.
+
+```yaml
+operation: order-quote
+version: 1
+schemaVersion: 1
+absoluteToleranceNanos: 0
+relativeTolerance: 0.0
+inputs:
+  - {id: unit-price, type: INT64, unit: KRW}
+  - {id: quantity, type: INT64, unit: count}
+  - {id: member, type: INT64, unit: flag}
+final: {mode: VALUE, type: INT64, unit: KRW}
+steps:
+  - {id: shipping, required: true, mode: VALUE, type: INT64, unit: KRW}
+```
+
+LOCAL compares Java values and uses the configured comparator. The YAML’s `INT64` and units do not validate or convert LOCAL inputs. In REMOTE, the SOURCE encoder sends only the listed fields as signed 64-bit integers. The TARGET decoder reconstructs and validates the immutable record. The default REMOTE value conversion accepts `Integer` or `Long` and normalizes to `Long`. The shared contract sets the modes and tolerances.
+
+## Run LOCAL and REMOTE
+
+### LOCAL
+
+From the separate app’s directory, build the JAR and start it.
+
+```sh
+mvn package
+java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar
+```
+
+Wait for `Started QuoteApplication` and send a request from another terminal.
 
 ```sh
 curl -sS -i http://127.0.0.1:18841/orders/quote \
   -H 'Content-Type: application/json' \
-  -d '{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}'
+  -d '{"unitPrice":25000,"quantity":2,"member":true}'
 ```
 
-The server returns **HTTP 200** with this body.
+HTTP 200 contains the existing quote.
 
 ```json
 {"payable":45000,"currency":"KRW"}
 ```
 
-The existing rule waives shipping because the price before discount reaches 50,000 KRW. The example deliberately makes the candidate apply the threshold after the discount, so it calculates 48,000 KRW. Check the server terminal for the asynchronous report showing the difference in the final amount and shipping.
+The `quoteReports` collector logs the final and shipping verdicts on a report worker.
 
 ```text
-quote-shadow operation=order-quote status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH] remote=false
+quote-shadow operation=order-quote status=COMPARED final=MISMATCH steps=[shipping=MISMATCH] remote=false
 ```
 
-Stop the server with Ctrl+C.
+For a match, send `{"unitPrice":49999,"quantity":1,"member":false}` and check for `52999` and `final=MATCH`. A quantity of `0` yields HTTP 400. Stop LOCAL with Ctrl+C before starting REMOTE.
 
-## Next steps
+### REMOTE
 
-- The guide covers [matching orders and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample), [running TARGET before SOURCE](docs/guide.en.md#run-remote-in-separate-jvms), and [HTML and Grafana reporting](docs/guide.en.md#html-and-grafana).
-- Explore the [order REST sample source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java), the [Maven modules](pom.xml), or the [detailed reference in Korean](README.reference.ko.md). You can use `shadow-core` without Spring.
-- See the [versioning policy](docs/versioning.md), [release procedure](docs/releasing.md), [changelog](CHANGELOG.md), [contribution guide](CONTRIBUTING.md), and [security reporting guide](SECURITY.md).
+The SOURCE profile enables the request app and sets the destination port. The TARGET profile starts Shadow’s loopback listener and disables the Spring web server. `RemoteSource.register` runs once when the SOURCE bean is created. On TARGET, the starter discovers the `RemoteTargetOperation` bean and uses its decoder and candidate callback. With a YAML contract, a registered operation must match its ID, schema version, input fields and step IDs.
+
+<details>
+<summary>REMOTE profile YAML files</summary>
+
+`src/main/resources/application-remote-source.yml`
+
+```yaml
+shadow:
+  mode: REMOTE
+  role: SOURCE
+  target:
+    port: 18842
+```
+
+`src/main/resources/application-remote-target.yml`
+
+```yaml
+spring:
+  main:
+    web-application-type: none
+shadow:
+  mode: REMOTE
+  role: TARGET
+  target:
+    port: 18842
+```
+
+</details>
+
+Build again after adding the profile files. The commands use OpenSSL to generate one token for the two loopback JVMs. TARGET defaults to port `0` (an ephemeral port). The profiles use the same fixed port so SOURCE can find TARGET. In SOURCE settings, an explicit `shadow.target.url` takes precedence over the port and must be `http://127.0.0.1:<port>/_shadow/v1/compare`. The token must contain 32–128 ASCII letters, digits, underscores or hyphens.
+
+```sh
+(
+  set -e
+  SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
+  export SHADOW_TARGET_TOKEN
+  jar=target/shadow-quote-0.0.1-SNAPSHOT.jar
+
+  java -jar "$jar" --spring.profiles.active=remote-target &
+  target_pid=$!
+  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true' EXIT
+  printf 'TARGET PID %s\n' "$target_pid"
+
+  for attempt in $(seq 1 30); do
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 \
+      http://127.0.0.1:18842/_shadow/v1/compare) || status=000
+    if [ "$status" = 405 ]; then
+      break
+    fi
+    kill -0 "$target_pid"
+    sleep 1
+  done
+  [ "$status" = 405 ]
+  java -jar "$jar" --spring.profiles.active=remote-source
+)
+```
+
+Wait for SOURCE to log `Started QuoteApplication` and send the same curl request. The body still shows 45,000 KRW, and the SOURCE report ends in `remote=true`. To observe candidate unavailability, stop the printed TARGET PID with `kill <TARGET_PID>` from another terminal and repeat the request. The SOURCE still returns HTTP 200 and the original quote.
+
+```text
+quote-shadow operation=order-quote status=REMOTE_TRANSPORT_FAILED final=- steps=[] remote=true
+```
+
+Ctrl+C stops SOURCE and cleans up TARGET. To try disabled mode, start the app again as shown below. The same request returns the original quote without a comparison report.
+
+```sh
+java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar --shadow.enabled=false
+```
+
+[Bundled REMOTE guide](docs/guide.en.md#run-remote-in-separate-jvms)
+
+## Annotations and contracts
+
+| Item | Behavior |
+| --- | --- |
+| Import and placement | Import `local.shadow.ShadowStep` and place `@ShadowStep` on a public instance method of a Spring-managed bean. With a JDK proxy, call through the interface. With a class-based proxy, use an overridable method. |
+| `name` | Required. Use the same fixed step ID on both sides, such as `shipping`. Use identifiers without business data. |
+| `mode` | Optional. Import `local.shadow.Mode`. The default is `VALUE`. `TIME` records elapsed time, `BOTH` records both axes, and `OFF` suppresses the observation when selected by the effective policy. |
+| Required steps | The annotation has no required flag. Set `required: true` on the contract step. An optional step omitted on both sides produces no verdict for that step. |
+| Repeated steps | The annotation uses the fixed repeat key `@ShadowStep`. Multiple calls with the same name on one side produce a duplicate. Use `Trace.step(stepId, repeatKey, supplier)` with a stable, distinct key for each item on both sides. |
+| Recording scope | Only a synchronous invocation through a Spring proxy within an active comparison is observed. Self-invocation, directly constructed instances and work on separately created threads bypass recording. Asynchronous return types do not measure the eventual result or completion time. |
+
+Without a YAML contract, `shadow.steps.<name>` takes precedence over the annotation’s mode in LOCAL. An unconfigured annotation falls back to its mode with a 1 ms absolute and 20% relative tolerance. When a contract supplies a step policy, that policy takes precedence over both. Contract-free `Trace.step` calls use the per-step configuration and run the supplier without measuring when its ID has no configured policy.
+
+<details>
+<summary>Explicit steps, per-step YAML and method bindings</summary>
+
+For the same app without Shadow annotations, remove both `@ShadowStep(name = "shipping")` lines and their import. Replace the fee assignment in `priceWith` with the following line. Keep the contract as originally shown. For loops, use an item key instead of the fixed `"order"` and generate the same key for the corresponding item on each side. Record each step through one mechanism.
+
+```java
+long fee = trace.step("shipping", "order", () -> shipping.fee(subtotal, discount));
+```
+
+To try LOCAL without the contract file, remove `shadow.contract-location` and add the following step settings. In contract-free YAML, `shadow.final-check` separately controls the final comparison.
+
+```yaml
+shadow:
+  enabled: true
+  steps:
+    shipping:
+      mode: BOTH
+      absolute-tolerance: 1ms
+      relative-tolerance: 0.20
+```
+
+To check implementation identity in the annotated app, append the following to the original contract YAML. Include every step under both roles. The optional `beanName` adds a check for the named Spring singleton proxy. Omitting it checks only the class and method. LOCAL resolves both roles at startup. In REMOTE each JVM resolves its own role. A direct `Trace.step` capture for a bound step is a binding mismatch.
+
+```yaml
+methodBindings:
+  SOURCE:
+    - id: shipping
+      class: 'example.quote.QuoteApplication$ExistingShipping'
+      beanName: existingShipping
+      method: fee
+      parameters: [long, long]
+  TARGET:
+    - id: shipping
+      class: 'example.quote.QuoteApplication$CandidateShipping'
+      beanName: candidateShipping
+      method: fee
+      parameters: [long, long]
+```
+
+</details>
+
+[Contract details and limits](README.reference.ko.md)
+
+## Spring beans
+
+The starter uses Spring Boot auto-configuration. Add the dependency and inject the beans you need.
+
+| Mode | Starter beans and activation | Application registration |
+| --- | --- | --- |
+| All modes | `Shadow`, a logging `ReportCollector` and a deep-equality `ValueComparator` are supplied when missing. The starter also provides `ExternalHttp`, which uses its own replay settings. | Provide a collector or comparator bean to replace its default. The quote app provides its own collector in LOCAL and SOURCE. |
+| LOCAL | The `Shadow` engine runs both callbacks. The LOCAL contract is loaded when enabled and a path is configured. The annotation advisor is installed when `shadow.enabled=true`. | Inject `Shadow` and call `compare` with the existing and candidate service beans. |
+| REMOTE SOURCE | `RemoteSource` is created when enabled with mode `REMOTE` and role `SOURCE`. When a contract file is configured, the starter supplies `RemoteContract` unless an application bean provides it. The advisor records the SOURCE methods. | Call `RemoteSource.register` once per operation with a contract, input encoder and existing callback. Use the returned calculation to handle requests. |
+| REMOTE TARGET | `RemoteTarget` starts a loopback listener when enabled with mode `REMOTE` and role `TARGET`. The same conditional `RemoteContract` bean is available, and the advisor records TARGET methods. | Provide at least one `RemoteTargetOperation` bean with a contract, decoder and candidate callback. Use a distinct operation ID for each bean. |
+| Optional reporting | A single or primary Micrometer `MeterRegistry` enables metrics when Micrometer is present. `shadow.html-report.enabled=true` enables the HTML observer. The auto-configured `Shadow` invokes these alongside the collector. | Supply a registry or enable HTML as needed. A TARGET capture supplies remote-side metrics when configured. Read pairwise comparison reports on SOURCE. |
+
+Use one collector, comparator or custom contract per injection point, or select a primary bean with `@Primary` when that type has multiple candidates. Duplicate operation IDs fail registration on SOURCE and fail startup on TARGET. In the example, the shipping beans share an interface, so `@Qualifier` identifies the two implementations. Keep the starter’s `Shadow` for contract, metrics and observer wiring. Supplying a custom `Shadow` replaces this wiring and must satisfy the configured candidate-protection and replay settings.
+
+When `shadow.enabled=false`, the starter still provides its fallback `Shadow` bean. It skips the comparison and runs the original callback. The starter does not install its annotation advisor or create REMOTE SOURCE/TARGET infrastructure, and skips loading the LOCAL contract file. The example applies the same enabled condition to the application’s TARGET operation bean so it does not require a contract while disabled.
+
+<details>
+<summary>Register a contract directly or customize report handling</summary>
+
+Add this method inside `QuoteConfiguration` to provide the REMOTE contract explicitly. With the shared YAML still configured, the declaration must satisfy that YAML. Without the YAML, supply matching contracts and comparison settings on both JVMs. Use the `RemoteContract` overload with a value converter if the application returns a type other than the supported numeric values, and project only the intended value.
+
+```java
+@Bean
+@Profile({"remote-source", "remote-target"})
+RemoteContract quoteContract() {
+    return new RemoteContract("order-quote", 1,
+            java.util.Set.of("unit-price", "quantity", "member"), java.util.Set.of("shipping"));
+}
+```
+
+The `quoteReports` bean replaces the starter’s logging collector. `ReportCollector.collect(Report)` receives the operation, status, nullable final check and step results on the report worker. Keep the handler bounded and avoid logging original payloads, credentials or user data. Slow delivery can cause report-capacity skips. Exceptions from the collector count as delivery failures without changing the original response.
+
+</details>
+
+## Troubleshooting
+
+| What you see | What to check |
+| --- | --- |
+| `COMPARED` with `MISMATCH` | Comparison completed, and values differ. Check the final value and each step independently. In this example only the shipping step changes the final value. |
+| No report | Check `shadow.enabled`, sampling, report capacity, and whether the original call returned successfully. Reports arrive asynchronously. |
+| `REQUIRED_STEPS_MISSING` or `STEP_BINDING_MISMATCH` | Check the missing or mismatched side, the step ID, Spring proxy call and declared method or bean. Check repeat keys separately when diagnosing duplicate observations. |
+| `COLLECTION_FAILED` | Check whether the LOCAL operation and step IDs match the contract, and whether measurement stayed on the callback thread and within the configured step limit. |
+| `REMOTE_CONTRACT_MISMATCH` | Compare YAML versions, fields, modes and bindings across both JVMs. Confirm that the registered operations match the local contract. |
+| `REMOTE_TRANSPORT_FAILED` or `REMOTE_PROTOCOL_FAILED` | Check TARGET startup, loopback port, shared token and compatible request/response format. SOURCE still serves the original result. |
+| `CANDIDATE_FAILED`, `TIMED_OUT` or `SATURATED` | Check the candidate exception, timeout or queue capacity. Timeouts request cancellation. A candidate that ignores interruption can continue to occupy a worker. |
+
+[HTML and Grafana reporting](docs/guide.en.md#html-and-grafana) · [Maven modules](pom.xml) · [Detailed reference in Korean](README.reference.ko.md)
+
+`shadow-core` can also be used without Spring. [Core module](shadow-core/pom.xml)
+
+## Project links
+
+[Versioning policy](docs/versioning.md) · [Release procedure](docs/releasing.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Reporting security issues](SECURITY.md)
 
 ## Regression tests
 

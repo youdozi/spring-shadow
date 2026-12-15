@@ -2,82 +2,485 @@
 
 [English](README.en.md) · [사용 가이드](docs/guide.ko.md)
 
-Spring Shadow는 기존 구현(AS-IS)과 교체하려는 후보(TO-BE)를 같은 입력으로 실행해 결과와 실행 시간을 비교합니다. 호출자는 기존 구현의 결과나 예외를 받습니다. 표집된 요청의 후보 실행과 비교 보고는 별도 스레드에서 처리합니다. **LOCAL**은 같은 JVM에서 후보를 실행하고, **REMOTE**는 별도 JVM의 TARGET에서 후보를 실행합니다.
+Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE)을 비교합니다. 호출자에게는 기존 구현의 결과나 예외를 그대로 전달합니다. 기존 호출이 성공하고 표집된 경우 후보를 실행해 비교 보고를 비동기로 전달합니다. 아래 주문 견적은 **45,000원**을 응답으로 돌려주면서 후보가 배송비를 더해 **48,000원**을 계산한 차이를 보여줍니다.
 
-## 준비
+## 구성 선택
 
-JDK 21과 Maven 3.9 이상을 준비합니다. 이 소스의 Spring Boot 버전은 4.2.0입니다. 아래 HTTP 예제에는 curl, REMOTE 예제에는 OpenSSL, 자동 HTTP 검증에는 POSIX 환경과 Python 3.10 이상을 사용합니다.
+| 목표 | 사용 방법 |
+| --- | --- |
+| 저장소의 REST 예제부터 실행 | 아래 설치 절에서 제공하는 주문 REST 예제를 기본 설정으로 실행합니다. |
+| 한 앱에서 두 Java 구현 비교 | **LOCAL**에서 두 계산을 `Shadow.compare`에 전달합니다. |
+| JVM을 나눠 비교 | 요청은 **REMOTE SOURCE**, 후보 실행은 **REMOTE TARGET**이 맡습니다. 기본 전송 경로는 loopback입니다. |
+| 메서드나 반복 항목을 구간으로 측정 | 비교 양쪽에서 한 번씩 Spring 프록시를 거치는 메서드는 `@ShadowStep`, 반복 항목은 키를 지정할 수 있는 `Trace.step`을 사용합니다. |
 
-이 소스의 개발 버전은 `0.1.0-SNAPSHOT`입니다. 별도 앱에서 Starter를 쓰려면 프로젝트 루트에서 로컬 Maven 저장소에 설치합니다. 함께 제공하는 예제는 아래의 Maven 멀티 모듈 빌드로 실행할 수 있습니다.
+[설치](#설치) · [주문 서비스 연결](#주문-서비스-연결) · [LOCAL과 REMOTE 실행](#local과-remote-실행) · [어노테이션과 계약](#어노테이션과-계약) · [Spring 빈](#spring-빈) · [문제 해결](#문제-해결) · [회귀 테스트](#회귀-테스트)
+
+## 설치
+
+JDK 21과 Maven 3.9 이상을 준비합니다. 이 소스는 Spring Boot 4.2.0과 개발 버전 `0.1.0-SNAPSHOT`을 사용합니다. 별도 앱을 빌드하려면 먼저 Spring Shadow 저장소 루트에서 스타터를 로컬 Maven 저장소에 설치합니다.
 
 ```sh
 mvn -pl shadow-spring-boot-starter -am install
 ```
 
-별도 Spring Boot 앱의 `pom.xml`에 이 소스의 좌표를 추가합니다.
-
-```xml
-<dependency>
-    <groupId>local.shadow</groupId>
-    <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
-</dependency>
-```
-
-## 최소 LOCAL 호출
-
-앱의 `application.yml`에서 비교를 켭니다. Starter 기본값은 `shadow.enabled=false`이며, 모드 기본값은 `LOCAL`입니다.
-
-```yaml
-shadow:
-  enabled: true
-```
-
-Spring 빈에 `local.shadow.Shadow`를 주입한 뒤 불변 입력을 캡처하는 두 계산을 전달합니다.
-
-```java
-int amount = 100;
-int payable = shadow.compare("price", () -> amount - 10, () -> amount - 11);
-```
-
-`payable`은 90입니다. 기본 수집기는 비동기 보고에서 `shadow status=COMPARED`와 `mismatches=1`을 남깁니다. 비교를 끄면 앞의 계산만 실행합니다.
-
-## 주문 REST 예제
-
-프로젝트 루트에서 빌드한 뒤 예제를 실행합니다. 예제는 LOCAL 비교를 켜고 loopback의 18841번 포트를 사용합니다.
+저장소에 포함된 예제는 같은 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
 java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
 ```
 
-`Started OrderRestApplication` 로그가 나온 뒤 다른 터미널에서 주문을 요청합니다.
+## 주문 서비스 연결
+
+별도 `shadow-quote` 디렉터리를 만들고 아래 파일을 저장합니다. 회원이 단가 25,000원인 상품 두 개를 주문하면 두 계산 모두 5,000원을 할인합니다. 기존 서비스는 할인 전 금액으로 배송비 면제 기준 50,000원을 판단합니다. 후보는 할인 후 금액으로 판단해 3,000원을 추가합니다. 예제의 두 서비스는 금액만 계산합니다. 저장, 메시지 발행과 같은 부수 효과는 기존 요청 경로에 둡니다.
+
+<details>
+<summary>pom.xml과 실행 가능한 Spring Boot 앱</summary>
+
+`pom.xml`
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+    <groupId>example</groupId>
+    <artifactId>shadow-quote</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <properties>
+        <java.version>21</java.version>
+    </properties>
+    <dependencies>
+        <dependency>
+            <groupId>local.shadow</groupId>
+            <artifactId>shadow-spring-boot-starter</artifactId>
+            <version>0.1.0-SNAPSHOT</version>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+    </dependencies>
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
+        </plugins>
+    </build>
+</project>
+```
+
+`src/main/java/example/quote/QuoteApplication.java`
+
+```java
+package example.quote;
+
+import java.util.Map;
+import java.util.function.ToLongFunction;
+
+import local.shadow.ReportCollector;
+import local.shadow.Shadow;
+import local.shadow.ShadowStep;
+import local.shadow.boot.RemoteContract;
+import local.shadow.boot.RemoteSource;
+import local.shadow.boot.RemoteTargetOperation;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Profile;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+
+@SpringBootApplication
+public class QuoteApplication {
+    public static void main(String[] args) {
+        SpringApplication.run(QuoteApplication.class, args);
+    }
+
+    public record Order(int unitPrice, int quantity, boolean member) {
+        public Order {
+            if (unitPrice < 1 || unitPrice > 1_000_000 || quantity < 1 || quantity > 100) {
+                throw new IllegalArgumentException("Order is outside the allowed range");
+            }
+        }
+
+        Map<String, Long> fields() {
+            return Map.of("unit-price", (long) unitPrice, "quantity", (long) quantity,
+                    "member", member ? 1L : 0L);
+        }
+
+        static Order decode(Map<String, Long> fields) {
+            long member = fields.get("member");
+            if (member != 0 && member != 1) {
+                throw new IllegalArgumentException("Invalid membership flag");
+            }
+            return new Order(Math.toIntExact(fields.get("unit-price")),
+                    Math.toIntExact(fields.get("quantity")), member == 1);
+        }
+    }
+
+    public record Quote(long payable, String currency) {}
+
+    public interface Shipping {
+        long fee(long subtotal, long discount);
+    }
+
+    public static class ExistingShipping implements Shipping {
+        @Override
+        @ShadowStep(name = "shipping")
+        public long fee(long subtotal, long discount) {
+            return subtotal >= 50_000 ? 0 : 3_000;
+        }
+    }
+
+    public static class CandidateShipping implements Shipping {
+        @Override
+        @ShadowStep(name = "shipping")
+        public long fee(long subtotal, long discount) {
+            return subtotal - discount >= 50_000 ? 0 : 3_000;
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class QuoteConfiguration {
+        @Bean
+        Shipping existingShipping() {
+            return new ExistingShipping();
+        }
+
+        @Bean
+        Shipping candidateShipping() {
+            return new CandidateShipping();
+        }
+
+        @Bean
+        @Profile("!remote-target")
+        ToLongFunction<Order> quote(Shadow shadow, ObjectProvider<RemoteSource> sourceProvider,
+                                    ObjectProvider<RemoteContract> contracts,
+                                    @Qualifier("existingShipping") Shipping existing,
+                                    @Qualifier("candidateShipping") Shipping candidate) {
+            var baseline = priceWith(existing);
+            RemoteSource source = sourceProvider.getIfAvailable();
+            if (source != null) {
+                var calculation = source.register(contracts.getObject(), Order::fields, baseline);
+                return calculation::compare;
+            }
+            var replacement = priceWith(candidate);
+            return order -> shadow.compare("order-quote", order, baseline, replacement);
+        }
+
+        @Bean
+        @Profile("remote-target")
+        @ConditionalOnProperty(prefix = "shadow", name = "enabled", havingValue = "true")
+        RemoteTargetOperation<Order, Long> quoteCandidate(RemoteContract contract,
+                                                          @Qualifier("candidateShipping") Shipping candidate) {
+            return new RemoteTargetOperation<>(contract, Order::decode, priceWith(candidate));
+        }
+
+        @Bean
+        @Profile("!remote-target")
+        ReportCollector quoteReports() {
+            var log = LoggerFactory.getLogger("example.quote.report");
+            return report -> log.info("quote-shadow operation={} status={} final={} steps={} remote={}",
+                    report.operation(), report.status(),
+                    report.finalCheck() == null ? "-" : report.finalCheck().value(),
+                    report.steps().stream().map(step -> step.key().stepId() + "=" + step.value()).toList(),
+                    report.comparisonId() != null);
+        }
+
+        private static Shadow.Operation<Order, Long, RuntimeException> priceWith(Shipping shipping) {
+            return (order, trace) -> {
+                long subtotal = (long) order.unitPrice() * order.quantity();
+                long discount = order.member() ? subtotal / 10 : 0;
+                long fee = shipping.fee(subtotal, discount);
+                return subtotal - discount + fee;
+            };
+        }
+    }
+
+    @RestController
+    @Profile("!remote-target")
+    static class QuoteController {
+        private final ToLongFunction<Order> quote;
+
+        QuoteController(ToLongFunction<Order> quote) {
+            this.quote = quote;
+        }
+
+        @PostMapping("/orders/quote")
+        Quote quote(@RequestBody Order order) {
+            return new Quote(quote.applyAsLong(order), "KRW");
+        }
+    }
+}
+```
+
+</details>
+
+`src/main/resources/application.yml`에서 LOCAL과 표집률 100%를 설정합니다. 스타터의 기본값은 비활성, LOCAL, 표집률 `1.0`, 비교 제한시간 `250ms`입니다.
+
+```yaml
+server:
+  address: 127.0.0.1
+  port: 18841
+shadow:
+  enabled: true
+  mode: LOCAL
+  sample-rate: 1.0
+  timeout: 2s
+  contract-location: classpath:order-quote-shadow.yml
+```
+
+`src/main/resources/order-quote-shadow.yml`은 업무 ID, 계약 버전, 입력 스키마 버전, 비교 모드와 필수 배송 구간을 정의합니다. REMOTE의 두 JVM도 이 파일을 함께 사용합니다. 앱의 리소스 디렉터리에 넣습니다. `classpath:`는 앱에 포함된 리소스를, 상대 `file:` 경로는 JVM 작업 디렉터리를 기준으로 읽습니다.
+
+```yaml
+operation: order-quote
+version: 1
+schemaVersion: 1
+absoluteToleranceNanos: 0
+relativeTolerance: 0.0
+inputs:
+  - {id: unit-price, type: INT64, unit: KRW}
+  - {id: quantity, type: INT64, unit: count}
+  - {id: member, type: INT64, unit: flag}
+final: {mode: VALUE, type: INT64, unit: KRW}
+steps:
+  - {id: shipping, required: true, mode: VALUE, type: INT64, unit: KRW}
+```
+
+LOCAL은 설정된 비교기로 Java 값을 비교합니다. YAML의 `INT64`나 단위는 LOCAL 입력을 검증하거나 변환하지 않습니다. REMOTE에서 SOURCE 인코더는 나열한 필드만 부호 있는 64비트 정수로 전송합니다. TARGET 디코더는 불변 레코드를 다시 만들면서 값을 검증합니다. REMOTE 기본 값 변환기는 `Integer`와 `Long`을 받아 `Long`으로 맞춥니다. 비교 모드와 허용치는 공유 계약이 정합니다.
+
+## LOCAL과 REMOTE 실행
+
+### LOCAL
+
+별도 앱 디렉터리에서 JAR를 빌드하고 실행합니다.
+
+```sh
+mvn package
+java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar
+```
+
+`Started QuoteApplication`이 표시되면 다른 터미널에서 주문을 보냅니다.
 
 ```sh
 curl -sS -i http://127.0.0.1:18841/orders/quote \
   -H 'Content-Type: application/json' \
-  -d '{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}'
+  -d '{"unitPrice":25000,"quantity":2,"member":true}'
 ```
 
-응답은 **HTTP 200**이며 본문은 다음과 같습니다.
+HTTP 200 응답 본문에 기존 견적이 표시됩니다.
 
 ```json
 {"payable":45000,"currency":"KRW"}
 ```
 
-원본은 할인 전 50,000원을 기준으로 배송비를 면제합니다. 후보는 할인 후 금액을 기준으로 삼도록 예제에서 의도적으로 작성했으므로 48,000원을 계산합니다. 실행 터미널의 비동기 보고에서 최종값과 배송비의 차이를 확인합니다.
+`quoteReports` 수집기는 보고 워커에서 최종값과 배송비 판정을 기록합니다.
 
 ```text
-quote-shadow operation=order-quote status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH] remote=false
+quote-shadow operation=order-quote status=COMPARED final=MISMATCH steps=[shipping=MISMATCH] remote=false
 ```
 
-Ctrl+C로 서버를 종료합니다.
+`{"unitPrice":49999,"quantity":1,"member":false}`로 요청하면 52,999원과 `final=MATCH`를 확인할 수 있습니다. 수량이 `0`이면 HTTP 400을 반환합니다. REMOTE로 전환하기 전에 Ctrl+C로 LOCAL을 종료합니다.
 
-## 다음 단계
+### REMOTE
 
-- [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기), [TARGET부터 실행하는 REMOTE 예제](docs/guide.ko.md#remote를-별도-jvm에서-실행하기), [HTML과 Grafana 설정](docs/guide.ko.md#html과-grafana)을 사용 가이드에서 확인할 수 있습니다.
-- [주문 REST 예제의 코드 구조와 테스트](order-rest-sample/README.md), [전체 프로젝트의 Maven 모듈](pom.xml), [상세 레퍼런스](README.reference.ko.md)를 참고하세요. `shadow-core`는 Spring 없이도 사용할 수 있습니다.
-- [버전 정책](docs/versioning.md), [릴리스 절차](docs/releasing.md), [변경 이력](CHANGELOG.md), [기여 안내](CONTRIBUTING.md), [보안 문제 신고 안내](SECURITY.md)를 참고하세요.
+SOURCE 프로필은 주문 요청을 받을 앱과 통신 대상 포트를 설정합니다. TARGET 프로필은 Shadow의 loopback 수신기를 띄우고 Spring 웹 서버를 끕니다. SOURCE 빈을 만들 때 `RemoteSource.register`를 한 번 호출합니다. TARGET에서는 스타터가 `RemoteTargetOperation` 빈을 찾아 등록한 디코더와 후보 콜백을 실행합니다. YAML 계약을 사용하면 등록한 업무 ID, 스키마 버전, 전송 필드와 구간 ID가 계약과 일치해야 합니다.
+
+<details>
+<summary>REMOTE 프로필 YAML 파일</summary>
+
+`src/main/resources/application-remote-source.yml`
+
+```yaml
+shadow:
+  mode: REMOTE
+  role: SOURCE
+  target:
+    port: 18842
+```
+
+`src/main/resources/application-remote-target.yml`
+
+```yaml
+spring:
+  main:
+    web-application-type: none
+shadow:
+  mode: REMOTE
+  role: TARGET
+  target:
+    port: 18842
+```
+
+</details>
+
+프로필 파일을 추가한 뒤 다시 빌드합니다. 아래 명령은 OpenSSL로 생성한 토큰 하나를 두 loopback JVM에 전달합니다. TARGET 기본 포트 `0`은 빈 포트를 자동 배정합니다. 예제에서는 SOURCE가 TARGET을 찾을 수 있도록 두 프로필에 같은 고정 포트를 지정합니다. SOURCE에서 `shadow.target.url`을 지정하면 포트보다 우선하며 값은 `http://127.0.0.1:<port>/_shadow/v1/compare` 형식이어야 합니다. 토큰에는 ASCII 영문, 숫자, 밑줄 또는 하이픈을 32~128자 사용합니다.
+
+```sh
+(
+  set -e
+  SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
+  export SHADOW_TARGET_TOKEN
+  jar=target/shadow-quote-0.0.1-SNAPSHOT.jar
+
+  java -jar "$jar" --spring.profiles.active=remote-target &
+  target_pid=$!
+  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true' EXIT
+  printf 'TARGET PID %s\n' "$target_pid"
+
+  for attempt in $(seq 1 30); do
+    status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 1 \
+      http://127.0.0.1:18842/_shadow/v1/compare) || status=000
+    if [ "$status" = 405 ]; then
+      break
+    fi
+    kill -0 "$target_pid"
+    sleep 1
+  done
+  [ "$status" = 405 ]
+  java -jar "$jar" --spring.profiles.active=remote-source
+)
+```
+
+SOURCE에 `Started QuoteApplication`이 표시되면 같은 curl 요청을 보냅니다. 응답은 45,000원이고 SOURCE 보고에는 `remote=true`가 표시됩니다. 후보 연결 실패를 확인하려면 다른 터미널에서 출력된 PID에 `kill <TARGET_PID>`를 실행한 뒤 같은 요청을 보냅니다. SOURCE는 HTTP 200과 기존 견적을 반환합니다.
+
+```text
+quote-shadow operation=order-quote status=REMOTE_TRANSPORT_FAILED final=- steps=[] remote=true
+```
+
+Ctrl+C로 SOURCE를 종료하면 남아 있는 TARGET도 종료됩니다. 비교를 끈 상태를 확인하려면 다음 명령으로 새로 실행합니다. 같은 요청에 기존 견적을 반환하며 비교 보고는 생성되지 않습니다.
+
+```sh
+java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar --shadow.enabled=false
+```
+
+[기존 예제의 별도 JVM 실행](docs/guide.ko.md#remote를-별도-jvm에서-실행하기)
+
+## 어노테이션과 계약
+
+| 항목 | 동작 |
+| --- | --- |
+| import와 위치 | `local.shadow.ShadowStep`을 import하고 Spring이 관리하는 빈의 공개 인스턴스 메서드에 붙입니다. JDK 프록시는 인터페이스를 통해 호출하고 클래스 기반 프록시는 재정의할 수 있는 메서드를 사용합니다. |
+| `name` | 필수입니다. 양쪽에서 `shipping`처럼 같은 고정 구간 ID를 씁니다. 식별자에 실제 업무 데이터를 넣지 않습니다. |
+| `mode` | 선택입니다. `local.shadow.Mode`를 import합니다. 기본값은 `VALUE`입니다. `TIME`은 경과 시간, `BOTH`는 두 축을 판정합니다. 적용 정책이 `OFF`이면 관측을 생략합니다. |
+| 필수 구간 | 어노테이션에는 필수 여부를 지정하는 속성이 없습니다. 계약 구간에 `required: true`로 설정합니다. 선택 구간을 양쪽에서 모두 생략하면 해당 구간 판정을 만들지 않습니다. |
+| 반복 구간 | 어노테이션의 반복 키는 `@ShadowStep`으로 고정됩니다. 한쪽에서 같은 이름을 여러 번 호출하면 중복입니다. 항목마다 안정적으로 구분되는 키를 양쪽의 `Trace.step(stepId, repeatKey, supplier)`에 전달합니다. |
+| 계측 범위 | 활성 비교 중 Spring 프록시를 동기적으로 경유한 호출을 기록합니다. 자기호출, 직접 생성한 인스턴스, 별도로 만든 스레드에서 수행한 작업은 기록되지 않습니다. 비동기 반환형의 완료 값과 시간도 계측 범위 밖입니다. |
+
+YAML 계약이 없는 LOCAL에서는 `shadow.steps.<name>`이 어노테이션 모드보다 우선합니다. 구간 설정이 없으면 어노테이션의 모드와 절대 허용치 1ms, 상대 허용률 20%를 적용합니다. 계약에 구간 정책이 있으면 계약을 따릅니다. 계약 없이 `Trace.step`을 사용할 때는 구간별 설정을 따르며, 해당 ID의 설정이 없으면 계측을 생략하고 계산만 실행합니다.
+
+<details>
+<summary>명시적 계측, 구간별 YAML, 메서드와 빈 바인딩</summary>
+
+같은 앱에서 Shadow 어노테이션 없이 실행하려면 두 `@ShadowStep(name = "shipping")`과 import를 제거합니다. `priceWith`의 배송비 계산 줄을 아래와 같이 바꾸고 처음 제시한 계약을 그대로 사용합니다. 반복문에서는 고정 문자열 `"order"` 대신 양쪽에서 같은 항목을 식별하는 키를 사용합니다. 한 구간은 한 방식으로 기록합니다.
+
+```java
+long fee = trace.step("shipping", "order", () -> shipping.fee(subtotal, discount));
+```
+
+계약 없이 LOCAL을 실행하려면 `shadow.contract-location`을 제거하고 다음 설정을 추가합니다. 계약이 없는 YAML에서 최종 비교는 `shadow.final-check`로 따로 설정합니다.
+
+```yaml
+shadow:
+  enabled: true
+  steps:
+    shipping:
+      mode: BOTH
+      absolute-tolerance: 1ms
+      relative-tolerance: 0.20
+```
+
+어노테이션을 사용한 앱에서 계측할 구현까지 확인하려면 처음 제시한 계약 YAML에 아래 내용을 추가합니다. 계약의 모든 구간을 두 역할에 등록합니다. `beanName`을 넣으면 해당 이름의 Spring 싱글턴 프록시까지 대조하고, 생략하면 클래스와 메서드만 확인합니다. LOCAL은 시작할 때 두 역할을 모두 해석하고 REMOTE에서는 각 JVM이 자기 역할을 해석합니다. 바인딩된 구간을 `Trace.step`으로 직접 기록하면 바인딩 불일치가 발생합니다.
+
+```yaml
+methodBindings:
+  SOURCE:
+    - id: shipping
+      class: 'example.quote.QuoteApplication$ExistingShipping'
+      beanName: existingShipping
+      method: fee
+      parameters: [long, long]
+  TARGET:
+    - id: shipping
+      class: 'example.quote.QuoteApplication$CandidateShipping'
+      beanName: candidateShipping
+      method: fee
+      parameters: [long, long]
+```
+
+</details>
+
+[계약 사용법과 제약](README.reference.ko.md)
+
+## Spring 빈
+
+스타터는 Spring Boot 자동 구성을 사용합니다. 의존성을 추가한 뒤 필요한 빈을 주입받습니다.
+
+| 모드 | 스타터가 제공하는 빈과 활성 조건 | 애플리케이션에서 등록할 항목 |
+| --- | --- | --- |
+| 공통 | 등록된 빈이 없으면 `Shadow`, 로그용 `ReportCollector`, 깊은 동등성 비교용 `ValueComparator`를 제공하며, 별도의 재생 설정으로 동작하는 `ExternalHttp`도 생성합니다. | 수집기나 비교기 빈을 등록하면 해당 기본 빈을 대체합니다. 주문 앱은 LOCAL과 SOURCE에서 자체 수집기를 등록합니다. |
+| LOCAL | `Shadow`가 두 콜백을 실행합니다. 활성화됐고 경로를 지정했으면 LOCAL 계약을 읽습니다. `shadow.enabled=true`일 때 어노테이션 advisor를 등록합니다. | `Shadow`를 주입해 두 서비스 빈을 사용하는 콜백을 `compare`에 전달합니다. |
+| REMOTE SOURCE | 활성화됐고 `REMOTE` 모드와 `SOURCE` 역할이면 `RemoteSource`를 생성합니다. 계약 파일이 설정됐고 사용자 계약 빈이 없으면 `RemoteContract`를 제공합니다. advisor는 SOURCE 메서드를 기록합니다. | 계약, 입력 인코더, 기존 콜백을 `RemoteSource.register`에 업무당 한 번 전달합니다. 반환된 계산 객체로 요청을 처리합니다. |
+| REMOTE TARGET | 활성화됐고 `REMOTE` 모드와 `TARGET` 역할이면 `RemoteTarget`이 loopback 수신기를 시작합니다. SOURCE와 같은 조건으로 `RemoteContract`를 제공하며 advisor는 TARGET 메서드를 기록합니다. | 계약, 디코더, 후보 콜백을 담은 `RemoteTargetOperation` 빈을 하나 이상 등록합니다. 각 빈의 업무 ID는 서로 달라야 합니다. |
+| 선택 보고 | Micrometer가 있고 단일 또는 우선 `MeterRegistry` 빈을 선택할 수 있으면 지표를 기록합니다. `shadow.html-report.enabled=true`이면 HTML 관찰기를 등록합니다. 자동 구성한 `Shadow`가 수집기와 함께 호출합니다. | 필요에 따라 레지스트리를 제공하거나 HTML을 활성화합니다. 설정된 TARGET에서는 후보 수집 지표를, SOURCE에서는 두 구현의 비교 보고를 봅니다. |
+
+수집기, 비교기, 사용자 계약은 주입 지점에서 한 빈으로 결정돼야 합니다. 같은 타입을 여러 개 등록했다면 `@Primary`로 우선 빈을 지정합니다. 업무 ID를 중복 등록하면 SOURCE 등록 및 TARGET 기동이 실패합니다. 예제에서는 두 배송 서비스가 인터페이스를 공유하므로 `@Qualifier`로 구현을 구분합니다. 계약·지표·관찰기 연결을 사용하려면 스타터의 `Shadow` 빈을 사용합니다. `Shadow`를 직접 등록하면 해당 연결을 대체하며, 설정된 후보 부수 효과 차단과 재생 설정을 충족해야 합니다.
+
+`shadow.enabled=false`여도 기본 `Shadow` 빈은 제공됩니다. 비교를 건너뛰고 원본 콜백만 실행합니다. 스타터는 어노테이션 advisor나 REMOTE SOURCE/TARGET 인프라를 만들지 않고 LOCAL 계약 파일을 읽지 않습니다. 예제의 TARGET 업무 빈에도 같은 활성 조건을 걸어 비활성 상태에서 계약 빈을 요구하지 않게 했습니다.
+
+<details>
+<summary>계약을 직접 등록하거나 보고 수집기 변경하기</summary>
+
+REMOTE 계약을 직접 제공하려면 `QuoteConfiguration` 안에 아래 메서드를 추가합니다. 기존 YAML도 계속 사용한다면 등록 내용이 YAML과 일치해야 합니다. YAML을 생략하면 두 JVM의 계약과 비교 설정을 같은 내용으로 구성합니다. 기본 지원 범위 밖의 반환형은 변환 함수를 받는 `RemoteContract` 생성자를 사용해 비교할 값만 추출합니다.
+
+```java
+@Bean
+@Profile({"remote-source", "remote-target"})
+RemoteContract quoteContract() {
+    return new RemoteContract("order-quote", 1,
+            java.util.Set.of("unit-price", "quantity", "member"), java.util.Set.of("shipping"));
+}
+```
+
+예제의 `quoteReports` 빈은 스타터의 기본 로그 수집기를 대체합니다. `ReportCollector.collect(Report)`는 보고 워커에서 업무, 상태, 최종 판정(없을 수 있음), 구간 판정을 받습니다. 처리 시간을 제한하고 원본 페이로드, 인증값, 사용자 데이터를 기록하지 않습니다. 수집이 지연되면 보고 용량에 도달해 표집을 건너뛸 수 있습니다. 수집기 예외는 보고 전달 실패로 집계되며 기존 응답은 유지됩니다.
+
+</details>
+
+## 문제 해결
+
+| 증상 | 확인할 항목 |
+| --- | --- |
+| `COMPARED`와 `MISMATCH` | 비교는 완료됐고 값이 다릅니다. 최종값과 각 구간을 따로 봅니다. 예제에서는 배송비가 최종값 차이를 만듭니다. |
+| 보고가 없음 | `shadow.enabled`, 표집률, 보고 용량과 원본 호출 성공 여부를 확인합니다. 보고는 비동기로 전달됩니다. |
+| `REQUIRED_STEPS_MISSING` 또는 `STEP_BINDING_MISMATCH` | 누락 또는 불일치 방향, 구간 ID, Spring 프록시 호출, 등록한 메서드나 빈을 확인합니다. 중복 관측이 보이면 반복 키도 확인합니다. |
+| `COLLECTION_FAILED` | LOCAL 업무와 구간 ID가 계약과 맞는지, 콜백 스레드에서 측정했고 구간 한도를 지켰는지 확인합니다. |
+| `REMOTE_CONTRACT_MISMATCH` | 양쪽 JVM의 YAML 버전, 필드, 모드, 바인딩과 각 등록 내용이 로컬 계약과 일치하는지 확인합니다. |
+| `REMOTE_TRANSPORT_FAILED` 또는 `REMOTE_PROTOCOL_FAILED` | TARGET 기동, loopback 포트, 공유 토큰, 요청·응답 형식의 호환성을 확인합니다. SOURCE는 기존 결과를 반환합니다. |
+| `CANDIDATE_FAILED`, `TIMED_OUT`, `SATURATED` | 후보 예외, 기한이나 큐 한도를 확인합니다. 타임아웃은 취소를 요청하며, 인터럽트를 무시하는 후보는 워커를 계속 점유할 수 있습니다. |
+
+[HTML과 Grafana](docs/guide.ko.md#html과-grafana) · [Maven 모듈](pom.xml) · [상세 레퍼런스](README.reference.ko.md)
+
+`shadow-core`는 Spring 없이도 사용할 수 있습니다. [코어 모듈](shadow-core/pom.xml)
+
+## 프로젝트 링크
+
+[버전 정책](docs/versioning.md) · [릴리스 절차](docs/releasing.md) · [변경 이력](CHANGELOG.md) · [기여 안내](CONTRIBUTING.md) · [보안 문제 신고](SECURITY.md)
 
 ## 회귀 테스트
 
