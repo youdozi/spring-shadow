@@ -79,12 +79,26 @@ Ctrl+C로 서버를 종료합니다.
 - [주문 REST 예제의 코드 구조와 테스트](order-rest-sample/README.md), [전체 프로젝트의 Maven 모듈](pom.xml), [상세 레퍼런스](README.reference.ko.md)를 참고하세요. `shadow-core`는 Spring 없이도 사용할 수 있습니다.
 - [버전 정책](docs/versioning.md), [릴리스 절차](docs/releasing.md), [변경 이력](CHANGELOG.md), [기여 안내](CONTRIBUTING.md), [보안 문제 신고 안내](SECURITY.md)를 참고하세요.
 
-전체 빌드와 주문 HTTP 검증은 프로젝트 루트에서 실행합니다.
+## 회귀 테스트
+
+[GitHub Actions CI](https://github.com/youdozi/spring-shadow/actions/workflows/ci.yml)는 `main`에 푸시하거나 `main` 대상 PR을 열고 갱신할 때 실행됩니다. Actions 화면에서 수동으로도 실행할 수 있습니다.
+
+Linux에서 전체 Maven 빌드와 테스트, 주문 REST의 LOCAL·별도 JVM REMOTE 흐름(HTTP 200/400, 비교 비활성, TARGET 일시 정지·종료)을 검증합니다. 기존 주문 예제의 비교, 계약, 메서드·빈 바인딩과 검증 예제의 HTML 보고서 및 지표도 확인합니다.
+
+로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
 
 ```sh
-mvn clean verify
+mvn --batch-mode --no-transfer-progress clean verify
 python3 order-rest-sample/scripts/verify-http.py
+python3 scripts/verify-local-shadow.py
+python3 scripts/verify-remote.py --warmup 2 --runs 5
+python3 scripts/verify-shadow-contract.py
+python3 scripts/verify-shadow-bindings.py
+python3 scripts/verify-shadow-beans.py
+python3 scripts/verify-validation-report.py --out "$(mktemp -d)/reports"
 ```
+
+이전 버전 TARGET의 클래스패스(`shadow.replay.baseline.classpath`)가 필요한 호환성 테스트 3건은 공개 저장소에서 해당 기준 버전을 빌드할 수 없어 건너뜁니다. 장기 부하 테스트와 Prometheus 서버·Grafana·브라우저 연동 검증은 CI 범위에서 제외됩니다.
 
 ## 라이선스
 

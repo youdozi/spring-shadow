@@ -79,12 +79,26 @@ Stop the server with Ctrl+C.
 - Explore the [order REST sample source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java), the [Maven modules](pom.xml), or the [detailed reference in Korean](README.reference.ko.md). You can use `shadow-core` without Spring.
 - See the [versioning policy](docs/versioning.md), [release procedure](docs/releasing.md), [changelog](CHANGELOG.md), [contribution guide](CONTRIBUTING.md), and [security reporting guide](SECURITY.md).
 
-Run the full build and automated order HTTP checks from the project root.
+## Regression tests
+
+[GitHub Actions CI](https://github.com/youdozi/spring-shadow/actions/workflows/ci.yml) runs on pushes to `main` and when pull requests targeting `main` are opened or updated. You can also run it manually from the Actions tab.
+
+CI runs the full Maven build and tests on Linux. It checks the order REST flow in LOCAL and in separate REMOTE JVMs, including HTTP 200 and 400, disabled comparisons, and TARGET pause and shutdown. It also verifies the existing order samples’ comparisons, contracts, method and bean bindings, and the validation sample’s HTML reports and metrics.
+
+To reproduce the checks locally, use JDK 21, Maven 3.9 or later, and Python 3.13 in a POSIX shell at the project root.
 
 ```sh
-mvn clean verify
+mvn --batch-mode --no-transfer-progress clean verify
 python3 order-rest-sample/scripts/verify-http.py
+python3 scripts/verify-local-shadow.py
+python3 scripts/verify-remote.py --warmup 2 --runs 5
+python3 scripts/verify-shadow-contract.py
+python3 scripts/verify-shadow-bindings.py
+python3 scripts/verify-shadow-beans.py
+python3 scripts/verify-validation-report.py --out "$(mktemp -d)/reports"
 ```
+
+Three compatibility tests that require a prior TARGET classpath (`shadow.replay.baseline.classpath`) are skipped because the public repository has no revision from which to build that baseline. CI also excludes long-running load tests and integration with a Prometheus server, Grafana, and a browser.
 
 ## License
 
