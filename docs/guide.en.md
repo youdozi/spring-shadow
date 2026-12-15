@@ -2,6 +2,48 @@
 
 [English README](../README.en.md) · [한국어 가이드](guide.ko.md)
 
+## Install
+
+Use JDK 21. The examples use Spring Boot 4.2.0. For a Spring Boot app, add Spring Shadow `0.1.0` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
+
+```xml
+<dependency>
+    <groupId>io.github.youdozi</groupId>
+    <artifactId>shadow-spring-boot-starter</artifactId>
+    <version>0.1.0</version>
+</dependency>
+```
+
+In Gradle, add `mavenCentral()` to your repositories and add the dependency to the application module.
+
+Kotlin DSL (`build.gradle.kts`)
+
+```kotlin
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.1.0")
+}
+```
+
+Groovy DSL (`build.gradle`)
+
+```groovy
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.1.0'
+}
+```
+
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.1.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.0/shadow-spring-boot-starter-0.1.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.0/shadow-core-0.1.0.pom)
+
+For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
+
 ## How comparison works
 
 The starter is disabled by default. Set `shadow.enabled=true` to allow sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. When disabled, Shadow runs only AS-IS and leaves its step advisor and auto-proxy creator unregistered.
@@ -10,7 +52,7 @@ Pass immutable input to both implementations and keep the comparison results imm
 
 ## Configure LOCAL
 
-See the [README](../README.en.md) for the starter dependency and a minimal call. LOCAL keeps both implementations in one application and needs no `shadow.role`, target URL, or token. Configure a policy for each explicit step you measure.
+LOCAL keeps both implementations in one application and needs no `shadow.role`, target URL, or token. Configure a policy for each explicit step you measure.
 
 ```yaml
 shadow:
@@ -38,7 +80,7 @@ For a shared YAML policy, set `shadow.contract-location`. Relative `file:` paths
 
 ## Verify with the order REST sample
 
-Build and run LOCAL from the project root. If port 18841 is in use, pass `--server.port=<free port>` and update the curl URLs to match.
+From the source checkout root, build the bundled REST sample with the local modules and run it in LOCAL mode. If port 18841 is in use, pass `--server.port=<free port>` and update the curl URLs to match.
 
 ```sh
 mvn -pl order-rest-sample -am package

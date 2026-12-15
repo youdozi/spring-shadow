@@ -8,7 +8,7 @@ Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-B
 
 | Goal | Setup |
 | --- | --- |
-| Try the bundled REST sample | Run the example below with its existing configuration. |
+| Try the bundled REST sample | Run it from a [local checkout](#build-from-a-local-checkout). |
 | Compare two Java implementations in one app | Use **LOCAL** and pass both calculations to `Shadow.compare`. |
 | Compare in a separate JVM | Use **REMOTE SOURCE** for the existing request path and **REMOTE TARGET** for the candidate. The built-in transport uses loopback. |
 | Measure a method or an item in a loop | Use `@ShadowStep` for a Spring-proxied method called once per side, or `Trace.step` with a repeat key for each item. |
@@ -17,13 +17,51 @@ Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-B
 
 ## Install
 
-Use JDK 21 and Maven 3.9 or later. This source tree uses Spring Boot 4.2.0 and Spring Shadow `0.1.0`. Install the starter from the Spring Shadow repository root before building a separate app.
+Use JDK 21. The examples use Spring Boot 4.2.0. For a Spring Boot app, add Spring Shadow `0.1.0` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
 
-```sh
-mvn -pl shadow-spring-boot-starter -am install
+```xml
+<dependency>
+    <groupId>io.github.youdozi</groupId>
+    <artifactId>shadow-spring-boot-starter</artifactId>
+    <version>0.1.0</version>
+</dependency>
 ```
 
-The bundled example can be run directly from the same repository root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
+In Gradle, add `mavenCentral()` to your repositories and add the dependency to the application module.
+
+Kotlin DSL (`build.gradle.kts`)
+
+```kotlin
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.1.0")
+}
+```
+
+Groovy DSL (`build.gradle`)
+
+```groovy
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.1.0'
+}
+```
+
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.1.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.0/shadow-spring-boot-starter-0.1.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.0/shadow-core-0.1.0.pom)
+
+To build a separate app from Central and send its first request, follow [Connect the order services](#connect-the-order-services) and [LOCAL](#local).
+
+### Build from a local checkout
+
+To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.1.0` in that app. The checkout uses the `local.shadow` Maven group ID.
+
+You can also build and run the bundled REST sample directly from the checkout root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
 
 ```sh
 mvn -pl order-rest-sample -am package
@@ -59,7 +97,7 @@ Create a separate directory named `shadow-quote` with the files below. When a me
     </properties>
     <dependencies>
         <dependency>
-            <groupId>local.shadow</groupId>
+            <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
             <version>0.1.0</version>
         </dependency>
