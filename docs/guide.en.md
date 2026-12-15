@@ -1,0 +1,202 @@
+# Spring Shadow user guide
+
+[English README](../README.en.md) · [한국어 가이드](guide.ko.md)
+
+## How comparison works
+
+The starter is disabled by default. Set `shadow.enabled=true` to allow sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. When disabled, Shadow runs only AS-IS and leaves its step advisor and auto-proxy creator unregistered.
+
+Pass immutable input to both implementations and keep the comparison results immutable. The candidate cannot assume access to the request scope or transaction of the original call. Shadow measures synchronous execution. The eventual completion time and result of work handed off to another thread or returned asynchronously fall outside that measurement.
+
+## Configure LOCAL
+
+See the [README](../README.en.md) for the starter dependency and a minimal call. LOCAL keeps both implementations in one application and needs no `shadow.role`, target URL, or token. Configure a policy for each explicit step you measure.
+
+```yaml
+shadow:
+  enabled: true
+  mode: LOCAL
+  final-check:
+    mode: VALUE
+  steps:
+    discount:
+      mode: BOTH
+      absolute-tolerance: 5ms
+      relative-tolerance: 0.20
+```
+
+```java
+int price = 100;
+int payable = shadow.compare("price", price,
+        (input, trace) -> input - trace.step("discount", "order", () -> input / 10),
+        (input, trace) -> input - trace.step("discount", "order", () -> input / 9));
+```
+
+Use the same step ID and stable repeat key on both sides of `Trace.step`. Choose explicit keys for repeated items and keep business data and personal information out of those keys. To use `@ShadowStep(name = "discount", mode = Mode.BOTH)`, each callback must make synchronous calls through an injected Spring bean’s proxy. Self-invocation and directly instantiated objects bypass that measurement. The annotation has a fixed repeat key, so repeating the same named step on one side produces duplicates. Wrapping one step both ways records it twice. Without a contract, explicit steps need a step configuration, and a matching `shadow.steps` entry overrides the annotation’s mode and tolerances.
+
+For a shared YAML policy, set `shadow.contract-location`. Relative `file:` paths resolve from the JVM working directory, and `classpath:` paths resolve from the application classpath. Define one operation per contract and pass its ID to `Shadow.compare`. The contract supplies final and step policies and tolerances. LOCAL uses the existing comparator for Java values, so a YAML `INT64` declaration neither converts Java values nor validates the input. To check method identity, add `methodBindings` with signatures for both roles and optionally `beanName` to identify singleton bean proxies. Bound steps require proxy instrumentation. Direct `Trace.step` recording for a bound step is a binding violation. [LOCAL contract example](../config/synthetic-local-order-shadow.yml)
+
+## Verify with the order REST sample
+
+Build and run LOCAL from the project root. If port 18841 is in use, pass `--server.port=<free port>` and update the curl URLs to match.
+
+```sh
+mvn -pl order-rest-sample -am package
+java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
+```
+
+Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
+
+```sh
+curl -sS -i http://127.0.0.1:18841/orders/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"unitPrice":49999,"quantity":1,"membership":"STANDARD"}'
+curl -sS -i http://127.0.0.1:18841/orders/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}'
+curl -sS -i http://127.0.0.1:18841/orders/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"unitPrice":25000,"quantity":0,"membership":"MEMBER"}'
+```
+
+| Request | HTTP response | Asynchronous comparison log |
+| --- | --- | --- |
+| 49,999 × 1, STANDARD | 200, `{"payable":52999,"currency":"KRW"}` | `COMPARED`, final, discount, and shipping all `MATCH` |
+| 25,000 × 2, MEMBER | 200, `{"payable":45000,"currency":"KRW"}` | `COMPARED`, final and shipping `MISMATCH`, discount `MATCH`. Candidate amount is 48,000 KRW |
+| Quantity 0 | 400, error response | No calculation, so no `quote-served` or comparison log |
+
+`COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
+
+```sh
+java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar --shadow.enabled=false
+```
+
+[Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
+
+## Run REMOTE in separate JVMs
+
+| Setting | SOURCE (existing implementation) | TARGET (candidate) |
+| --- | --- | --- |
+| Shared settings | `shadow.enabled=true`, `shadow.mode=REMOTE` | Same values |
+| `shadow.role` | `SOURCE` | `TARGET` |
+| `shadow.target.port` | TARGET port to connect to, 1–65535 | Loopback listener port. The default of 0 allocates a free port. Use the same fixed port as SOURCE for this setup |
+| `SHADOW_TARGET_TOKEN` | Dedicated comparison token | Same token as SOURCE |
+| Registration | At startup, use `RemoteSource.register` to register the integer field projection and AS-IS calculation. Call `compare` on the returned calculation | Register one `RemoteTargetOperation` bean per operation to reconstruct and validate input and run the TO-BE calculation |
+
+The token must be 32–128 ASCII letters, digits, underscores, or hyphens. Pass it through the environment as shown below. On SOURCE, `shadow.target.url=http://127.0.0.1:18842/_shadow/v1/compare` takes precedence over the port setting. The URL requires the literal IPv4 loopback address, an explicit port, and the fixed path. It cannot include user information, a query, or a fragment. TARGET binds to `127.0.0.1`. Run both JVMs where they can share the same loopback interface.
+
+Deploy the same contract definition to both roles through `shadow.contract-location`. You can inject the starter’s `RemoteContract` bean. The starter also checks explicitly registered contracts against the YAML when configured. With the original registration API and no YAML, configure the same operation and schema on both sides. With YAML, keep the operation ID, contract and schema versions, fields, units, steps, and policies aligned. A version or normalized SHA-256 mismatch results in `REMOTE_CONTRACT_MISMATCH`. The wire input is limited to named, registered signed 64-bit integer fields. The order sample sends only unit price, quantity, and membership code, and compares the final amount, discount, and shipping values. [Order contract](../order-rest-sample/src/main/resources/order-quote-shadow.yml) · [SOURCE configuration](../order-rest-sample/src/main/resources/application-remote-source.yml) · [TARGET configuration](../order-rest-sample/src/main/resources/application-remote-target.yml)
+
+This shell command uses the JAR built earlier. It waits for TARGET before starting SOURCE. TARGET uses internal port 18842 and SOURCE serves orders on 18841. TARGET runs without the order web app. To change the internal port, pass the same `--shadow.target.port` to both JVMs. To change only the order port, pass `--server.port` to SOURCE.
+
+```sh
+(
+  set -e
+  jar=order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
+  SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
+  export SHADOW_TARGET_TOKEN
+  target_log=$(mktemp)
+  java -jar "$jar" --spring.profiles.active=remote-target >"$target_log" 2>&1 &
+  target_pid=$!
+  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true; rm -f "$target_log"' EXIT
+  trap 'exit 130' INT
+  printf 'TARGET PID %s\n' "$target_pid"
+
+  elapsed=0
+  until grep -F 'Started OrderRestApplication' "$target_log"; do
+    if ! kill -0 "$target_pid" 2>/dev/null || [ "$elapsed" -ge 30 ]; then
+      cat "$target_log" >&2
+      exit 1
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+
+  java -jar "$jar" --spring.profiles.active=remote-source
+)
+```
+
+After SOURCE logs both `Tomcat started on port 18841` and `Started OrderRestApplication`, run the three curl requests above in another terminal. The HTTP responses and verdicts are the same as LOCAL, and the comparison log shows `remote=true`.
+
+To reproduce a failure, run `kill <TARGET_PID>` with the printed PID in another terminal and send the member order again. SOURCE still returns HTTP 200 and 45,000 KRW, and reports `status=REMOTE_TRANSPORT_FAILED final=- steps=[]`. To shut down normally, press Ctrl+C in the SOURCE terminal. The shell stops any remaining TARGET process and removes its temporary log.
+
+To check the behavior automatically, run `python3 order-rest-sample/scripts/verify-http.py` from the project root. It checks LOCAL and REMOTE, HTTP 200 and 400, disabled comparison, and TARGET pause, resume, and shutdown on free loopback ports. It cleans up the child JVMs and temporary logs.
+
+## Step and timing verdicts
+
+- `VALUE` checks values, `TIME` checks duration, `BOTH` checks both, and `OFF` disables that observation. Final and step verdicts are independent. The default value comparator checks deep equality. Supply a `ValueComparator` bean to override it. The final-value comparator key is `null`. The default `ReportCollector` logs fixed statuses and aggregate counts. You can replace it with an application bean.
+- Shadow compares a `(step ID, repeat key)` pair when it appears exactly once on each side. One-sided and duplicate entries produce structural verdicts such as `MISSING`, `EXTRA`, and `DUPLICATE` and are excluded from the relevant value and time checks. If either side omits a required contract step, the status is `REQUIRED_STEPS_MISSING`. Other valid steps and the final result can still be compared. An optional step omitted by both sides adds neither a sample nor an exclusion. `STEP_BINDING_MISMATCH` skips value and duration aggregation for that comparison.
+- Durations come from each JVM’s monotonic clock. A regression occurs when `TO-BE − AS-IS` **exceeds both** the absolute tolerance and `AS-IS × relative tolerance`. Equality falls within tolerance. LOCAL policies default to 1ms and 20%. Whole callbacks, individual steps, queue wait, and REMOTE HTTP round-trip time are distinct measurements. The candidate deadline starts at submission. Candidates that expire while queued never start. Cancellation requests interruption for running candidates, and TARGET work that already started can continue after a SOURCE timeout.
+- The denominator for the value match rate is `MATCH + MISMATCH`. The denominator for the timing regression rate is `WITHIN_TOLERANCE + REGRESSION`. Excluded, erroneous, and disabled checks have their own counts, and rates with empty denominators are blank. Comparator errors, excluded steps, and replay durations contribute no valid sample for the affected axis. Track sampling skips and comparisons that could not finish separately.
+
+## HTML and Grafana
+
+Enable `shadow.html-report.enabled=true` on LOCAL or REMOTE SOURCE. Set `shadow.html-report.final-mode` and `shadow.html-report.steps.<id>` to match the active comparison policies. Choose `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, and `minimum-final-p95-improvement-percent` for your operation. In administrative code, inject `HtmlReportObserver` and `Shadow`, wait until `shadow.outstandingReportCount() == 0`, then publish to an existing writable directory on a filesystem that supports atomic file replacement.
+
+```java
+var decision = observer.write(Path.of("reports", "shadow.html"), shadow);
+```
+
+The report accumulates results from collector startup. It shows PASS when thresholds are met, HOLD for threshold failures, exclusions, errors, lost reports, and similar issues, or INSUFFICIENT when the only issue is a lack of valid samples. The HTML displays `표본부족` for INSUFFICIENT. The duration table shows means and percentiles. If timing pairs exceed `timing-capacity`, the collector switches to a histogram. Decisions based on approximate p95 use the conservative lower bound on improvement. [Offline HTML sample](../validation-sample/src/main/java/local/shadow/validation/ValidationSample.java)
+
+```sh
+mvn clean verify
+python3 scripts/verify-validation-report.py --out ./validation-results
+```
+
+- **The HTML snapshot in Grafana.** After publication, expose the complete `observer.prometheusSnapshot()` response at a management endpoint with `text/plain; version=0.0.4; charset=utf-8`. The validation sample uses `/sample/snapshot`. Configure Prometheus to scrape it and import the [snapshot dashboard](../config/grafana/shadow-validation-snapshot.json). The end of the selected time range selects the latest scraped snapshot at that time. Use the report’s UTC collection interval shown on the dashboard for the actual observation period.
+- **Live metrics.** Add Spring Boot Actuator and the Micrometer Prometheus registry, then scrape an authorized `/actuator/prometheus` endpoint. Import the [live dashboard](../config/grafana/shadow-validation.json) and select the data source, service, instance, step, and time range. Select `final` or `step.<id>` for the comparison scope. The p50/p95/p99 panels require `shadow.metrics.execution-histogram=true`. Live windows and bucket interpolation can produce different values from the cumulative HTML report.
+
+## Record & Replay and write protection
+
+Set `shadow.external-replay.enabled=true`, register the external HTTP boundary with `ExternalHttp.Registration`, and use the same `ExternalHttp.Endpoint` from both paths. Eligible responses received by sampled AS-IS calls are held in memory for that comparison. The candidate replays each response once by using the same registration ID, work key, repeat key, method, URI, headers, and body, in the same order. A mismatch or unsupported response fails replay without making a real candidate HTTP call through that registered endpoint.
+
+Replay supports a single integer or business fields from JSON that conforms to a registered schema. It omits the original response bytes, arbitrary headers, and cookies. Registered free-text field values are replay data, so omit fields that can contain secrets or personal data. `max-records`, `max-bytes`, and `max-recording-age` default to 16, 4096, and 30s per comparison. The byte limit applies to recordings. The AS-IS HTTP read has its own behavior. Successful replays can compare values and mark final and step times `EXCLUDED`.
+
+For REMOTE replay, set `shadow.external-replay.enabled=true` and `shadow.external-replay.remote-enabled=true` on both sides and register the same rules, limits, and response schema with `remoteAllowed=true`. The registered address must be `http://127.0.0.1` with an explicit port. Business requests can use `Accept` and `Content-Type` headers. For each comparison that requires a replay contract check, SOURCE sends an authenticated HEAD. Only a `204` response with matching contract headers allows SOURCE to send the comparison POST with replay data.
+
+Protection is disabled by default. Configure the needed boundaries on LOCAL or REMOTE TARGET and wire the adapters into the actual execution paths.
+
+```yaml
+shadow:
+  candidate-protection:
+    blocked: [DATABASE, HTTP, MESSAGE]
+```
+
+- For database access, use `CandidateDataSource` to prevent connection acquisition, including for reads.
+- For business HTTP calls, install `CandidateHttpInterceptor` on `RestClient` or `RestTemplate` to block the request before transmission.
+- For messages, use `CandidateMessagePublisher` or call `CandidateExecution.check(Boundary.MESSAGE)` immediately before publishing or submitting work.
+
+A detected side effect is reported as `CANDIDATE_SIDE_EFFECT_BLOCKED` even if the candidate catches the blocking exception. It is excluded from verdict denominators. REMOTE TARGET signals it with internal HTTP 423. Protection covers registered paths on the current candidate thread. Raw data sources, existing connections, direct clients, other publishers, and other threads need separate controls. Keep writes on the AS-IS path. If you require a separate execution environment, configure dedicated credentials and network policy for it.
+
+```sh
+mvn -pl shadow-spring-boot-starter -am \
+  -Dtest=ExternalReplayIntegrationTest,ExternalJsonReplayTest,NestedJsonReplayTest,ExtendedJsonReplayTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+## Operational settings
+
+| Setting | Default and behavior |
+| --- | --- |
+| `shadow.sample-rate` | 1.0. When a call supplies a probability through `Shadow.Sampling`, Shadow draws once at the lower of the two rates. Zero always skips. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. |
+| `shadow.adaptive-sampling.enabled`, `queue-reserve` | Disabled by default, with a reserve of 1. LOCAL and SOURCE skip candidates based on incoming work and available queue space. |
+| `shadow.report-capacity`, `report-drain-timeout` | Default to `max(16, queue-capacity) + 65` and 5s. One dedicated worker delivers reports. An exhausted reservation gives `REPORT_CAPACITY_SKIP`. At its default of 0, `report-capture-capacity` shares reservations. Setting it above 0 allows optional `dynamic-report-allocation`. The in-memory buffer ends with the JVM. |
+| `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | Default to 65,536 bytes and 32,768 UUIDs. TARGET returns 409 for an active UUID or a repeat within 60 seconds of completion and 503 for a new UUID when the registry is full. |
+| `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE defaults to disabled, 3 failures, and 1s. Consecutive transport failures open the circuit and blocked candidates report `REMOTE_CIRCUIT_OPEN`. Once the interval elapses, one subsequent sampled send probes the target. Value mismatches do not count as transport failures. |
+| `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | All default to false. With `remote-head-optimization`, SOURCE reuses only the HEAD request object. It sends a HEAD for each comparison that requires a replay contract check and sends the comparison POST only after receiving `204` with matching contract headers. `remote-async-http` gives SOURCE a dedicated HTTP I/O executor. `remote-connection-preparation` enables authenticated connection preparation when set on both peers. `shadow.remote-preparation-connections` defaults to 1 and allows 1–16. |
+| `shadow.tracing.enabled` | Set to true and provide a unique or primary `OpenTelemetry` bean to record request and comparison spans and propagate W3C `traceparent` in REMOTE. The application manages the SDK, sampler, and exporter. |
+
+## Troubleshooting
+
+| Symptom | What to check |
+| --- | --- |
+| No comparison log | Check `shadow.enabled`, the sample rate, `shadow.sampling.decisions`, and report reservations. HTTP 400 and AS-IS exceptions skip candidate submission. |
+| `REQUIRED_STEPS_MISSING` or `STEP_BINDING_MISMATCH` | Check both contracts, the actual step IDs, the Spring proxy path, and the configured methods and bean names. For `COLLECTION_FAILED`, also look for unregistered steps or incorrect comparison settings. |
+| `REMOTE_TRANSPORT_FAILED`, `REMOTE_PROTOCOL_FAILED`, or `REMOTE_CONTRACT_MISMATCH` | Check TARGET readiness, the port, matching tokens, the loopback URL, both YAML definitions and versions, and the registered fields. A stopped TARGET or a 503 can cause a transport failure. |
+| `CANDIDATE_FAILED`, `TIMED_OUT`, or `SATURATED` | Check candidate exceptions, the deadline, queue depth, and worker occupancy. An original HTTP 200 can accompany any of these outcomes. |
+| `REPLAY_*` or `CANDIDATE_SIDE_EFFECT_BLOCKED` | Compare the replay schema, call keys, and order. For a blocked side effect, check which registered boundary the candidate reached. |
+| HTML HOLD or blank Grafana data | Check modes and step IDs, valid denominators and exclusions, drain and collector errors, Prometheus targets and data sources, and histogram configuration. |
+
+[Detailed configuration examples in Korean](../README.reference.ko.md) · [Original REST example notes in Korean](../order-rest-sample/README.md)

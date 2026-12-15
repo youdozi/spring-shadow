@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project child.project.url.inherit.append.path="false"
+         xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <relativePath/>
+    </parent>
+    <groupId>local.shadow</groupId>
+    <artifactId>spring-shadow</artifactId>
+    <version>0.1.0-SNAPSHOT</version>
+    <packaging>pom</packaging>
+    <name>Spring Shadow</name>
+    <description>Compare existing and candidate implementations in the same JVM or across JVMs.</description>
+    <url>https://github.com/youdozi/spring-shadow</url>
+    <licenses>
+        <license>
+            <name>MIT License</name>
+            <url>https://opensource.org/license/mit</url>
+            <distribution>repo</distribution>
+        </license>
+    </licenses>
+    <developers>
+        <developer>
+            <id>youdozi</id>
+            <name>youdozi</name>
+            <url>https://github.com/youdozi</url>
+        </developer>
+    </developers>
+    <scm child.scm.connection.inherit.append.path="false"
+         child.scm.developerConnection.inherit.append.path="false"
+         child.scm.url.inherit.append.path="false">
+        <connection>scm:git:https://github.com/youdozi/spring-shadow.git</connection>
+        <developerConnection>scm:git:ssh://git@github.com/youdozi/spring-shadow.git</developerConnection>
+        <url>https://github.com/youdozi/spring-shadow</url>
+    </scm>
+    <issueManagement>
+        <system>GitHub Issues</system>
+        <url>https://github.com/youdozi/spring-shadow/issues</url>
+    </issueManagement>
+    <properties>
+        <java.version>21</java.version>
+    </properties>
+    <modules>
+        <module>shadow-core</module>
+        <module>shadow-spring-boot-starter</module>
+        <module>order-sample</module>
+        <module>remote-source-sample</module>
+        <module>remote-target-sample</module>
+        <module>validation-sample</module>
+        <module>order-rest-sample</module>
+    </modules>
+    <build>
+        <pluginManagement>
+            <plugins>
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>copy-project-license</id>
+                            <configuration>
+                                <outputDirectory>${project.build.outputDirectory}/META-INF</outputDirectory>
+                                <resources>
+                                    <resource>
+                                        <directory>${project.basedir}/..</directory>
+                                        <includes>
+                                            <include>LICENSE</include>
+                                        </includes>
+                                    </resource>
+                                </resources>
+                            </configuration>
+                        </execution>
+                    </executions>
+                </plugin>
+            </plugins>
+        </pluginManagement>
+    </build>
+</project>

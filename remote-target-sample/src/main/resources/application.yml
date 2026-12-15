@@ -1,0 +1,11 @@
+spring:
+  main:
+    web-application-type: none
+shadow:
+  enabled: true
+  mode: REMOTE
+  role: TARGET
+  final-check:
+    mode: BOTH
+  target:
+    port: 18732

@@ -1,0 +1,5 @@
+shadow:
+  mode: REMOTE
+  role: SOURCE
+  target:
+    port: 18842

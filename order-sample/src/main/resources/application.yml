@@ -1,0 +1,22 @@
+spring:
+  main:
+    web-application-type: none
+    banner-mode: "off"
+    log-startup-info: false
+shadow:
+  enabled: true
+  sample-rate: 1.0
+  timeout: 500ms
+  final-check:
+    mode: BOTH
+    absolute-tolerance: 30ms
+    relative-tolerance: 0.20
+  steps:
+    discount:
+      mode: BOTH
+    points:
+      mode: BOTH
+    shipping:
+      mode: BOTH
+      absolute-tolerance: 5ms
+      relative-tolerance: 0.20

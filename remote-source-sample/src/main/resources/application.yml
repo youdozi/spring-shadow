@@ -1,0 +1,16 @@
+server:
+  address: 127.0.0.1
+  port: 18731
+spring:
+  mvc:
+    problemdetails:
+      enabled: true
+shadow:
+  enabled: true
+  mode: REMOTE
+  role: SOURCE
+  timeout: 2s
+  final-check:
+    mode: BOTH
+  target:
+    url: http://127.0.0.1:18732/_shadow/v1/compare

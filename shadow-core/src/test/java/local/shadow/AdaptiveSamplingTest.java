@@ -1,0 +1,193 @@
+package local.shadow;
+
+import static local.shadow.Report.Status.COMPARED;
+import static local.shadow.Report.Status.REMOTE_CIRCUIT_OPEN;
+import static local.shadow.Report.Status.SATURATED;
+import static local.shadow.Shadow.SamplingDecision.ADAPTIVE_SKIP;
+import static local.shadow.Shadow.SamplingDecision.FIXED_SKIP;
+import static local.shadow.Shadow.SamplingDecision.SELECTED;
+import static org.junit.jupiter.api.Assertions.*;
+
+import java.io.IOException;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+
+@Timeout(10)
+class AdaptiveSamplingTest {
+    private static final Policy VALUE = new Policy(Mode.VALUE, Duration.ZERO, 0);
+    private static final AdaptiveSampling OPTIONS = new AdaptiveSampling(true, 1);
+    private final LinkedBlockingQueue<Report> reports = new LinkedBlockingQueue<>();
+    private final AtomicLong clock = new AtomicLong();
+    private final AtomicReference<Double> draw = new AtomicReference<>(0.0);
+
+    @Test
+    void admissionRecoversImmediatelyEvenWhenRecentRateIsZero() {
+        var sampler = new AdaptiveSampler(settings(true, 1, 4), OPTIONS);
+        assertEquals(1, sampler.rate());
+        for (int request = 0; request < Long.SIZE; request++) {
+            assertFalse(sampler.reserve(3, 0));
+        }
+        assertEquals(0, sampler.rate());
+        assertEquals(Long.SIZE, sampler.decreases());
+        assertTrue(sampler.reserve(2, 0));
+        assertFalse(sampler.reserve(2, 0));
+        sampler.release();
+        assertTrue(sampler.reserve(2, 0));
+        assertEquals(2, sampler.increases());
+    }
+
+    @Test
+    void concurrentlyThinsAtQueueWatermarkAndPreservesBaselineAndWholeTrace() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var baselines = new AtomicInteger();
+        try (var shadow = shadow(settings(true, 0.8, 1)); var callers = Executors.newFixedThreadPool(4)) {
+            shadow.compare("order", 1, (input, trace) -> trace.step("line", "item", () -> input), (input, trace) -> {
+                entered.countDown();
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+                return trace.step("line", "item", () -> input + 1);
+            });
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            shadow.compare("order", 2, (input, trace) -> input, (input, trace) -> input);
+            draw.set(0.4);
+            var skipped = callers.invokeAll(IntStream.range(0, 32).mapToObj(i -> (java.util.concurrent.Callable<Integer>) () -> {
+                Thread caller = Thread.currentThread();
+                return shadow.compare("order", i, (input, trace) -> {
+                    assertSame(caller, Thread.currentThread());
+                    baselines.incrementAndGet();
+                    return trace.step("line", "item", () -> input);
+                }, (input, trace) -> { throw new AssertionError("skipped candidate"); });
+            }).toList());
+            for (int i = 0; i < skipped.size(); i++) {
+                assertEquals(i, skipped.get(i).get());
+            }
+            assertEquals(32, baselines.get());
+            assertEquals(32, shadow.samplingDecisionCount(ADAPTIVE_SKIP));
+            assertEquals(2, shadow.samplingDecisionCount(SELECTED));
+            assertEquals(32, shadow.samplingAdjustmentCount(false));
+            assertEquals(0, shadow.outcomeCount(SATURATED));
+            draw.set(0.8);
+            shadow.compare("order", 3, (input, trace) -> input, (input, trace) -> input);
+            assertEquals(1, shadow.samplingDecisionCount(FIXED_SKIP));
+            release.countDown();
+            Report mismatch = takeReport();
+            assertEquals(COMPARED, mismatch.status());
+            assertEquals(Report.Verdict.MISMATCH, mismatch.finalCheck().value());
+            assertEquals(Report.Verdict.MISMATCH, mismatch.steps().getFirst().value());
+            assertEquals(COMPARED, takeReport().status());
+            assertEquals(0.4, shadow.currentSampleRate());
+            var failure = new IOException("AS-IS");
+            draw.set(0.0);
+            assertSame(failure, assertThrows(IOException.class, () -> shadow.compare("order", 4,
+                    (input, trace) -> { throw failure; }, (input, trace) -> input)));
+            assertEquals(1, shadow.sampledBaselineFailureCount());
+            assertEquals(3, shadow.samplingDecisionCount(SELECTED));
+            shadow.compare("order", 5, (input, trace) -> input, (input, trace) -> input);
+            assertEquals(COMPARED, takeReport().status());
+            assertEquals(3, shadow.candidateSubmissionCount());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void ceilingZeroDisabledAndCeilingBelowFloorKeepLegacyBehaviour() {
+        try (var off = shadow(settings(false, 1, 1)); var zero = shadow(settings(true, 0, 1))) {
+            for (var shadow : new Shadow[]{off, zero}) {
+                int result = shadow.compare("order", 1, (input, trace) -> input,
+                        (input, trace) -> { throw new AssertionError("disabled candidate"); });
+                assertEquals(1, result);
+                assertEquals(0, shadow.currentSampleRate());
+                assertEquals(0, shadow.samplingDecisionCount(SELECTED));
+            }
+            assertEquals(0, off.samplingDecisionCount(FIXED_SKIP));
+            assertEquals(1, zero.samplingDecisionCount(FIXED_SKIP));
+        }
+        var sampler = new AdaptiveSampler(settings(true, 0.03, 1), new AdaptiveSampling(true, 10));
+        assertTrue(sampler.reserve(0, 0));
+        assertFalse(sampler.reserve(0, 0));
+        assertTrue(sampler.rate() <= 0.03);
+        assertThrows(IllegalArgumentException.class, () -> new AdaptiveSampling(true, 0));
+    }
+
+    @Test
+    void circuitCanProbeDuringAReservationAndBlocksConcurrentRequest() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var probing = new AtomicBoolean();
+        var sends = new AtomicInteger();
+        RemoteTrace.Circuit circuit = new RemoteTrace.Circuit() {
+            @Override public boolean bypassAdaptiveSampling() { return true; }
+            @Override public boolean rejectAdmission() { return probing.get(); }
+            @Override public RemoteTrace.Attempt acquire() {
+                return probing.compareAndSet(false, true) ? health -> probing.set(false) : null;
+            }
+        };
+        RemoteTrace.Projection projection = new RemoteTrace.Projection() {
+            @Override public void checkStep(Report.Key key) { }
+            @Override public Long value(Report.Key key, Object value) { return (Long) value; }
+        };
+        try (var shadow = shadow(settings(true, 1, 1)); var callers = Executors.newSingleThreadExecutor()) {
+            shadow.compare("order", 1, (input, trace) -> input, (input, trace) -> input);
+            assertEquals(COMPARED, takeReport().status());
+            var held = callers.submit(() -> shadow.compare("order", 2, (input, trace) -> {
+                entered.countDown();
+                assertTrue(release.await(5, TimeUnit.SECONDS));
+                return input;
+            }, (input, trace) -> input));
+            assertTrue(entered.await(2, TimeUnit.SECONDS));
+            shadow.compare("order", 3, (input, trace) -> input, (input, trace) -> input);
+            assertEquals(1, shadow.samplingDecisionCount(ADAPTIVE_SKIP));
+            var probe = new CountDownLatch(1);
+            var finishProbe = new CountDownLatch(1);
+            RemoteTrace.TransportExchange<Long> exchange = (id, value, transmission) -> {
+                transmission.begin(sends::incrementAndGet);
+                probe.countDown();
+                assertTrue(finishProbe.await(2, TimeUnit.SECONDS));
+                var trace = new RemoteTrace(new RemoteTrace.Sample(VALUE, 1, value, null, true), Map.of());
+                return new RemoteTrace.Reply(trace, null, 1L);
+            };
+            shadow.compareRemote("order", 4L, (input, trace) -> input, exchange, projection, null, circuit);
+            assertTrue(probe.await(2, TimeUnit.SECONDS));
+            shadow.compareRemote("order", 5L, (input, trace) -> input, exchange, projection, null, circuit);
+            assertEquals(REMOTE_CIRCUIT_OPEN, takeReport().status());
+            finishProbe.countDown();
+            assertEquals(COMPARED, takeReport().status());
+            assertEquals(1, sends.get());
+            assertEquals(1, shadow.samplingDecisionCount(ADAPTIVE_SKIP));
+            release.countDown();
+            assertEquals(2, held.get());
+            assertEquals(COMPARED, takeReport().status());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    private ShadowSettings settings(boolean enabled, double rate, int capacity) {
+        return new ShadowSettings(enabled, rate, Duration.ofSeconds(20), 1, capacity, 4, VALUE,
+                Map.of("line", VALUE));
+    }
+
+    private Shadow shadow(ShadowSettings settings) {
+        return new Shadow(settings, ValueComparator.DEEP_EQUALS, reports::add, clock::get, draw::get, OPTIONS);
+    }
+
+    private Report takeReport() throws InterruptedException {
+        Report report = reports.poll(3, TimeUnit.SECONDS);
+        assertNotNull(report);
+        return report;
+    }
+
+}

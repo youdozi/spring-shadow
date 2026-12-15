@@ -1,0 +1,1593 @@
+package local.shadow;
+
+import java.lang.reflect.Method;
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Future;
+import java.util.concurrent.FutureTask;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.LongAdder;
+import java.util.function.Consumer;
+import java.util.function.DoubleSupplier;
+import java.util.function.LongSupplier;
+import java.util.function.Supplier;
+
+import io.opentelemetry.context.Context;
+import local.shadow.RemoteTrace.Health;
+import local.shadow.Report.Check;
+import local.shadow.Report.BindingReason;
+import local.shadow.Report.BindingSide;
+import local.shadow.Report.Key;
+import local.shadow.Report.MissingSide;
+import local.shadow.Report.RequiredStepGap;
+import local.shadow.Report.Status;
+import local.shadow.Report.StepBindingMismatch;
+import local.shadow.Report.Structure;
+import local.shadow.Report.Timing;
+import local.shadow.Report.Verdict;
+import local.shadow.Trace.Observation;
+
+public final class Shadow implements AutoCloseable {
+    @FunctionalInterface
+    public interface Operation<I, O, E extends Exception> {
+        O run(I input, Trace trace) throws E;
+    }
+
+    @FunctionalInterface
+    public interface StepInvocation<T, E extends Throwable> {
+        T proceed() throws E;
+    }
+
+    public record LocalContract(String operation, RemoteTrace.Definition source, RemoteTrace.Definition target) {
+        public LocalContract {
+            Objects.requireNonNull(operation);
+            Objects.requireNonNull(source);
+            Objects.requireNonNull(target);
+            if (operation.isBlank() || !source.finalPolicy().equals(target.finalPolicy())
+                    || !source.steps().equals(target.steps()) || !source.requiredSteps().equals(target.requiredSteps())
+                    || !source.bindings().keySet().equals(target.bindings().keySet())) {
+                throw new IllegalArgumentException("Invalid local comparison contract");
+            }
+        }
+    }
+
+    public enum SamplingDecision { SELECTED, FIXED_SKIP, ADAPTIVE_SKIP, REPORT_CAPACITY_SKIP }
+
+    public record Sampling(Double requestedRate, Consumer<SamplingObservation> observer) {
+        public Sampling(double requestedRate) {
+            this(requestedRate, null);
+        }
+    }
+
+    public record SamplingObservation(Double requestedRate, double effectiveProbability, Admission admission) {
+        public boolean selected() {
+            return admission == Admission.SELECTED;
+        }
+    }
+
+    public enum Admission { SELECTED, FIXED_SKIP, ADAPTIVE_SKIP, DISABLED, INVALID_RATE, REPORT_CAPACITY_SKIP }
+
+    private enum Selection {
+        DISABLED, INVALID_RATE, FIXED_SKIP, ADAPTIVE_SKIP, REPORT_CAPACITY_SKIP, SELECTED, RESERVED, CIRCUIT_FAILED;
+
+        boolean selected() {
+            return this == SELECTED || this == RESERVED || this == CIRCUIT_FAILED;
+        }
+    }
+
+    private static final ThreadLocal<Trace> CURRENT_TRACE = new ThreadLocal<>();
+
+    private final ShadowSettings settings;
+    private final boolean localComparisons;
+    private final Supplier<LocalContract> localContract;
+    private final ValueComparator comparator;
+    private final ReportCollector collector;
+    private final LongSupplier clock;
+    private final DoubleSupplier sampler;
+    private final ThreadPoolExecutor candidates;
+    private final ThreadPoolExecutor reports;
+    private final ScheduledThreadPoolExecutor deadlines;
+    private final long timeoutNanos;
+    private final AdaptiveSampler adaptive;
+    private final ShadowTelemetry telemetry;
+    private final Set<CandidateExecution.Boundary> blockedCandidateBoundaries;
+    private final ExternalReplay.Settings externalReplay;
+    private final Trace unmeasured;
+    // Candidate queueing, dispatch and settlement share one lock.
+    private final Object gate = new Object();
+    private final Set<Job> pending = new LinkedHashSet<>();
+    private final ArrayDeque<Job> waitingAsync = new ArrayDeque<>();
+    private int activeAsync;
+    private boolean drainingAsync;
+    private final Set<ExternalReplay.Tape> activeReplayTapes = new HashSet<>();
+    private final Map<Status, LongAdder> outcomes = new EnumMap<>(Status.class);
+    private final Map<SamplingDecision, LongAdder> samplingDecisions = new EnumMap<>(SamplingDecision.class);
+    private final LongAdder sampledBaselineFailures = new LongAdder();
+    private final LongAdder candidateSubmissions = new LongAdder();
+    private final LongAdder collectorFailures = new LongAdder();
+    private final LongAdder deliveredReports = new LongAdder();
+    private final LongAdder reportDrainTimeouts = new LongAdder();
+    // Adaptive admission and shutdown acquire gate before admission.
+    private final Object admission = new Object();
+    private volatile int outstandingReports;
+    private final ReportAllocation reportAllocation;
+    private final int totalReportCapacity;
+    private int totalReportHighWater;
+    private int downstreamReportHighWater;
+    private int reportProducers;
+    private int baselineReports;
+    private int baselineReportHighWater;
+    private int candidateReportHighWater;
+    private int deliveryReportHighWater;
+    private long captureCapacitySkips;
+    private long totalCapacitySkips;
+    private long reportCapacitySkips;
+    private long maxDeliveryWaitNanos;
+    private long maxCollectionNanos;
+    private volatile Thread reportThread;
+    private volatile boolean closed;
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector) {
+        this(settings, comparator, collector, true);
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons) {
+        this(settings, comparator, collector, localComparisons, AdaptiveSampling.DISABLED);
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, AdaptiveSampling adaptiveSampling) {
+        this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
+                localComparisons, null, adaptiveSampling);
+    }
+
+    /** The supplier returns the resolved contract once the container has initialized its proxies. */
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  Supplier<LocalContract> contract) {
+        this(settings, comparator, collector, contract, AdaptiveSampling.DISABLED);
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  Supplier<LocalContract> contract, AdaptiveSampling adaptiveSampling) {
+        this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
+                true, Objects.requireNonNull(contract), adaptiveSampling);
+    }
+
+    Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+           LongSupplier clock, DoubleSupplier sampler) {
+        this(settings, comparator, collector, clock, sampler, AdaptiveSampling.DISABLED);
+    }
+
+    Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+           LongSupplier clock, DoubleSupplier sampler, AdaptiveSampling adaptiveSampling) {
+        this(settings, comparator, collector, clock, sampler, true, null, adaptiveSampling);
+    }
+
+    private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                   LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
+                   Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling) {
+        this(settings, comparator, collector, clock, sampler, localComparisons, localContract, adaptiveSampling, null);
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
+                  ShadowTelemetry telemetry) {
+        this(settings, comparator, collector, localComparisons, localContract, adaptiveSampling, telemetry, Set.of());
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
+                  ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries) {
+        this(settings, comparator, collector, localComparisons, localContract, adaptiveSampling, telemetry,
+                blockedCandidateBoundaries, null);
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
+                  ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
+                  ExternalReplay.Settings externalReplay) {
+        this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
+                localComparisons, localContract, adaptiveSampling, telemetry, blockedCandidateBoundaries, externalReplay);
+    }
+
+    private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                   LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
+                   Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry) {
+        this(settings, comparator, collector, clock, sampler, localComparisons, localContract, adaptiveSampling,
+                telemetry, Set.of(), null);
+    }
+
+    private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                   LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
+                   Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry,
+                   Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay) {
+        this.localComparisons = localComparisons;
+        this.localContract = localContract;
+        this.settings = Objects.requireNonNull(settings);
+        this.comparator = Objects.requireNonNull(comparator);
+        this.collector = Objects.requireNonNull(collector);
+        this.clock = clock;
+        this.sampler = sampler;
+        this.telemetry = telemetry == null ? ShadowTelemetry.DISABLED : telemetry;
+        this.blockedCandidateBoundaries = Set.copyOf(blockedCandidateBoundaries);
+        this.externalReplay = externalReplay;
+        unmeasured = telemetry == null ? Trace.DISABLED : new Trace(Map.of(), 0, clock, null, telemetry);
+        timeoutNanos = settings.timeout().toNanos();
+        Objects.requireNonNull(adaptiveSampling, "adaptiveSampling");
+        adaptive = settings.enabled() && settings.sampleRate() > 0 && adaptiveSampling.enabled()
+                ? new AdaptiveSampler(settings, adaptiveSampling) : null;
+        candidates = pool(settings.workers(), settings.queueCapacity(), "shadow-candidate-");
+        totalReportCapacity = settings.reportCapacity() + settings.reportCaptureCapacity();
+        reportAllocation = settings.dynamicReportAllocation() ? new ReportAllocation(settings) : null;
+        ThreadFactory reportThreads = threads("shadow-report-");
+        reports = new ThreadPoolExecutor(1, 1, 0, TimeUnit.NANOSECONDS,
+                new ArrayBlockingQueue<>(reportAllocation == null ? settings.reportCapacity()
+                        : reportAllocation.maxReportLimit()), runnable -> {
+                    Thread thread = reportThreads.newThread(runnable);
+                    reportThread = thread;
+                    return thread;
+                });
+        deadlines = new ScheduledThreadPoolExecutor(1, threads("shadow-deadline-"));
+        deadlines.setRemoveOnCancelPolicy(true);
+        for (Status status : Status.values()) {
+            outcomes.put(status, new LongAdder());
+        }
+        for (SamplingDecision decision : SamplingDecision.values()) {
+            samplingDecisions.put(decision, new LongAdder());
+        }
+    }
+
+    public void prestartRemoteWorkers() {
+        if (localComparisons || !settings.enabled() || settings.sampleRate() == 0) {
+            return;
+        }
+        // Adaptive admission depends on the number of candidate threads created on demand.
+        if (adaptive == null && settings.queueCapacity() >= settings.workers()) {
+            candidates.prestartAllCoreThreads();
+        }
+        deadlines.prestartCoreThread();
+        reports.prestartCoreThread();
+    }
+
+    public ExternalReplay.Settings externalReplaySettings() {
+        return externalReplay;
+    }
+
+    /** Compares two local calculations that capture only immutable input. */
+    public <O, E extends Exception> O compare(String operation, StepInvocation<O, E> baseline,
+                                             StepInvocation<O, ? extends Exception> candidate) throws E {
+        return compare(operation, null, (input, trace) -> baseline.proceed(), (input, trace) -> candidate.proceed());
+    }
+
+    public <I, O, E extends Exception> O compare(String operation, I immutableInput, Operation<I, O, E> baseline,
+                                                Operation<I, O, ? extends Exception> candidate) throws E {
+        return compare(operation, immutableInput, null, baseline, candidate);
+    }
+
+    public <I, O, E extends Exception> O compare(String operation, I immutableInput, Sampling sampling,
+                                                Operation<I, O, E> baseline,
+                                                Operation<I, O, ? extends Exception> candidate) throws E {
+        if (!telemetry.enabled()) {
+            return compareRequest(operation, immutableInput, sampling, baseline, candidate);
+        }
+        return telemetry.run("shadow.request", () -> compareRequest(operation, immutableInput, sampling, baseline, candidate));
+    }
+
+    private <I, O, E extends Exception> O compareRequest(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate) throws E {
+        double probability = localComparisons ? probability(sampling) : 0;
+        Selection selection = localComparisons ? select(null, probability, false) : Selection.DISABLED;
+        try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
+            if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
+                return executeUnmeasured(immutableInput, baseline);
+            }
+            return compareLocal(operation, immutableInput, baseline, candidate, slot);
+        } finally {
+            release(selection);
+        }
+    }
+
+    private <I, O, E extends Exception> O compareLocal(String operation, I immutableInput, Operation<I, O, E> baseline,
+            Operation<I, O, ? extends Exception> candidate, ReportSlot slot) throws E {
+        LocalContract contract = localContract == null ? null : localContract.get();
+        if (localContract != null && (contract == null || !contract.operation().equals(operation))) {
+            O result = executeBaseline(slot, () -> executeUnmeasured(immutableInput, baseline));
+            if (slot.accepted) {
+                slot.publish(failure(operation, Status.COLLECTION_FAILED, null, false));
+            }
+            return result;
+        }
+        RemoteTrace.Definition source = contract == null ? null : contract.source();
+        RemoteTrace.Definition target = contract == null ? null : contract.target();
+        Policy policy = finalPolicy(source);
+        var tape = externalReplay == null ? null : new ExternalReplay.Tape(externalReplay);
+        Execution<O> original = executeReplayBaseline(slot, tape, immutableInput, baseline, source);
+        if (!slot.accepted) {
+            if (tape != null) {
+                tape.close();
+            }
+            return original.result();
+        }
+        if (tape != null && tape.recordingFailure() != null) {
+            slot.publish(failure(operation, tape.recordingFailure(), null, false));
+            return original.result();
+        }
+        boolean replayed = tape != null && tape.seal();
+        Map<String, Set<BindingReason>> sourceReasons = original.trace().bindingMismatches();
+        if (sourceReasons.isEmpty() && original.trace().failed()) {
+            if (tape != null) {
+                tape.close();
+            }
+            slot.publish(failure(operation, Status.COLLECTION_FAILED, null, false));
+        } else {
+            Snapshot baselineSnapshot = snapshot(original, policy);
+            submit(new Job(operation, null, bindingMismatches(source, sourceReasons, Map.of()), tape) {
+                @Override
+                Report runCandidate() {
+                    Execution<O> alternative;
+                    try {
+                        alternative = CandidateExecution.run(CandidateExecution.Mode.LOCAL, blockedCandidateBoundaries,
+                                () -> ExternalReplay.play(tape,
+                                        () -> execute("shadow.to_be", immutableInput, candidate, target)));
+                    } catch (CandidateExecution.Blocked failure) {
+                        return failure(operation, Status.CANDIDATE_SIDE_EFFECT_BLOCKED, queueNanos, true);
+                    } catch (ExternalReplay.Failure failure) {
+                        return failure(operation, failure.status(), queueNanos, true);
+                    } catch (Throwable failure) {
+                        return failure(operation, Status.CANDIDATE_FAILED, queueNanos, true);
+                    }
+                    Map<String, Set<BindingReason>> targetMismatches = alternative.trace().bindingMismatches();
+                    if (targetMismatches.isEmpty() && alternative.trace().failed()) {
+                        return failure(operation, Status.COLLECTION_FAILED, queueNanos, true);
+                    }
+                    if (!sourceReasons.isEmpty() || !targetMismatches.isEmpty()) {
+                        return bindingFailure(operation, queueNanos, source, sourceReasons, targetMismatches);
+                    }
+                    return compareExecutions(operation, baselineSnapshot, snapshot(alternative, policy),
+                            queueNanos, source, replayed);
+                }
+            }, slot);
+        }
+        return original.result();
+    }
+
+    public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput,
+                                                      Operation<I, O, E> baseline, RemoteTrace.Exchange<I> exchange,
+                                                      RemoteTrace.Projection projection) throws E {
+        return compareRemote(operation, immutableInput, baseline, exchange, projection, null);
+    }
+
+    public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput,
+                                                      Operation<I, O, E> baseline, RemoteTrace.Exchange<I> exchange,
+                                                      RemoteTrace.Projection projection,
+                                                      RemoteTrace.Definition definition) throws E {
+        return compareRemote(operation, immutableInput, baseline, (id, input, transmission) -> exchange.execute(id, input),
+                projection, definition, null);
+    }
+
+    public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput,
+                                                      Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange,
+                                                      RemoteTrace.Projection projection, RemoteTrace.Definition definition,
+                                                      RemoteTrace.Circuit circuit) throws E {
+        return compareRemote(operation, immutableInput, null, baseline, exchange, projection, definition, circuit);
+    }
+
+    public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange, RemoteTrace.Projection projection,
+            RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
+        return compareRemote(operation, immutableInput, sampling, baseline, exchange, null, projection, definition, circuit);
+    }
+
+    public <I, O, E extends Exception> O compareRemoteAsync(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, RemoteTrace.AsyncTransportExchange<I> exchange, RemoteTrace.Projection projection,
+            RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
+        Objects.requireNonNull(exchange);
+        return compareRemoteDispatched(operation, immutableInput, sampling, baseline,
+                (id, input, transmission, completion) -> exchange.execute(id, input, transmission).whenComplete(completion),
+                projection, definition, circuit);
+    }
+
+    public <I, O, E extends Exception> O compareRemoteDispatched(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, RemoteTrace.AsyncDispatch<I> exchange, RemoteTrace.Projection projection,
+            RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
+        return compareRemote(operation, immutableInput, sampling, baseline, null, Objects.requireNonNull(exchange),
+                projection, definition, circuit);
+    }
+
+    private <I, O, E extends Exception> O compareRemote(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange, RemoteTrace.AsyncDispatch<I> asyncExchange,
+            RemoteTrace.Projection projection, RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
+        if (!telemetry.enabled()) {
+            return compareRemoteRequest(operation, immutableInput, sampling, baseline, exchange, asyncExchange, projection, definition, circuit);
+        }
+        return telemetry.run("shadow.request", () ->
+                compareRemoteRequest(operation, immutableInput, sampling, baseline, exchange, asyncExchange, projection, definition, circuit));
+    }
+
+    private <I, O, E extends Exception> O compareRemoteRequest(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange, RemoteTrace.AsyncDispatch<I> asyncExchange,
+            RemoteTrace.Projection projection, RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
+        double probability = probability(sampling);
+        Selection selection = select(circuit, probability, asyncExchange != null);
+        try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
+            if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
+                return executeUnmeasured(immutableInput, baseline);
+            }
+            if (selection == Selection.CIRCUIT_FAILED) {
+                O result = executeBaseline(slot, () -> executeUnmeasured(immutableInput, baseline));
+                if (slot.accepted) {
+                    slot.publish(failure(operation, Status.REMOTE_CIRCUIT_FAILED, null, false), new AtomicReference<>());
+                }
+                return result;
+            }
+            return compareSelectedRemote(operation, immutableInput, baseline, exchange, asyncExchange, projection, definition, circuit, slot);
+        } finally {
+            release(selection);
+        }
+    }
+
+    private <I, O, E extends Exception> O compareSelectedRemote(String operation, I immutableInput,
+            Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange, RemoteTrace.AsyncDispatch<I> asyncExchange,
+            RemoteTrace.Projection projection, RemoteTrace.Definition definition, RemoteTrace.Circuit circuit, ReportSlot slot) throws E {
+        var tape = externalReplay != null && externalReplay.remoteEnabled()
+                ? new ExternalReplay.Tape(externalReplay) : null;
+        Execution<O> original = executeReplayBaseline(slot, tape, immutableInput, baseline, definition);
+        if (!slot.accepted) {
+            if (tape != null) {
+                tape.close();
+            }
+            return original.result();
+        }
+        Policy finalPolicy = finalPolicy(definition);
+        var id = new AtomicReference<UUID>();
+        if (tape != null && tape.recordingFailure() != null) {
+            slot.publish(failure(operation, tape.recordingFailure(), null, false), id);
+            return original.result();
+        }
+        boolean replayed = tape != null && tape.seal();
+        RemoteTrace local;
+        try {
+            local = toRemoteTrace(original, projection, finalPolicy);
+        } catch (Throwable invalid) {
+            if (tape != null) {
+                tape.close();
+            }
+            slot.publish(failure(operation, Status.COLLECTION_FAILED, null, false), id);
+            return original.result();
+        }
+        var job = new RemoteJob(operation, id, bindingMismatches(definition, local.bindingReasons(), Map.of()), circuit, tape) {
+            @Override
+            Report runCandidate() {
+                try {
+                    return validate(exchange.execute(comparisonId(id), immutableInput, this));
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return transportFailure();
+                } catch (Throwable invalid) {
+                    return transportFailure();
+                }
+            }
+
+            @Override
+            void startAsync() {
+                try {
+                    asyncExchange.execute(comparisonId(id), immutableInput, this, (reply, invalid) -> {
+                        try (var ignored = ShadowTelemetry.restore(context)) {
+                            if (invalid != null) {
+                                settle(transportFailure());
+                            } else {
+                                settle(validate(reply));
+                            }
+                        } catch (Throwable failed) {
+                            settle(transportFailure());
+                        }
+                    });
+                } catch (Throwable failed) {
+                    settle(transportFailure());
+                }
+            }
+
+            private Report transportFailure() {
+                return failure(operation, Status.REMOTE_TRANSPORT_FAILED, queueNanos, true);
+            }
+
+            private Report validate(RemoteTrace.Reply reply) {
+                httpNanos = reply.httpNanos();
+                if (reply.failure() != null) {
+                    complete(switch (reply.failure()) {
+                        case TIMED_OUT, REMOTE_TRANSPORT_FAILED -> Health.FAILURE;
+                        default -> Health.IGNORED;
+                    });
+                    return failure(operation, reply.failure(), queueNanos, true);
+                }
+                Map<String, Set<BindingReason>> targetMismatches = reply.trace().bindingReasons();
+                if (!targetMismatches.isEmpty()
+                        && (definition == null || !definition.bindings().keySet().containsAll(targetMismatches.keySet()))) {
+                    complete(Health.IGNORED);
+                    return failure(operation, Status.REMOTE_PROTOCOL_FAILED, queueNanos, true);
+                }
+                if (targetMismatches.isEmpty() && (!finalPolicy.equals(reply.trace().result().policy())
+                        || (definition != null && reply.trace().steps().entrySet().stream()
+                        .anyMatch(entry -> !entry.getValue().policy().equals(
+                                definition.steps().get(entry.getKey().stepId())))))) {
+                    complete(Health.IGNORED);
+                    return failure(operation, Status.REMOTE_PROTOCOL_FAILED, queueNanos, true);
+                }
+                complete(Health.SUCCESS);
+                if (!local.bindingMismatches().isEmpty() || !targetMismatches.isEmpty()) {
+                    return bindingFailure(operation, queueNanos, definition, local.bindingReasons(), targetMismatches);
+                }
+                return compareExecutions(operation, fromRemoteTrace(local), fromRemoteTrace(reply.trace()),
+                        queueNanos, definition, replayed);
+            }
+        };
+        job.async = asyncExchange != null;
+        submit(job, slot);
+        return original.result();
+    }
+
+    public <I, O, E extends Exception> RemoteTrace captureRemote(I immutableInput, Operation<I, O, E> operation,
+                                                                 RemoteTrace.Projection projection) throws E {
+        return captureRemote(immutableInput, operation, projection, null);
+    }
+
+    public <I, O, E extends Exception> RemoteTrace captureRemote(I immutableInput, Operation<I, O, E> operation,
+                                                                 RemoteTrace.Projection projection,
+                                                                 RemoteTrace.Definition definition) throws E {
+        return captureRemoteFrom(() -> immutableInput, operation, projection, definition);
+    }
+
+    public <I, O, E extends Exception> RemoteTrace captureRemoteFrom(Supplier<I> decode, Operation<I, O, E> operation,
+                                                                      RemoteTrace.Projection projection,
+                                                                      RemoteTrace.Definition definition) throws E {
+        return captureRemoteFrom(decode, operation, projection, definition, null);
+    }
+
+    public <I, O, E extends Exception> RemoteTrace captureRemoteFrom(Supplier<I> decode, Operation<I, O, E> operation,
+                                                                     RemoteTrace.Projection projection,
+                                                                     RemoteTrace.Definition definition,
+                                                                     ExternalReplay.Payload payload) throws E {
+        ExternalReplay.Tape tape;
+        ScheduledFuture<?> expiry;
+        synchronized (admission) {
+            if (closed || !settings.enabled()) {
+                throw new IllegalStateException("Remote capture disabled");
+            }
+            boolean remoteReplay = externalReplay != null && externalReplay.remoteEnabled();
+            if (remoteReplay != (payload != null)) {
+                throw new ExternalReplay.Failure(Status.REPLAY_CONTRACT_MISMATCH);
+            }
+            tape = payload == null ? null : ExternalReplay.Tape.received(externalReplay, payload);
+            expiry = tape == null ? null : deadlines.schedule(tape::close, timeoutNanos, TimeUnit.NANOSECONDS);
+            if (tape != null) {
+                activeReplayTapes.add(tape);
+            }
+        }
+        try (tape) {
+            return CandidateExecution.run(CandidateExecution.Mode.REMOTE_TARGET, blockedCandidateBoundaries,
+                    () -> ExternalReplay.play(tape, () -> toRemoteTrace(
+                            execute("shadow.to_be", decode.get(), operation, definition), projection, finalPolicy(definition))));
+        } finally {
+            if (expiry != null) {
+                expiry.cancel(false);
+                synchronized (admission) {
+                    activeReplayTapes.remove(tape);
+                }
+            }
+        }
+    }
+
+    public ShadowTelemetry telemetry() {
+        return telemetry;
+    }
+
+    public Set<CandidateExecution.Boundary> blockedCandidateBoundaries() {
+        return blockedCandidateBoundaries;
+    }
+
+    private double probability(Sampling sampling) {
+        Double requested = sampling == null ? null : sampling.requestedRate();
+        if (requested == null) {
+            return settings.sampleRate();
+        }
+        return requested >= 0 && requested <= 1 ? Math.min(settings.sampleRate(), requested) : Double.NaN;
+    }
+
+    private Selection select(RemoteTrace.Circuit circuit, double probability, boolean asynchronous) {
+        if (closed || !settings.enabled()) {
+            return Selection.DISABLED;
+        }
+        if (Double.isNaN(probability) || probability == 0 || (probability < 1 && sampler.getAsDouble() >= probability)) {
+            samplingDecisions.get(SamplingDecision.FIXED_SKIP).increment();
+            return Double.isNaN(probability) ? Selection.INVALID_RATE : Selection.FIXED_SKIP;
+        }
+        if (adaptive == null) {
+            return reserveReportSlot(circuit, asynchronous);
+        }
+        synchronized (gate) {
+            return reserveReportSlot(circuit, asynchronous);
+        }
+    }
+
+    private Selection reserveReportSlot(RemoteTrace.Circuit circuit, boolean asynchronous) {
+        synchronized (admission) {
+            if (closed) {
+                return Selection.DISABLED;
+            }
+            if (reportAllocation != null) {
+                reportAllocation.observeCapture(System.nanoTime(), baselineReports + 1);
+            }
+            boolean captureFull = settings.reportCaptureCapacity() > 0
+                    && baselineReports >= captureLimit();
+            if (captureFull || outstandingReports >= totalReportCapacity) {
+                if (outstandingReports >= totalReportCapacity) {
+                    totalCapacitySkips++;
+                }
+                if (captureFull) {
+                    captureCapacitySkips++;
+                } else {
+                    reportCapacitySkips++;
+                }
+                samplingDecisions.get(SamplingDecision.REPORT_CAPACITY_SKIP).increment();
+                return Selection.REPORT_CAPACITY_SKIP;
+            }
+            Selection selection = Selection.SELECTED;
+            boolean applyAdaptive = adaptive != null;
+            if (applyAdaptive && circuit != null) {
+                try {
+                    applyAdaptive = !circuit.bypassAdaptiveSampling();
+                } catch (RuntimeException | LinkageError | AssertionError failure) {
+                    applyAdaptive = false;
+                    selection = Selection.CIRCUIT_FAILED;
+                }
+            }
+            if (applyAdaptive) {
+                int availableWorkers = asynchronous ? settings.workers() - activeAsync
+                        : settings.workers() - candidates.getPoolSize();
+                int queued = asynchronous ? waitingAsync.size() : candidates.getQueue().size() + waitingAsync.size();
+                if (!adaptive.reserve(queued, availableWorkers)) {
+                    samplingDecisions.get(SamplingDecision.ADAPTIVE_SKIP).increment();
+                    return Selection.ADAPTIVE_SKIP;
+                }
+                selection = Selection.RESERVED;
+            }
+            totalReportHighWater = Math.max(totalReportHighWater, ++outstandingReports);
+            baselineReportHighWater = Math.max(baselineReportHighWater, ++baselineReports);
+            if (settings.reportCaptureCapacity() == 0) {
+                downstreamReportHighWater = totalReportHighWater;
+                reportProducers++;
+                samplingDecisions.get(SamplingDecision.SELECTED).increment();
+            }
+            return selection;
+        }
+    }
+
+    private static boolean observe(Sampling sampling, double probability, Selection selection) {
+        boolean selected = selection.selected();
+        if (sampling == null || sampling.observer() == null) {
+            return selected;
+        }
+        Admission admission = switch (selection) {
+            case SELECTED, RESERVED, CIRCUIT_FAILED -> Admission.SELECTED;
+            case FIXED_SKIP -> Admission.FIXED_SKIP;
+            case ADAPTIVE_SKIP -> Admission.ADAPTIVE_SKIP;
+            case REPORT_CAPACITY_SKIP -> Admission.REPORT_CAPACITY_SKIP;
+            case DISABLED -> Admission.DISABLED;
+            case INVALID_RATE -> Admission.INVALID_RATE;
+        };
+        double effective = admission == Admission.DISABLED || admission == Admission.INVALID_RATE ? 0 : probability;
+        try {
+            sampling.observer().accept(new SamplingObservation(sampling.requestedRate(), effective, admission));
+        } catch (RuntimeException | LinkageError | AssertionError ignored) {
+            // The observer cannot change the comparison decision or AS-IS result.
+        }
+        return selected;
+    }
+
+    private void release(Selection selection) {
+        if (selection == Selection.RESERVED) {
+            synchronized (gate) {
+                adaptive.release();
+            }
+        }
+    }
+
+    @FunctionalInterface
+    private interface Baseline<T, E extends Exception> {
+        T execute() throws E;
+    }
+
+    private <T, E extends Exception> T executeBaseline(ReportSlot slot, Baseline<T, E> baseline) throws E {
+        T result;
+        try {
+            result = baseline.execute();
+        } catch (Exception | Error failure) {
+            slot.baselineFinished();
+            if (slot.accepted) {
+                sampledBaselineFailures.increment();
+            }
+            throw failure;
+        }
+        slot.baselineFinished();
+        return result;
+    }
+
+    private <I, O, E extends Exception> Execution<O> executeReplayBaseline(
+            ReportSlot slot, ExternalReplay.Tape tape, I input, Operation<I, O, E> baseline, RemoteTrace.Definition definition) throws E {
+        ScheduledFuture<?> expiry = null;
+        if (tape != null) {
+            synchronized (admission) {
+                if (closed) {
+                    tape.expireRecording();
+                } else {
+                    expiry = deadlines.schedule(tape::expireRecording, externalReplay.maxRecordingAge().toNanos(),
+                            TimeUnit.NANOSECONDS);
+                    activeReplayTapes.add(tape);
+                }
+            }
+        }
+        try {
+            return executeBaseline(slot, () -> ExternalReplay.record(tape, () -> execute("shadow.as_is", input, baseline, definition)));
+        } catch (Exception | Error failure) {
+            if (tape != null) {
+                tape.close();
+            }
+            throw failure;
+        } finally {
+            if (expiry != null) {
+                expiry.cancel(false);
+                synchronized (admission) {
+                    activeReplayTapes.remove(tape);
+                }
+            }
+        }
+    }
+
+    private RemoteTrace toRemoteTrace(Execution<?> execution, RemoteTrace.Projection projection, Policy finalPolicy) {
+        if (!execution.trace().bindingMismatches().isEmpty()) {
+            return new RemoteTrace(null, Map.of(), execution.trace().bindingMismatches());
+        }
+        if (execution.trace().failed()) {
+            throw new IllegalStateException("Remote trace exceeded capture constraints");
+        }
+        Snapshot snapshot = snapshot(execution, finalPolicy);
+        Map<Key, RemoteTrace.Sample> steps = new LinkedHashMap<>();
+        snapshot.steps().forEach((key, value) -> steps.put(key, toSample(key, value, projection)));
+        return new RemoteTrace(toSample(null, snapshot.result(), projection), steps);
+    }
+
+    private static RemoteTrace.Sample toSample(Key key, Observation observation, RemoteTrace.Projection projection) {
+        if (key != null) {
+            projection.checkStep(key);
+        }
+        Long value = observation.succeeded() && observation.policy().mode().valueEnabled()
+                ? projection.value(key, observation.value()) : null;
+        return new RemoteTrace.Sample(observation.policy(), observation.count(), value, observation.nanos(),
+                observation.succeeded());
+    }
+
+    private static Snapshot fromRemoteTrace(RemoteTrace trace) {
+        Map<Key, Observation> steps = new LinkedHashMap<>();
+        trace.steps().forEach((key, value) -> steps.put(key, fromSample(value)));
+        return new Snapshot(fromSample(trace.result()), steps);
+    }
+
+    private static Observation fromSample(RemoteTrace.Sample value) {
+        return new Observation(value.policy(), value.count(), value.value(), value.nanos(), value.succeeded());
+    }
+
+    private static Report withComparisonMetadata(Report report, UUID id, Long nanos,
+                                                 List<StepBindingMismatch> sourceMismatches) {
+        return new Report(report.operation(), report.status(), report.queueNanos(), report.candidateStarted(),
+                report.finalCheck(), report.steps(), id, nanos, report.requiredStepGaps(),
+                report.stepBindingMismatches().isEmpty() ? sourceMismatches : report.stepBindingMismatches(),
+                report.externalReplay());
+    }
+
+    private static Report bindingFailure(String operation, long queueNanos, RemoteTrace.Definition definition,
+                                         Map<String, Set<BindingReason>> source, Map<String, Set<BindingReason>> target) {
+        return new Report(operation, Status.STEP_BINDING_MISMATCH, queueNanos, true, null, List.of(), null, null,
+                List.of(), bindingMismatches(definition, source, target));
+    }
+
+    private static List<StepBindingMismatch> bindingMismatches(RemoteTrace.Definition definition,
+                                                               Map<String, Set<BindingReason>> source,
+                                                               Map<String, Set<BindingReason>> target) {
+        if (source.isEmpty() && target.isEmpty()) {
+            return List.of();
+        }
+        Set<String> affected = new HashSet<>(source.keySet());
+        affected.addAll(target.keySet());
+        return affected.stream().sorted().map(step -> {
+            BindingSide side = source.containsKey(step)
+                    ? target.containsKey(step) ? BindingSide.BOTH : BindingSide.SOURCE
+                    : BindingSide.TARGET;
+            return new StepBindingMismatch(step, side, definition.steps().get(step).mode(),
+                    source.getOrDefault(step, Set.of()), target.getOrDefault(step, Set.of()));
+        }).toList();
+    }
+
+    public long outcomeCount(Status status) {
+        return outcomes.get(status).sum();
+    }
+
+    public long collectionFailureCount() {
+        return collectorFailureCount();
+    }
+
+    /** Retained for monitoring callers. Capacity is now checked before comparison. */
+    public long reportRejectionCount() {
+        return 0;
+    }
+
+    public long collectorFailureCount() {
+        return collectorFailures.sum();
+    }
+
+    public long reportDeliveryCount() {
+        return deliveredReports.sum();
+    }
+
+    public int outstandingReportCount() {
+        return outstandingReports;
+    }
+
+    public record ReportPressure(int baseline, int candidates, int delivery, int baselineHighWater,
+                                 int candidateHighWater, int deliveryHighWater,
+                                 long captureCapacitySkips, long reportCapacitySkips,
+                                 long maxDeliveryWaitNanos, long maxCollectionNanos) {}
+
+    public ReportPressure reportPressure() {
+        synchronized (admission) {
+            int producers = candidateReportCount();
+            return new ReportPressure(baselineReports, producers, outstandingReports - baselineReports - producers,
+                    baselineReportHighWater, candidateReportHighWater, deliveryReportHighWater,
+                    captureCapacitySkips, reportCapacitySkips, maxDeliveryWaitNanos, maxCollectionNanos);
+        }
+    }
+
+    public record ReportAllocationPressure(int capacity, int captureLimit, int reportLimit,
+                                           int outstandingHighWater, int downstreamHighWater,
+                                           long limitChanges, long collectionEstimateNanos,
+                                           long deliveryWaitEstimateNanos, long lastLimitChangeNanos,
+                                           long totalCapacitySkips) {}
+
+    public ReportAllocationPressure reportAllocationPressure() {
+        synchronized (admission) {
+            return new ReportAllocationPressure(totalReportCapacity, captureLimit(), reportLimit(),
+                    totalReportHighWater, downstreamReportHighWater,
+                    reportAllocation == null ? 0 : reportAllocation.limitChanges,
+                    reportAllocation == null ? 0 : reportAllocation.collectionEstimateNanos,
+                    reportAllocation == null ? 0 : reportAllocation.deliveryWaitEstimateNanos,
+                    reportAllocation == null ? 0 : reportAllocation.lastLimitChangeNanos,
+                    totalCapacitySkips);
+        }
+    }
+
+    private int captureLimit() {
+        return reportAllocation == null ? settings.reportCaptureCapacity() : totalReportCapacity - reportAllocation.reportLimit;
+    }
+
+    private int reportLimit() {
+        return reportAllocation == null ? settings.reportCapacity() : reportAllocation.reportLimit;
+    }
+
+    private int candidateReportCount() {
+        return reportProducers - (settings.reportCaptureCapacity() == 0 ? baselineReports : 0);
+    }
+
+    public int reportQueueDepth() {
+        return reports.getQueue().size();
+    }
+
+    public long reportDrainTimeoutCount() {
+        return reportDrainTimeouts.sum();
+    }
+
+    public double currentSampleRate() {
+        return !settings.enabled() || closed ? 0 : adaptive == null ? settings.sampleRate() : adaptive.rate();
+    }
+
+    public long samplingDecisionCount(SamplingDecision decision) {
+        return samplingDecisions.get(decision).sum();
+    }
+
+    public long samplingAdjustmentCount(boolean increase) {
+        return adaptive == null ? 0 : increase ? adaptive.increases() : adaptive.decreases();
+    }
+
+    public long sampledBaselineFailureCount() {
+        return sampledBaselineFailures.sum();
+    }
+
+    public long candidateSubmissionCount() {
+        return candidateSubmissions.sum();
+    }
+
+    public int candidateQueueDepth() {
+        synchronized (gate) {
+            return candidates.getQueue().size() + waitingAsync.size();
+        }
+    }
+
+    public int activeCandidateCount() {
+        synchronized (gate) {
+            if (activeAsync == 0) {
+                return candidates.getActiveCount();
+            }
+            int active = activeAsync;
+            for (Job job : pending) {
+                if (!job.async && job.queueNanos != null) {
+                    active++;
+                }
+            }
+            return active;
+        }
+    }
+
+    public static <T, E extends Throwable> T recordStep(ShadowStep step, StepInvocation<T, E> invocation) throws E {
+        Trace trace = CURRENT_TRACE.get();
+        return trace == null ? invocation.proceed() : trace.annotatedStep(step, null, null, invocation);
+    }
+
+    /** A binding definition accepts invocation metadata only from its configured interceptor's recorder. */
+    public static final class StepRecorder {
+        public <T, E extends Throwable> T record(ShadowStep step, Class<?> targetClass, Method method,
+                                                 StepInvocation<T, E> invocation) throws E {
+            return record(step, targetClass, method, null, invocation);
+        }
+
+        public <T, E extends Throwable> T record(ShadowStep step, Class<?> targetClass, Method method, Object beanProxy,
+                                                 StepInvocation<T, E> invocation) throws E {
+            Trace trace = CURRENT_TRACE.get();
+            return trace == null ? invocation.proceed()
+                    : trace.annotatedStep(step, this, new RemoteTrace.MethodBinding(targetClass, method, beanProxy), invocation);
+        }
+    }
+
+    private <I, O, E extends Exception> Execution<O> execute(String span, I input, Operation<I, O, E> stage,
+                                                            RemoteTrace.Definition definition) throws E {
+        if (!telemetry.enabled()) {
+            return execute(input, stage, definition);
+        }
+        return telemetry.run(span, () -> {
+            try {
+                return execute(input, stage, definition);
+            } finally {
+                ExternalReplay.Tape tape = ExternalReplay.active();
+                if (tape != null && tape.hasEntries()) {
+                    telemetry.markExternalReplay();
+                }
+            }
+        });
+    }
+
+    private <I, O, E extends Exception> O executeUnmeasured(I input, Operation<I, O, E> baseline) throws E {
+        return ExternalReplay.record(null, () -> telemetry.enabled()
+                ? telemetry.run("shadow.as_is", () -> runStage(input, baseline, unmeasured))
+                : runStage(input, baseline, unmeasured));
+    }
+
+    private <I, O, E extends Exception> Execution<O> execute(I input, Operation<I, O, E> stage,
+                                                            RemoteTrace.Definition definition) throws E {
+        Map<String, Policy> policies = definition == null ? settings.steps() : definition.steps();
+        Trace trace = new Trace(policies, settings.maxMeasuredSteps(), clock, definition, telemetry);
+        Mode mode = finalPolicy(definition).mode();
+        long start = mode.timeEnabled() ? clock.getAsLong() : 0;
+        O result = runStage(input, stage, trace);
+        Long nanos = mode.timeEnabled() ? clock.getAsLong() - start : null;
+        return new Execution<>(trace, result, nanos);
+    }
+
+    private Policy finalPolicy(RemoteTrace.Definition definition) {
+        return definition == null ? settings.finalPolicy() : definition.finalPolicy();
+    }
+
+    private static <I, O, E extends Exception> O runStage(I input, Operation<I, O, E> stage, Trace trace) throws E {
+        Trace previous = CURRENT_TRACE.get();
+        CURRENT_TRACE.set(trace);
+        try {
+            return stage.run(input, trace);
+        } finally {
+            if (previous == null) {
+                CURRENT_TRACE.remove();
+            } else {
+                CURRENT_TRACE.set(previous);
+            }
+        }
+    }
+
+    private void submit(Job job, ReportSlot slot) {
+        synchronized (gate) {
+            submitReserved(job);
+            slot.handedOff = true;
+        }
+    }
+
+    private void submitReserved(Job job) {
+        if (closed) {
+            job.publish(failure(job.operation, Status.CLOSED, null, false));
+            return;
+        }
+        if (job instanceof RemoteJob remote && remote.circuit != null) {
+            boolean rejected;
+            try {
+                rejected = remote.circuit.rejectAdmission();
+            } catch (RuntimeException | LinkageError | AssertionError failure) {
+                job.publish(failure(job.operation, Status.REMOTE_CIRCUIT_FAILED, null, false));
+                return;
+            }
+            if (rejected) {
+                job.publish(failure(job.operation, Status.REMOTE_CIRCUIT_OPEN, null, false));
+                return;
+            }
+        }
+        if (candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
+            reclaimExpiredCandidates();
+        }
+        job.submittedAt = clock.getAsLong();
+        if (job.async) {
+            if (activeAsync >= settings.workers() && candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
+                job.publish(failure(job.operation, Status.SATURATED, null, false));
+                return;
+            }
+            waitingAsync.addLast(job);
+        } else {
+            try {
+                if (!waitingAsync.isEmpty() && candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
+                    throw new RejectedExecutionException();
+                }
+                candidates.execute(job.task);
+            } catch (RejectedExecutionException full) {
+                job.publish(failure(job.operation, Status.SATURATED, null, false));
+                return;
+            }
+        }
+        candidateSubmissions.increment();
+        pending.add(job);
+        long remaining = timeoutNanos - (clock.getAsLong() - job.submittedAt);
+        job.deadline = deadlines.schedule(() -> expire(job), Math.max(0, remaining), TimeUnit.NANOSECONDS);
+        if (job.async) {
+            drainAsync();
+        }
+    }
+
+    private void drainAsync() {
+        if (closed || drainingAsync) {
+            return;
+        }
+        drainingAsync = true;
+        try {
+            while (activeAsync < settings.workers() && !waitingAsync.isEmpty()) {
+                Job next = waitingAsync.removeFirst();
+                if (clock.getAsLong() - next.submittedAt >= timeoutNanos) {
+                    finish(next, timeout(next), false);
+                    continue;
+                }
+                next.activeAsync = true;
+                activeAsync++;
+                try {
+                    candidates.execute(next.task);
+                } catch (RejectedExecutionException full) {
+                    finish(next, failure(next.operation, Status.SATURATED, null, false), false);
+                }
+            }
+        } finally {
+            drainingAsync = false;
+        }
+    }
+
+    private void reclaimExpiredCandidates() {
+        long now = clock.getAsLong();
+        for (Job queued : List.copyOf(pending)) {
+            if (now - queued.submittedAt < timeoutNanos) {
+                break;
+            }
+            if (queued.queueNanos == null && (waitingAsync.remove(queued) || candidates.remove(queued.task))) {
+                queued.task.cancel(false);
+                finish(queued, timeout(queued), false);
+            }
+        }
+    }
+
+    private void expire(Job job) {
+        synchronized (gate) {
+            if (pending.contains(job)) {
+                finish(job, timeout(job), true);
+            }
+        }
+    }
+
+    private Report timeout(Job job) {
+        Long queueNanos = job.queueNanos == null ? clock.getAsLong() - job.submittedAt : job.queueNanos;
+        return failure(job.operation, Status.TIMED_OUT, queueNanos, job.queueNanos != null);
+    }
+
+    private void finish(Job job, Report report, boolean cancel) {
+        if (!pending.remove(job)) {
+            return;
+        }
+        job.deadline.cancel(false);
+        if (job instanceof RemoteJob remote) {
+            try {
+                remote.completeAttempt(report.status() == Status.TIMED_OUT ? Health.FAILURE : Health.IGNORED);
+            } catch (RuntimeException | LinkageError | AssertionError ignored) {
+                // A circuit callback cannot prevent publication of an already settled result.
+            }
+        }
+        if (cancel) {
+            job.task.cancel(true);
+            candidates.remove(job.task);
+            if (job instanceof RemoteJob remote && remote.request != null) {
+                remote.request.cancel(true);
+            }
+        }
+        if (job.async) {
+            if (job.activeAsync) {
+                activeAsync--;
+            } else {
+                waitingAsync.remove(job);
+            }
+        }
+        job.publish(report);
+        if (job.async) {
+            drainAsync();
+        }
+    }
+
+    private void reportProducerFinished() {
+        if (--reportProducers == 0 && closed) {
+            reports.shutdown();
+        }
+    }
+
+    private static UUID comparisonId(AtomicReference<UUID> reference) {
+        UUID existing = reference.get();
+        if (existing != null) {
+            return existing;
+        }
+        UUID generated = UUID.randomUUID();
+        // The deadline can publish before transmission starts. Both workers must use the same ID.
+        UUID assigned = reference.compareAndExchange(null, generated);
+        return assigned == null ? generated : assigned;
+    }
+
+    private void enqueueReport(Report report, AtomicReference<UUID> id, Long httpNanos,
+                               List<StepBindingMismatch> sourceMismatches) {
+        outcomes.get(report.status()).increment();
+        // Each producer holds a slot, so the bounded report queue always has room here.
+        long enqueued = System.nanoTime();
+        synchronized (admission) {
+            deliveryReportHighWater = Math.max(deliveryReportHighWater, outstandingReports - baselineReports
+                    - candidateReportCount() + 1);
+            reports.execute(() -> {
+                long started = System.nanoTime();
+                try {
+                    collector.collect(id == null && sourceMismatches.isEmpty() ? report
+                            : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos, sourceMismatches));
+                    deliveredReports.increment();
+                } catch (Throwable failure) {
+                    collectorFailures.increment();
+                } finally {
+                    long finished = System.nanoTime();
+                    synchronized (admission) {
+                        maxDeliveryWaitNanos = Math.max(maxDeliveryWaitNanos, started - enqueued);
+                        maxCollectionNanos = Math.max(maxCollectionNanos, finished - started);
+                        outstandingReports--;
+                        if (reportAllocation != null) {
+                            reportAllocation.collected(finished, finished - started, started - enqueued);
+                        }
+                    }
+                }
+            });
+            reportProducerFinished();
+        }
+    }
+
+    private final class ReportSlot implements AutoCloseable {
+        private final Sampling sampling;
+        private final double probability;
+        private final Selection selection;
+        private boolean capturing = true;
+        private boolean accepted = settings.reportCaptureCapacity() == 0;
+        private boolean handedOff;
+
+        ReportSlot(Sampling sampling, double probability, Selection selection) {
+            this.sampling = sampling;
+            this.probability = probability;
+            this.selection = selection;
+        }
+
+        boolean begin() {
+            return !accepted || observe(sampling, probability, selection);
+        }
+
+        void baselineFinished() {
+            Selection outcome = selection;
+            boolean staged = settings.reportCaptureCapacity() > 0;
+            synchronized (admission) {
+                if (reportAllocation != null) {
+                    reportAllocation.observeReport(System.nanoTime(), baselineReports, outstandingReports - baselineReports + 1);
+                }
+                if (staged) {
+                    if (closed) {
+                        outcome = Selection.DISABLED;
+                    } else if (outstandingReports - baselineReports >= reportLimit()) {
+                        reportCapacitySkips++;
+                        samplingDecisions.get(SamplingDecision.REPORT_CAPACITY_SKIP).increment();
+                        outcome = Selection.REPORT_CAPACITY_SKIP;
+                    } else {
+                        reportProducers++;
+                        samplingDecisions.get(SamplingDecision.SELECTED).increment();
+                        accepted = true;
+                    }
+                }
+                if (accepted) {
+                    capturing = false;
+                    baselineReports--;
+                    downstreamReportHighWater = Math.max(downstreamReportHighWater, outstandingReports - baselineReports);
+                    candidateReportHighWater = Math.max(candidateReportHighWater, candidateReportCount());
+                }
+            }
+            if (staged) {
+                observe(sampling, probability, outcome);
+            }
+        }
+
+        void publish(Report report) {
+            publish(report, null);
+        }
+
+        void publish(Report report, AtomicReference<UUID> id) {
+            synchronized (gate) {
+                handedOff = true;
+                enqueueReport(report, id, null, List.of());
+            }
+        }
+
+        @Override
+        public void close() {
+            if (!handedOff) {
+                synchronized (admission) {
+                    if (capturing) {
+                        baselineReports--;
+                    }
+                    if (capturing || accepted) {
+                        outstandingReports--;
+                    }
+                    if (accepted) {
+                        reportProducerFinished();
+                    }
+                }
+            }
+        }
+    }
+
+    private Snapshot snapshot(Execution<?> execution, Policy policy) {
+        Object value = policy.mode().valueEnabled() ? execution.result() : null;
+        return new Snapshot(new Observation(policy, 1, value, execution.nanos(), true),
+                execution.trace().observations());
+    }
+
+    private Report compareExecutions(String operation, Snapshot baseline, Snapshot candidate, long queueNanos,
+                                     RemoteTrace.Definition definition, boolean replayed) {
+        Map<Key, Observation> baselineSteps = baseline.steps();
+        Map<Key, Observation> candidateSteps = candidate.steps();
+        Set<Key> keys = new LinkedHashSet<>(baselineSteps.keySet());
+        keys.addAll(candidateSteps.keySet());
+        for (Key key : keys) {
+            Observation left = baselineSteps.get(key);
+            Observation right = candidateSteps.get(key);
+            if (left != null && right != null && left.count() == 1 && right.count() == 1
+                    && !left.policy().equals(right.policy())) {
+                return failure(operation, Status.COLLECTION_FAILED, queueNanos, true);
+            }
+        }
+        Check finalCheck = check(operation, null, baseline.result(), candidate.result(), replayed);
+        List<Check> steps = new ArrayList<>(keys.size());
+        for (Key key : keys) {
+            steps.add(check(operation, key, baselineSteps.get(key), candidateSteps.get(key), replayed));
+        }
+        boolean failed = finalCheck.value() == Verdict.ERROR || steps.stream().anyMatch(step -> step.value() == Verdict.ERROR);
+        List<RequiredStepGap> gaps = definition == null ? List.of() : requiredGaps(definition, keys,
+                baselineSteps.keySet(), candidateSteps.keySet());
+        Status status = failed ? Status.COMPARATOR_FAILED
+                : gaps.isEmpty() ? Status.COMPARED : Status.REQUIRED_STEPS_MISSING;
+        return new Report(operation, status, queueNanos, true, finalCheck, steps, null, null, gaps, List.of(), replayed);
+    }
+
+    private static List<RequiredStepGap> requiredGaps(RemoteTrace.Definition definition, Set<Key> keys,
+                                                     Set<Key> baseline, Set<Key> candidate) {
+        if (definition.requiredSteps().isEmpty()) {
+            return List.of();
+        }
+        Set<String> source = new HashSet<>();
+        Set<String> target = new HashSet<>();
+        for (Key key : keys) {
+            if (baseline.contains(key)) {
+                source.add(key.stepId());
+            }
+            if (candidate.contains(key)) {
+                target.add(key.stepId());
+            }
+        }
+        List<RequiredStepGap> gaps = null;
+        for (String step : definition.requiredSteps()) {
+            boolean sourceMissing = !source.contains(step);
+            boolean targetMissing = !target.contains(step);
+            if (sourceMissing || targetMissing) {
+                MissingSide side = sourceMissing && targetMissing ? MissingSide.BOTH
+                        : sourceMissing ? MissingSide.SOURCE : MissingSide.TARGET;
+                if (gaps == null) {
+                    gaps = new ArrayList<>();
+                }
+                gaps.add(new RequiredStepGap(step, side, definition.steps().get(step).mode()));
+            }
+        }
+        if (gaps == null) {
+            return List.of();
+        }
+        gaps.sort(Comparator.comparing(RequiredStepGap::stepId));
+        return gaps;
+    }
+
+    private Check check(String operation, Key key, Observation baseline, Observation candidate, boolean replayed) {
+        Policy policy = (baseline == null ? candidate : baseline).policy();
+        int baselineCount = baseline == null ? 0 : baseline.count();
+        int candidateCount = candidate == null ? 0 : candidate.count();
+        Structure structure = Structure.MATCHED;
+        if (baselineCount > 1 || candidateCount > 1) {
+            structure = Structure.DUPLICATE;
+        } else if (baselineCount == 0) {
+            structure = Structure.EXTRA;
+        } else if (candidateCount == 0) {
+            structure = Structure.MISSING;
+        }
+        Verdict value = policy.mode().valueEnabled() ? Verdict.EXCLUDED : Verdict.DISABLED;
+        Verdict time = policy.mode().timeEnabled() ? Verdict.EXCLUDED : Verdict.DISABLED;
+        Timing timing = null;
+        if (structure == Structure.MATCHED && baseline.succeeded() && candidate.succeeded()) {
+            if (policy.mode().valueEnabled()) {
+                try {
+                    value = comparator.matches(operation, key, baseline.value(), candidate.value())
+                            ? Verdict.MATCH : Verdict.MISMATCH;
+                } catch (Throwable failure) {
+                    value = Verdict.ERROR;
+                }
+            }
+            if (policy.mode().timeEnabled() && !replayed) {
+                timing = new Timing(baseline.nanos(), candidate.nanos());
+                time = policy.regressed(timing.baselineNanos(), timing.candidateNanos())
+                        ? Verdict.REGRESSION : Verdict.WITHIN_TOLERANCE;
+            }
+        }
+        return new Check(key, structure, baselineCount, candidateCount, value, time, timing);
+    }
+
+    private static Report failure(String operation, Status status, Long queueNanos, boolean candidateStarted) {
+        return new Report(operation, status, queueNanos, candidateStarted, null, List.of());
+    }
+
+    @Override
+    public void close() {
+        synchronized (gate) {
+            if (closed) {
+                return;
+            }
+            closed = true;
+            for (Job job : List.copyOf(pending)) {
+                finish(job, failure(job.operation, Status.CLOSED, job.queueNanos, job.queueNanos != null), true);
+            }
+            candidates.shutdownNow();
+            synchronized (admission) {
+                activeReplayTapes.forEach(ExternalReplay.Tape::expireRecording);
+                deadlines.shutdownNow();
+                if (reportProducers == 0) {
+                    reports.shutdown();
+                }
+            }
+        }
+        if (Thread.currentThread() != reportThread) {
+            try {
+                if (!reports.awaitTermination(settings.reportDrainTimeout().toNanos(), TimeUnit.NANOSECONDS)) {
+                    reportDrainTimeouts.increment();
+                }
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+        }
+    }
+
+    private static ThreadPoolExecutor pool(int workers, int capacity, String threadNames) {
+        return new ThreadPoolExecutor(workers, workers, 0, TimeUnit.NANOSECONDS, new ArrayBlockingQueue<>(capacity),
+                threads(threadNames), new ThreadPoolExecutor.AbortPolicy());
+    }
+
+    private static ThreadFactory threads(String prefix) {
+        return Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false).name(prefix, 1).factory();
+    }
+
+    private record Execution<O>(Trace trace, O result, Long nanos) {
+    }
+
+    private record Snapshot(Observation result, Map<Key, Observation> steps) {
+    }
+
+    private abstract class RemoteJob extends Job implements RemoteTrace.Transmission {
+        final RemoteTrace.Circuit circuit;
+        private RemoteTrace.Attempt attempt;
+        private Future<?> request;
+
+        RemoteJob(String operation, AtomicReference<UUID> id, List<StepBindingMismatch> mismatches,
+                  RemoteTrace.Circuit circuit, ExternalReplay.Tape tape) {
+            super(operation, id, mismatches, tape);
+            this.circuit = circuit;
+        }
+
+        @Override
+        public ExternalReplay.Payload externalReplay() {
+            return tape == null ? null : tape.payload();
+        }
+
+        @Override
+        public <T> T begin(Supplier<T> dispatch) {
+            synchronized (gate) {
+                if (!canDispatch()) {
+                    return null;
+                }
+                if (circuit != null && attempt == null) {
+                    attempt = circuit.acquire();
+                    if (!canDispatch()) {
+                        return null;
+                    }
+                    if (attempt == null) {
+                        finish(this, failure(operation, Status.REMOTE_CIRCUIT_OPEN, queueNanos, false), false);
+                        return null;
+                    }
+                }
+                return dispatch.get();
+            }
+        }
+
+        @Override
+        public <T> CompletableFuture<T> beginAsync(Supplier<CompletableFuture<T>> dispatch) {
+            return begin(() -> {
+                CompletableFuture<T> sent = dispatch.get();
+                request = sent;
+                return sent;
+            });
+        }
+
+        @Override
+        public void beginTask(Supplier<Future<?>> dispatch) {
+            synchronized (gate) {
+                if (canDispatch()) {
+                    request = dispatch.get();
+                }
+            }
+        }
+
+        private boolean canDispatch() {
+            if (!pending.contains(this)) {
+                return false;
+            }
+            if (clock.getAsLong() - submittedAt >= timeoutNanos) {
+                finish(this, timeout(this), async);
+                return false;
+            }
+            return true;
+        }
+
+        final void complete(Health health) {
+            if (circuit == null) {
+                return;
+            }
+            synchronized (gate) {
+                completeAttempt(clock.getAsLong() - submittedAt >= timeoutNanos ? Health.FAILURE : health);
+            }
+        }
+
+        private void completeAttempt(Health health) {
+            RemoteTrace.Attempt current = attempt;
+            attempt = null;
+            if (current != null) {
+                current.complete(health);
+            }
+        }
+    }
+
+    private abstract class Job {
+        final String operation;
+        final AtomicReference<UUID> id;
+        final List<StepBindingMismatch> sourceMismatches;
+        final ExternalReplay.Tape tape;
+        final Context context = telemetry.current();
+        volatile Long httpNanos;
+        final FutureTask<Void> task = new FutureTask<>(this::run, null);
+        boolean async;
+        boolean activeAsync;
+        long submittedAt;
+        Long queueNanos;
+        ScheduledFuture<?> deadline;
+
+        Job(String operation, AtomicReference<UUID> id, List<StepBindingMismatch> sourceMismatches,
+            ExternalReplay.Tape tape) {
+            this.operation = operation;
+            this.id = id;
+            this.sourceMismatches = sourceMismatches;
+            this.tape = tape;
+        }
+
+        void publish(Report report) {
+            if (tape != null) {
+                tape.close();
+            }
+            enqueueReport(report, id, httpNanos, sourceMismatches);
+        }
+
+        abstract Report runCandidate();
+
+        void startAsync() {
+            throw new UnsupportedOperationException();
+        }
+
+        private void run() {
+            synchronized (gate) {
+                if (!pending.contains(this)) {
+                    return;
+                }
+                long elapsed = clock.getAsLong() - submittedAt;
+                if (elapsed >= timeoutNanos) {
+                    finish(this, timeout(this), false);
+                    return;
+                }
+                queueNanos = elapsed;
+            }
+            if (async) {
+                try (var ignored = ShadowTelemetry.restore(context)) {
+                    startAsync();
+                }
+                return;
+            }
+            settle(runWithContext());
+        }
+
+        final void settle(Report report) {
+            synchronized (gate) {
+                if (pending.contains(this)) {
+                    Report terminal = clock.getAsLong() - submittedAt >= timeoutNanos ? timeout(this) : report;
+                    finish(this, terminal, false);
+                }
+            }
+        }
+
+        private Report runWithContext() {
+            if (context == null) {
+                return runCandidate();
+            }
+            try (var ignored = ShadowTelemetry.restore(context)) {
+                return runCandidate();
+            }
+        }
+    }
+}

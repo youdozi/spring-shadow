@@ -1,0 +1,23 @@
+server:
+  address: 127.0.0.1
+  port: 18841
+spring:
+  jackson:
+    deserialization:
+      accept-float-as-int: false
+    datatype:
+      enum:
+        fail-on-numbers-for-enums: true
+  mvc:
+    problemdetails:
+      enabled: true
+  mode: LOCAL
+logging:
+  pattern:
+    console: "%level [%thread] %logger{36} - %msg%n"
+shadow:
+  enabled: true
+  mode: LOCAL
+  sample-rate: 1.0
+  timeout: 2s
+  contract-location: classpath:order-quote-shadow.yml

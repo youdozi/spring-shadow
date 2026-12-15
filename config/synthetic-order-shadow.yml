@@ -1,0 +1,14 @@
+operation: synthetic-order
+version: 1
+schemaVersion: 1
+absoluteToleranceNanos: 1000000
+relativeTolerance: 0.20
+inputs:
+  - {id: price, type: INT64, unit: KRW}
+  - {id: scenario, type: INT64, unit: code}
+final: {mode: BOTH, type: INT64, unit: KRW}
+steps:
+  - {id: discount, required: true, mode: BOTH, type: INT64, unit: KRW}
+  - {id: points, required: true, mode: BOTH, type: INT64, unit: KRW}
+  - {id: shipping, required: true, mode: BOTH, type: INT64, unit: KRW}
+  - {id: scenario, required: false, mode: TIME, type: NONE, unit: ns}

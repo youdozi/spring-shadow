@@ -1,0 +1,30 @@
+spring:
+  application:
+    name: shadow-validation-sample
+  main:
+    banner-mode: "off"
+server:
+  address: 127.0.0.1
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+shadow:
+  enabled: true
+  timeout: 3s
+  contract-location: classpath:/validation-contract.yml
+  metrics:
+    execution-histogram: true
+  html-report:
+    enabled: false
+    work: 합성 주문 정산
+    baseline-version: sample-as-is
+    candidate-version: sample-to-be
+    minimum-samples: 6
+    minimum-match-percent: 99
+    maximum-regression-percent: 5
+    minimum-final-p95-improvement-percent: 20
+    steps:
+      discount: BOTH
+      shipping: BOTH

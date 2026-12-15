@@ -1,0 +1,202 @@
+# Spring Shadow 사용 가이드
+
+[한국어 README](../README.md) · [English guide](guide.en.md)
+
+## 비교는 어떻게 동작하나요?
+
+Starter는 기본적으로 비활성입니다. `shadow.enabled=true`로 켜면 성공한 AS-IS 호출 중 표집된 호출의 후보를 유한 실행기와 큐에 제출합니다. AS-IS는 요청 스레드에서 한 번 실행되고 결과나 예외를 그대로 전달합니다. 후보 실행, 비교 판정, 보고 수집은 비동기로 진행됩니다. AS-IS가 예외를 던지면 후보를 제출하지 않습니다. 비활성일 때는 AS-IS만 실행하고 Shadow의 구간 advisor와 프록시 생성기를 등록하지 않습니다.
+
+두 계산에 불변 입력을 전달하고 비교할 결과도 불변으로 유지하세요. 요청 범위 빈이나 트랜잭션을 후보에 캡처하면 원본 호출과 같은 문맥을 기대할 수 없습니다. 별도 스레드를 만드는 후보나 비동기 반환형은 실제 비동기 작업의 완료 시간과 결과까지 계측하지 않습니다.
+
+## LOCAL에서 적용하기
+
+Starter 설치와 최소 호출은 [README](../README.md)를 참고하세요. LOCAL은 한 앱에 두 구현을 두며 `shadow.role`, 대상 URL과 토큰이 필요 없습니다. 명시적 구간을 쓰려면 아래처럼 정책을 설정합니다.
+
+```yaml
+shadow:
+  enabled: true
+  mode: LOCAL
+  final-check:
+    mode: VALUE
+  steps:
+    discount:
+      mode: BOTH
+      absolute-tolerance: 5ms
+      relative-tolerance: 0.20
+```
+
+```java
+int price = 100;
+int payable = shadow.compare("price", price,
+        (input, trace) -> input - trace.step("discount", "order", () -> input / 10),
+        (input, trace) -> input - trace.step("discount", "order", () -> input / 9));
+```
+
+`Trace.step`은 양쪽에 같은 구간 ID와 안정적인 반복 키를 사용합니다. 항목별 반복이 필요하면 명시적으로 키를 붙이고, 업무 데이터나 개인정보를 키로 사용하지 마세요. `@ShadowStep(name = "discount", mode = Mode.BOTH)`를 쓰려면 각 콜백이 컨테이너에서 주입받은 별도 빈의 프록시를 동기적으로 거쳐야 합니다. 자기 호출이나 직접 만든 객체는 계측되지 않습니다. 어노테이션 반복 키는 고정되므로 같은 이름을 한쪽에서 여러 번 호출하면 중복으로 집계됩니다. 같은 구간을 두 방식으로 동시에 감싸면 두 번 기록됩니다. 계약을 사용하지 않을 때 명시적 계측에는 구간 설정이 필요하며, 어노테이션 이름과 일치하는 `shadow.steps` 설정은 어노테이션의 모드와 허용치를 덮어씁니다.
+
+공유 YAML 정책이 필요하면 `shadow.contract-location`을 지정합니다. `file:` 상대경로는 JVM 작업 디렉터리, `classpath:`는 앱 클래스패스를 기준으로 읽습니다. 계약 하나에 업무 하나를 정의하고 `Shadow.compare`에 같은 업무 ID를 전달합니다. 이때 최종·구간 정책과 허용치는 계약에서 가져옵니다. LOCAL은 Java 값에 기존 비교기를 적용하므로 YAML의 `INT64` 선언대로 Java 값을 변환하거나 입력을 검증하지 않습니다. 선택 사항인 `methodBindings`를 쓰면 양쪽 역할의 구간에 메서드 시그니처를 등록하고, `beanName`으로 싱글턴 프록시까지 확인할 수 있습니다. 바인딩 구간은 프록시가 계측해야 하며 직접 `Trace.step`을 사용하면 위반입니다. [LOCAL 계약 예제](../config/synthetic-local-order-shadow.yml)
+
+## 주문 REST 예제로 확인하기
+
+루트에서 빌드한 뒤 LOCAL을 실행합니다. 기본 포트 18841을 이미 사용 중이면 `--server.port=<빈 포트>`로 바꾸고 curl URL도 맞춥니다.
+
+```sh
+mvn -pl order-rest-sample -am package
+java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
+```
+
+다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
+
+```sh
+curl -sS -i http://127.0.0.1:18841/orders/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"unitPrice":49999,"quantity":1,"membership":"STANDARD"}'
+curl -sS -i http://127.0.0.1:18841/orders/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}'
+curl -sS -i http://127.0.0.1:18841/orders/quote \
+  -H 'Content-Type: application/json' \
+  -d '{"unitPrice":25000,"quantity":0,"membership":"MEMBER"}'
+```
+
+| 요청 | HTTP 응답 | 비동기 비교 로그 |
+| --- | --- | --- |
+| 49,999 × 1, STANDARD | 200, `{"payable":52999,"currency":"KRW"}` | `COMPARED`, 최종·할인·배송 `MATCH` |
+| 25,000 × 2, MEMBER | 200, `{"payable":45000,"currency":"KRW"}` | `COMPARED`, 최종·배송 `MISMATCH`, 할인 `MATCH`. 후보는 48,000원 |
+| 수량 0 | 400, 오류 응답 | 계산에 진입하지 않아 `quote-served`와 비교 로그가 없음 |
+
+`COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
+
+```sh
+java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar --shadow.enabled=false
+```
+
+[컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
+
+## REMOTE를 별도 JVM에서 실행하기
+
+| 설정 | SOURCE (기존 구현) | TARGET (후보) |
+| --- | --- | --- |
+| 공통 | `shadow.enabled=true`, `shadow.mode=REMOTE` | 같은 값 |
+| `shadow.role` | `SOURCE` | `TARGET` |
+| `shadow.target.port` | 접속할 TARGET 포트, 1~65535 | loopback 수신 포트. 기본 0은 빈 포트를 배정하므로 고정 포트로 연결할 때는 SOURCE와 같은 번호 사용 |
+| `SHADOW_TARGET_TOKEN` | 업무 비교 전용 토큰 | SOURCE와 같은 토큰 |
+| 등록 | 시작 때 `RemoteSource.register`로 정수 필드 투영과 AS-IS 계산을 등록하고 반환된 계산의 `compare`를 호출 | 업무당 `RemoteTargetOperation` 빈 하나로 입력 복원·검증과 TO-BE 계산을 등록 |
+
+토큰은 ASCII 영문, 숫자, 밑줄, 하이픈으로 된 32~128자입니다. 예제처럼 환경변수로 전달하세요. SOURCE에 `shadow.target.url=http://127.0.0.1:18842/_shadow/v1/compare`를 쓰면 포트 설정보다 우선합니다. URL은 리터럴 IPv4 loopback, 명시 포트와 고정 경로를 써야 하며 사용자 정보·쿼리·fragment를 허용하지 않습니다. TARGET은 `127.0.0.1`에 바인딩합니다. 두 JVM을 같은 호스트의 같은 loopback에서 실행하세요.
+
+두 역할이 동일한 `shadow.contract-location`의 계약 정의를 사용하도록 배치합니다. Starter가 만든 `RemoteContract` 빈을 사용할 수 있으며, 직접 등록한 계약도 YAML을 지정하면 검증합니다. 계약을 생략하는 기존 등록 방식은 양쪽에서 같은 업무와 스키마를 구성해야 합니다. YAML의 업무명, 명세 버전, 스키마 버전, 필드·단위·구간과 정책은 양쪽에 맞춰 배포합니다. 정규화한 명세의 버전과 SHA-256이 다르면 `REMOTE_CONTRACT_MISMATCH`입니다. 필드 전송은 등록한 이름의 부호 있는 64비트 정수로 제한됩니다. 주문 예제에서는 단가·수량·회원 코드만 보내며, 값 비교 정책은 최종 결제액, 할인, 배송비에 적용됩니다. [주문 계약](../order-rest-sample/src/main/resources/order-quote-shadow.yml) · [SOURCE 설정](../order-rest-sample/src/main/resources/application-remote-source.yml) · [TARGET 설정](../order-rest-sample/src/main/resources/application-remote-target.yml)
+
+다음 셸 명령은 앞에서 빌드한 JAR로 TARGET의 기동을 확인한 뒤 SOURCE를 실행합니다. TARGET의 내부 포트는 18842, SOURCE의 주문 포트는 18841입니다. TARGET은 주문용 웹 앱을 실행하지 않습니다. 포트를 바꿀 때는 양쪽 `--shadow.target.port`를 같은 값으로 주고, SOURCE 주문 포트만 바꿀 때는 `--server.port`를 SOURCE에 추가합니다.
+
+```sh
+(
+  set -e
+  jar=order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
+  SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
+  export SHADOW_TARGET_TOKEN
+  target_log=$(mktemp)
+  java -jar "$jar" --spring.profiles.active=remote-target >"$target_log" 2>&1 &
+  target_pid=$!
+  trap 'kill "$target_pid" 2>/dev/null || true; wait "$target_pid" 2>/dev/null || true; rm -f "$target_log"' EXIT
+  trap 'exit 130' INT
+  printf 'TARGET PID %s\n' "$target_pid"
+
+  elapsed=0
+  until grep -F 'Started OrderRestApplication' "$target_log"; do
+    if ! kill -0 "$target_pid" 2>/dev/null || [ "$elapsed" -ge 30 ]; then
+      cat "$target_log" >&2
+      exit 1
+    fi
+    sleep 1
+    elapsed=$((elapsed + 1))
+  done
+
+  java -jar "$jar" --spring.profiles.active=remote-source
+)
+```
+
+SOURCE의 `Tomcat started on port 18841`과 `Started OrderRestApplication`이 나온 뒤 위의 curl 세 건을 다른 터미널에서 실행합니다. 같은 HTTP 결과와 비교 판정이 나오고 비교 로그에는 `remote=true`가 붙습니다.
+
+장애를 재현하려면 별도 터미널에서 출력된 숫자 PID를 사용해 `kill <TARGET_PID>`로 TARGET을 종료한 뒤 회원 주문을 다시 호출합니다. SOURCE는 HTTP 200과 45,000원을 반환하며 `status=REMOTE_TRANSPORT_FAILED final=- steps=[]`를 보고합니다. 정상 종료는 SOURCE 터미널에서 Ctrl+C를 누르면 됩니다. 셸이 남은 TARGET을 종료하고 임시 로그를 지웁니다.
+
+자동 확인은 프로젝트 루트에서 `python3 order-rest-sample/scripts/verify-http.py`를 실행합니다. 빈 loopback 포트에서 LOCAL·REMOTE, HTTP 200/400, 비활성, TARGET 일시정지·재개와 종료를 확인하고 자식 JVM과 임시 로그를 정리합니다.
+
+## 구간·시간 판정과 분모
+
+- `VALUE`는 값, `TIME`은 시간, `BOTH`는 두 축, `OFF`는 해당 관측을 끕니다. 최종과 각 구간의 판정은 독립적입니다. 기본 값 비교는 깊은 동등성을 사용하고 `ValueComparator` 빈으로 바꿀 수 있습니다. 최종값의 비교기 키는 `null`입니다. 기본 `ReportCollector`는 고정 상태와 집계를 로그에 남기며 앱에서 교체할 수 있습니다.
+- `(구간 ID, 반복 키)`가 양쪽에 정확히 하나씩 있으면 그 쌍을 비교합니다. 한쪽에만 있거나 중복이면 `MISSING`, `EXTRA`, `DUPLICATE` 같은 구조 판정으로 남기고 해당 축의 판정에서 제외합니다. 명세의 필수 구간에 한쪽이라도 관측이 없으면 `REQUIRED_STEPS_MISSING`이며, 유효한 다른 구간과 최종값은 비교할 수 있습니다. 선택 구간을 양쪽에서 생략한 요청은 그 구간의 분모나 제외 수를 늘리지 않습니다. 메서드 바인딩 위반은 `STEP_BINDING_MISMATCH`이며 해당 비교의 값·시간 집계를 건너뜁니다.
+- 시간은 각 JVM의 단조 시계로 잰 경과 시간입니다. `TO-BE − AS-IS`가 절대 허용치와 `AS-IS × 상대 허용률`을 **모두 초과**할 때 퇴행입니다. 같은 값은 허용합니다. LOCAL 정책의 기본 허용치는 1ms와 20%입니다. 전체 콜백, 구간, 큐 대기 및 REMOTE HTTP 왕복은 서로 다른 측정입니다. 후보 제출부터 기한을 재고, 대기 중 만료된 후보는 시작하지 않습니다. 이미 실행 중인 후보에 대한 취소는 인터럽트 요청이며, SOURCE가 타임아웃돼도 TARGET 작업이 이미 시작됐다면 계속 실행될 수 있습니다.
+- 값 일치율의 분모는 `MATCH + MISMATCH`, 시간 퇴행률의 분모는 `WITHIN_TOLERANCE + REGRESSION`입니다. 제외·오류·비활성은 별도 집계하며 빈 분모는 공란입니다. 비교기 오류, 제외된 구간, 재생 요청의 시간은 유효한 해당 축의 표본으로 사용하지 않습니다. 표집에서 생략된 건과 비교를 마치지 못한 건도 별도로 봅니다.
+
+## HTML과 Grafana
+
+LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞추고, `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
+
+```java
+var decision = observer.write(Path.of("reports", "shadow.html"), shadow);
+```
+
+보고서는 수집기 시작 이후 누계를 표시합니다. 기준을 충족하면 PASS, 기준 위반·제외·오류·전달 손실 등은 HOLD, 해당 문제가 없고 유효 표본만 부족하면 `INSUFFICIENT`(표본부족)입니다. 시간 표는 평균과 백분위를 보여 줍니다. 시간 쌍이 `timing-capacity`를 넘으면 히스토그램으로 전환하며, 근사 p95의 판정에는 보수적인 개선율 하한을 사용합니다. [오프라인 HTML 검증 예제](../validation-sample/src/main/java/local/shadow/validation/ValidationSample.java)
+
+```sh
+mvn clean verify
+python3 scripts/verify-validation-report.py --out ./validation-results
+```
+
+- **HTML과 같은 스냅샷**은 발행 후 `observer.prometheusSnapshot()`이 반환하는 텍스트 전체를 관리 엔드포인트에서 `text/plain; version=0.0.4; charset=utf-8`로 제공합니다. 검증 샘플의 경로는 `/sample/snapshot`입니다. Prometheus에 이 경로를 스크레이프하도록 설정하고 [스냅샷 대시보드](../config/grafana/shadow-validation-snapshot.json)를 가져옵니다. 시간 선택의 종료 시점에 수집된 최신 스냅샷을 조회하며, 실제 수집 기간은 대시보드의 UTC 리포트 기간입니다.
+- **실시간 지표**는 앱에 Spring Boot Actuator와 Micrometer Prometheus 레지스트리를 연결하고 허용된 `/actuator/prometheus`를 스크레이프합니다. [실시간 대시보드](../config/grafana/shadow-validation.json)를 가져와 데이터 소스, 서비스, 인스턴스, 구간, 기간을 고릅니다. 구간은 `final` 또는 `step.<id>`입니다. p50/p95/p99 패널에는 `shadow.metrics.execution-histogram=true`가 필요합니다. 실시간 조회창과 버킷 보간 때문에 HTML 누계와 값이 달라질 수 있습니다.
+
+## Record & Replay와 쓰기 보호
+
+`shadow.external-replay.enabled=true`를 켜고 외부 HTTP를 `ExternalHttp.Registration`으로 등록한 뒤, 원본과 후보가 같은 `ExternalHttp.Endpoint`를 호출하게 구성합니다. 표집된 AS-IS의 허용 응답은 비교 단위로 메모리에 기록됩니다. 후보는 같은 등록 ID·업무 키·반복 키·메서드·URI·헤더·본문을 같은 순서로 요청해 각 응답을 한 번씩 소비합니다. 일치하지 않거나 응답이 지원 범위를 벗어나면 재생이 실패하고 등록 경계에서 실제 외부 호출은 일어나지 않습니다.
+
+정수 한 개 또는 등록 스키마에 맞는 JSON의 업무 필드를 재생할 수 있습니다. 이때 원문 바이트·헤더 전체·쿠키는 전달되지 않습니다. 스키마에 등록한 자유 문자열 값은 재생 데이터에 포함되므로 비밀이나 개인정보가 들어갈 수 있는 필드는 등록 대상에서 제외하세요. `max-records`, `max-bytes`, `max-recording-age`의 기본값은 각각 16, 4096, 30s이며 비교별 기록에 적용됩니다. `max-bytes`는 AS-IS의 HTTP 읽기 한도가 아닙니다. 재생 성공 시 값 판정은 가능하고 최종·구간 시간은 `EXCLUDED`입니다.
+
+REMOTE 재생은 양쪽에서 `shadow.external-replay.enabled=true`와 `shadow.external-replay.remote-enabled=true`를 설정하고, 동일한 규칙·한도·응답 스키마와 `remoteAllowed=true`를 등록합니다. 이 등록은 명시 포트가 있는 `http://127.0.0.1` 주소와 업무 요청 헤더 `Accept`, `Content-Type`만 허용합니다. SOURCE는 재생 계약 확인이 필요한 비교마다 인증된 HEAD를 보냅니다. 응답이 `204`이고 계약 헤더가 일치할 때만 재생 데이터를 담은 비교 POST를 보냅니다.
+
+다음 보호는 기본적으로 꺼져 있습니다. LOCAL 또는 REMOTE TARGET에서 필요한 경계를 설정하고 실제 연결 경로에 어댑터를 배치합니다.
+
+```yaml
+shadow:
+  candidate-protection:
+    blocked: [DATABASE, HTTP, MESSAGE]
+```
+
+- DB는 `CandidateDataSource`로 연결 획득을 막습니다. 조회용 연결도 차단됩니다.
+- 업무 HTTP는 `CandidateHttpInterceptor`를 `RestClient` 또는 `RestTemplate`에 연결해 전송을 차단합니다.
+- 메시지는 `CandidateMessagePublisher`를 쓰거나 실제 발행·제출 직전에 `CandidateExecution.check(Boundary.MESSAGE)`를 호출합니다.
+
+후보가 차단 예외를 잡아도 감지된 차단은 `CANDIDATE_SIDE_EFFECT_BLOCKED`로 보고되며 판정 분모에서 빠집니다. REMOTE TARGET은 내부 HTTP 423으로 전달합니다. 보호는 현재 후보 스레드의 등록 경로만 적용합니다. 원본 풀, 이미 얻은 연결, 직접 만든 클라이언트, 별도 발행기와 다른 스레드에는 별도 제약이 필요합니다. 쓰기 경로는 AS-IS에 두고, 별도 실행 환경이 필요하면 전용 자격증명과 네트워크 정책을 함께 구성하세요.
+
+```sh
+mvn -pl shadow-spring-boot-starter -am \
+  -Dtest=ExternalReplayIntegrationTest,ExternalJsonReplayTest,NestedJsonReplayTest,ExtendedJsonReplayTest \
+  -Dsurefire.failIfNoSpecifiedTests=false test
+```
+
+## 주요 운영 설정
+
+| 설정 | 기본값과 확인할 점 |
+| --- | --- |
+| `shadow.sample-rate` | 1.0. 요청별 `Shadow.Sampling` 확률을 주면 두 값 중 작은 확률로 한 번 추첨합니다. 0은 생략합니다. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. |
+| `shadow.adaptive-sampling.enabled`, `queue-reserve` | 기본 false, 대기 여유 1. LOCAL·SOURCE에서 유입과 큐 상태에 따라 후보를 생략합니다. |
+| `shadow.report-capacity`, `report-drain-timeout` | 기본 `max(16, queue-capacity) + 65`, 5s. 보고는 전용 워커 하나가 전달합니다. 예약 부족은 `REPORT_CAPACITY_SKIP`입니다. `report-capture-capacity` 기본 0은 예약을 공유하며, 별도 양수 용량을 설정하면 `dynamic-report-allocation`을 선택할 수 있습니다. 메모리 버퍼는 JVM 종료 후 남지 않습니다. |
+| `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | 기본 65,536바이트, 32,768 UUID. TARGET은 실행 중이거나 완료 후 60초 이내에 같은 UUID를 409로 거부하고, 한도가 차면 새 요청에 503을 반환합니다. |
+| `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE에서 기본 false, 3회, 1s. 연속 전송 실패로 열리면 `REMOTE_CIRCUIT_OPEN`으로 보고하고, 개방 시간이 지나면 실제 다음 표집 송신의 한 건으로 탐색합니다. 값 불일치는 전송 실패가 아닙니다. |
+| `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | 모두 기본 false. `remote-head-optimization`을 켜면 SOURCE는 HEAD 요청 객체만 재사용합니다. 재생 계약 확인이 필요한 비교마다 HEAD를 보내고, 응답이 `204`이며 계약 헤더가 일치할 때만 비교 POST를 보냅니다. `remote-async-http`는 SOURCE에 전용 HTTP I/O 실행기를 둡니다. `remote-connection-preparation`은 양쪽에서 켰을 때 인증된 연결 준비를 수행합니다. `shadow.remote-preparation-connections` 기본값은 1이고 범위는 1~16입니다. |
+| `shadow.tracing.enabled` | `true`로 켜고 앱에 단일 또는 우선 `OpenTelemetry` 빈을 제공하면 요청과 비교 스팬을 생성하며 REMOTE에서 W3C `traceparent`를 전달합니다. SDK·샘플러·내보내기는 앱에서 관리합니다. |
+
+## 문제 해결
+
+| 증상 | 확인할 곳 |
+| --- | --- |
+| 비교 로그가 없음 | `shadow.enabled`, 표집률, `shadow.sampling.decisions`, 보고 예약을 확인합니다. HTTP 400이나 AS-IS 예외에는 후보를 제출하지 않습니다. |
+| `REQUIRED_STEPS_MISSING` 또는 `STEP_BINDING_MISMATCH` | 양쪽 계약과 실제 구간 ID, Spring 프록시 경유 여부, 메서드 및 빈 이름을 확인합니다. `COLLECTION_FAILED`라면 미등록 구간과 비교 설정도 확인합니다. |
+| `REMOTE_TRANSPORT_FAILED`, `REMOTE_PROTOCOL_FAILED` 또는 `REMOTE_CONTRACT_MISMATCH` | TARGET 준비·포트·동일 토큰·loopback URL을 확인하고 양쪽 YAML 버전/정의와 등록 필드를 대조합니다. 전송 실패에는 TARGET 중단과 503도 포함됩니다. |
+| `CANDIDATE_FAILED`, `TIMED_OUT`, `SATURATED` | 후보 예외, 기한, 큐 깊이와 워커 점유를 확인합니다. 원본 HTTP 200만으로 후보 성공을 판단할 수 없습니다. |
+| `REPLAY_*` 또는 `CANDIDATE_SIDE_EFFECT_BLOCKED` | 재생 스키마와 호출 키·순서를 대조합니다. 쓰기 차단이면 후보가 어느 등록 경계를 통과하는지 확인합니다. |
+| HTML HOLD 또는 Grafana 공란 | 모드와 구간 ID, 유효 분모와 제외 수, 드레인과 수집기 오류, Prometheus 대상과 데이터 소스, 히스토그램 설정을 확인합니다. |
+
+[전체 설정 예제와 세부 제약](../README.reference.ko.md) · [원본 주문 REST 예제 설명](../order-rest-sample/README.md)

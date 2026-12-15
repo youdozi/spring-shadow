@@ -1,0 +1,3 @@
+local.shadow.boot.ShadowMetricsAutoConfiguration
+local.shadow.boot.ShadowAutoConfiguration
+local.shadow.boot.RemoteAutoConfiguration

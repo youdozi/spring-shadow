@@ -1,0 +1,21 @@
+operation: local-order
+version: 1
+schemaVersion: 1
+absoluteToleranceNanos: 30000000
+relativeTolerance: 0.20
+inputs:
+  - {id: price, type: INT64, unit: KRW}
+final: {mode: BOTH, type: INT64, unit: KRW}
+steps:
+  - {id: discount, required: true, mode: BOTH, type: INT64, unit: KRW}
+  - {id: points, required: true, mode: BOTH, type: INT64, unit: KRW}
+  - {id: shipping, required: false, mode: BOTH, type: INT64, unit: KRW}
+methodBindings:
+  SOURCE:
+    - {id: discount, class: local.shadow.sample.OrderSteps, beanName: orderSteps, method: discount, parameters: ['local.shadow.sample.OrderSample$Scenario']}
+    - {id: points, class: local.shadow.sample.OrderSteps, method: points, parameters: ['local.shadow.sample.OrderSample$Scenario']}
+    - {id: shipping, class: local.shadow.sample.OrderSteps, method: shipping, parameters: [int, 'local.shadow.sample.OrderSample$Scenario']}
+  TARGET:
+    - {id: discount, class: local.shadow.sample.OrderSteps, beanName: targetOrderSteps, method: discount, parameters: ['local.shadow.sample.OrderSample$Scenario']}
+    - {id: points, class: local.shadow.sample.OrderSteps, method: points, parameters: ['local.shadow.sample.OrderSample$Scenario']}
+    - {id: shipping, class: local.shadow.sample.OrderSteps, method: shipping, parameters: [int, 'local.shadow.sample.OrderSample$Scenario']}

@@ -1,0 +1,18 @@
+# Changelog
+
+## Unreleased
+
+The first release is planned as `0.1.0`. The development version is `0.1.0-SNAPSHOT`.
+
+### Added
+
+- LOCAL comparison in the application JVM and REMOTE comparison against a separate TARGET JVM, with candidate execution and reporting handled asynchronously.
+- Spring Boot starter, sample applications, shared comparison contracts, external HTTP Record & Replay, and candidate side-effect guards for configured integrations.
+- Comparison reports, metrics and tracing, an HTML validation report, and Grafana dashboard examples.
+- Korean and English quickstarts and usage guides, including the order REST example with LOCAL and REMOTE verification.
+- Versioning, release, contribution, and security reporting guides.
+- MIT license, license notices in the core and starter JARs, and GitHub contribution templates.
+
+### Changed
+
+- Maven project metadata now identifies Spring Shadow and its planned GitHub repository.

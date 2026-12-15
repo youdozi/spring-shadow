@@ -1,0 +1,12 @@
+operation: validation-order
+version: 1
+schemaVersion: 1
+absoluteToleranceNanos: 12000000
+relativeTolerance: 0
+inputs:
+  - {id: price, type: INT64, unit: KRW}
+  - {id: scenario, type: INT64, unit: number}
+final: {mode: BOTH, type: INT64, unit: KRW}
+steps:
+  - {id: discount, required: true, mode: BOTH, type: INT64, unit: KRW}
+  - {id: shipping, required: false, mode: BOTH, type: INT64, unit: KRW}

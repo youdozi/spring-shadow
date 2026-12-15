@@ -1,0 +1,157 @@
+package local.shadow.boot;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.util.Throwables.getStackTrace;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+
+import local.shadow.Report;
+import local.shadow.ReportCollector;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.ApplicationContext;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+class RemoteQuickstartTest {
+    private final String token = UUID.randomUUID().toString().replace("-", "");
+    private final ApplicationContextRunner remote = new ApplicationContextRunner()
+            .withConfiguration(AutoConfigurations.of(ShadowAutoConfiguration.class, RemoteAutoConfiguration.class))
+            .withPropertyValues("shadow.enabled=true", "shadow.mode=REMOTE");
+
+    @Test
+    void sharesTheContractAndAcceptsEitherSourceEndpoint(@TempDir Path directory) throws Exception {
+        var reports = new LinkedBlockingQueue<Report>();
+        var configured = withContract(directory);
+        configured.withPropertyValues("shadow.role=TARGET", "shadow.target.token=" + token)
+                .withUserConfiguration(TargetOperation.class)
+                .run(target -> {
+                    assertThat(target).hasSingleBean(RemoteContract.class);
+                    int port = target.getBean(RemoteTarget.class).port();
+                    var source = configured.withPropertyValues("shadow.role=SOURCE", "shadow.target.token=" + token,
+                                    "shadow.timeout=2s")
+                            .withBean(ReportCollector.class, () -> reports::add)
+                            .withUserConfiguration(SourceOperation.class);
+                    source.withPropertyValues("shadow.target.port=" + port).run(context -> compare(context, reports));
+                    source.withPropertyValues("shadow.target.port=1",
+                                    "shadow.target.url=http://127.0.0.1:" + port + RemoteWire.PATH)
+                            .run(context -> compare(context, reports));
+                });
+    }
+
+    @Test
+    void usesExplicitContractBeanAndChecksItAgainstYaml(@TempDir Path directory) throws Exception {
+        var configured = withContract(directory).withPropertyValues("shadow.role=TARGET", "shadow.target.token=" + token)
+                .withUserConfiguration(TargetOperation.class);
+        var valid = new RemoteContract("price", 1, Set.of("amount"), Set.of(), (key, value) -> (long) (Integer) value);
+        configured.withBean(RemoteContract.class, () -> valid).run(context -> {
+            assertThat(context).hasSingleBean(RemoteContract.class);
+            assertThat(context.getBean(RemoteContract.class)).isSameAs(valid);
+        });
+        var conflicting = new RemoteContract("price", 2, Set.of("amount"), Set.of());
+        configured.withBean(RemoteContract.class, () -> conflicting).run(context ->
+                assertThat(context.getStartupFailure()).hasStackTraceContaining("operation registration differs from local contract"));
+    }
+
+    @Test
+    void disabledAndLocalModesDoNotReadRemoteContractOrRequireCredentials() {
+        remote.withPropertyValues("shadow.enabled=false", "shadow.role=SOURCE",
+                        "shadow.contract-location=file:missing-quickstart.yml")
+                .run(context -> assertThat(context).hasNotFailed()
+                        .doesNotHaveBean(RemoteSource.class).doesNotHaveBean(RemoteContract.class));
+        remote.withPropertyValues("shadow.mode=LOCAL", "shadow.role=TARGET")
+                .run(context -> assertThat(context).hasNotFailed()
+                        .doesNotHaveBean(RemoteTarget.class).doesNotHaveBean(RemoteContract.class));
+    }
+
+    @Test
+    void reportsMissingRoleEndpointAndCredentials() {
+        remote.run(context -> assertThat(context.getStartupFailure()).hasStackTraceContaining("Configure shadow.role"));
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.token=" + token).run(context ->
+                assertThat(context.getStartupFailure()).hasStackTraceContaining(
+                        "REMOTE SOURCE requires shadow.target.port or shadow.target.url"));
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=18732").run(context ->
+                assertThat(context.getStartupFailure()).hasStackTraceContaining("Configure a dedicated shadow.target.token"));
+        remote.withPropertyValues("shadow.role=TARGET").run(context ->
+                assertThat(context.getStartupFailure()).hasStackTraceContaining("REMOTE TARGET requires shadow.target.token"));
+        remote.withPropertyValues("shadow.role=TARGET", "shadow.target.token=" + token).run(context ->
+                assertThat(context.getStartupFailure()).hasStackTraceContaining("requires at least one RemoteTargetOperation bean"));
+    }
+
+    @Test
+    void rejectsDuplicateTargetOperations(@TempDir Path directory) throws Exception {
+        withContract(directory).withPropertyValues("shadow.role=TARGET", "shadow.target.token=" + token)
+                .withUserConfiguration(TargetOperation.class)
+                .withBean("duplicate", RemoteTargetOperation.class, () ->
+                        new RemoteTargetOperation<>(new RemoteContract("price", 1, Set.of("amount"), Set.of()),
+                                fields -> fields.get("amount"), (amount, trace) -> amount))
+                .run(context -> assertThat(context.getStartupFailure()).hasStackTraceContaining(
+                        "Duplicate REMOTE TARGET operation ID"));
+    }
+
+    @Test
+    void rejectsInvalidExplicitEndpointAndRedactsInvalidValues() {
+        String privateValue = "private-endpoint-marker";
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=18732", "shadow.target.token=" + token,
+                        "shadow.target.url=http://[" + privateValue)
+                .run(context -> assertThat(getStackTrace(context.getStartupFailure()))
+                        .contains("shadow.target.url").doesNotContain(privateValue));
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=18732",
+                        "shadow.target.token=" + privateValue)
+                .run(context -> assertThat(getStackTrace(context.getStartupFailure()))
+                        .contains("shadow.target.token").doesNotContain(privateValue));
+    }
+
+    private ApplicationContextRunner withContract(Path directory) throws Exception {
+        Path contract = Files.writeString(directory.resolve("price.yml"), """
+                operation: price
+                version: 1
+                schemaVersion: 1
+                absoluteToleranceNanos: 1000000
+                relativeTolerance: 0.20
+                inputs:
+                  - {id: amount, type: INT64, unit: KRW}
+                final: {mode: VALUE, type: INT64, unit: KRW}
+                steps: []
+                """);
+        return remote.withPropertyValues("shadow.contract-location=" + contract.toUri());
+    }
+
+    private static void compare(ApplicationContext context, LinkedBlockingQueue<Report> reports)
+            throws InterruptedException {
+        assertThat(context.getBean(Calculation.class).operation().compare(100)).isEqualTo(90);
+        Report report = reports.poll(5, TimeUnit.SECONDS);
+        assertThat(report).isNotNull();
+        assertThat(report.status()).isEqualTo(Report.Status.COMPARED);
+        assertThat(report.finalCheck().value()).isEqualTo(Report.Verdict.MISMATCH);
+    }
+
+    record Calculation(RemoteSource.Calculation<Integer, Integer, RuntimeException> operation) {
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class SourceOperation {
+        @Bean
+        Calculation sourceOperation(RemoteSource source, RemoteContract contract) {
+            return new Calculation(source.register(contract, amount -> Map.of("amount", (long) amount),
+                    (amount, trace) -> amount - 10));
+        }
+    }
+
+    @Configuration(proxyBeanMethods = false)
+    static class TargetOperation {
+        @Bean
+        RemoteTargetOperation<Integer, Integer> candidate(RemoteContract contract) {
+            return new RemoteTargetOperation<>(contract, fields -> Math.toIntExact(fields.get("amount")),
+                    (amount, trace) -> amount - 11);
+        }
+    }
+}

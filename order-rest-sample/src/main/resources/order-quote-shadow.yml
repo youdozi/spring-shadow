@@ -1,0 +1,13 @@
+operation: order-quote
+version: 1
+schemaVersion: 1
+absoluteToleranceNanos: 0
+relativeTolerance: 0.0
+inputs:
+  - {id: unit-price, type: INT64, unit: KRW}
+  - {id: quantity, type: INT64, unit: count}
+  - {id: member, type: INT64, unit: flag}
+final: {mode: VALUE, type: INT64, unit: KRW}
+steps:
+  - {id: member-discount, required: true, mode: VALUE, type: INT64, unit: KRW}
+  - {id: shipping, required: true, mode: VALUE, type: INT64, unit: KRW}

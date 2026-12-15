@@ -1,0 +1,926 @@
+{
+  "uid": "shadow-validation",
+  "title": "Shadow 실시간 운영 지표 (이동창 추정)",
+  "description": "선택 구간의 운영 지표입니다. increase는 스크레이프 경계에서 외삽하고 히스토그램 백분위는 버킷을 보간합니다. 보고서 건수와 백분위는 Shadow 보고서 스냅샷 대시보드에서 조회하세요.",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": [
+    "shadow"
+  ],
+  "timezone": "browser",
+  "editable": true,
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "refresh": "",
+  "templating": {
+    "list": [
+      {
+        "name": "datasource",
+        "label": "데이터 소스",
+        "type": "datasource",
+        "query": "prometheus",
+        "refresh": 1
+      },
+      {
+        "name": "service",
+        "label": "서비스 (scrape job)",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(shadow_outcomes_total, job)",
+          "refId": "service"
+        },
+        "definition": "label_values(shadow_outcomes_total, job)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "instance",
+        "label": "대상 인스턴스",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(shadow_outcomes_total{job=~\"${service:regex}\"}, instance)",
+          "refId": "instance"
+        },
+        "definition": "label_values(shadow_outcomes_total{job=~\"${service:regex}\"}, instance)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      },
+      {
+        "name": "scope",
+        "label": "구간",
+        "type": "query",
+        "datasource": {
+          "type": "prometheus",
+          "uid": "${datasource}"
+        },
+        "query": {
+          "query": "label_values(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}, scope)",
+          "refId": "scope"
+        },
+        "definition": "label_values(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}, scope)",
+        "refresh": 2,
+        "multi": true,
+        "includeAll": true,
+        "allValue": ".*",
+        "current": {
+          "text": "All",
+          "value": "$__all"
+        }
+      }
+    ]
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "실행 시간 평균",
+      "description": "AS-IS와 TO-BE의 짝지은 실행 시간 합계 ÷ 각 측정 표본 수. 큐·원격 왕복 제외. 단위 ms.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * ((sum by (job, scope, side) (rate(shadow_execution_seconds_sum{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__rate_interval]))) / ((sum by (job, scope, side) (rate(shadow_execution_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__rate_interval]))) > 0))",
+          "legendFormat": "{{job}} / {{scope}} / {{side}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "평균 실행 시간 개선율",
+      "description": "(AS-IS 평균 − TO-BE 평균) ÷ AS-IS 평균. 분모 0 및 표본 없음은 공란. 양수는 빨라짐.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (1 - (((sum by (job, scope) (rate(shadow_execution_seconds_sum{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",side=\"to-be\"}[$__rate_interval]))) / ((sum by (job, scope) (rate(shadow_execution_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",side=\"to-be\"}[$__rate_interval]))) > 0)) / (((sum by (job, scope) (rate(shadow_execution_seconds_sum{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",side=\"as-is\"}[$__rate_interval]))) / ((sum by (job, scope) (rate(shadow_execution_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",side=\"as-is\"}[$__rate_interval]))) > 0)) > 0)))",
+          "legendFormat": "{{job}} / {{scope}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "실행 시간 백분위 추정",
+      "description": "선택적 히스토그램 버킷을 서비스·구간·측정 측별로 합산한 뒤 보간. 조회창 추정치는 HTML 실측 최근접 순위와 다를 수 있습니다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * histogram_quantile(0.5, sum by (job, scope, side, le) (rate(shadow_execution_distribution_seconds_bucket{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{job}} / {{scope}} / {{side}} / p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "1000 * histogram_quantile(0.95, sum by (job, scope, side, le) (rate(shadow_execution_distribution_seconds_bucket{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{job}} / {{scope}} / {{side}} / p95",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "1000 * histogram_quantile(0.99, sum by (job, scope, side, le) (rate(shadow_execution_distribution_seconds_bucket{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__rate_interval])))",
+          "legendFormat": "{{job}} / {{scope}} / {{side}} / p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "실행 비교 표본 수",
+      "description": "선택 기간에 증가한 시간 측정 표본. 한 쌍당 각 측에 1건. Prometheus 외삽으로 소수가 가능합니다.",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "서비스"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 112
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구간"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "측정 측"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "판정"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 136
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "축"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "선택 기간 값"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "job",
+            "desc": false
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, scope, side) (increase(shadow_execution_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__range]))",
+          "legendFormat": "{{job}} / {{scope}} / {{side}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "job": "서비스",
+              "scope": "구간",
+              "side": "측정 측",
+              "verdict": "판정",
+              "axis": "축",
+              "Value": "선택 기간 값"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "값 일치율과 시간 퇴행률",
+      "description": "값 일치 ÷ (일치 + 불일치), 시간 퇴행 ÷ (허용 + 퇴행). 제외·오류·비활성은 분모에 포함하지 않습니다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * (((sum by (job, scope) (rate(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",axis=\"value\",verdict=~\"MATCH\"}[$__rate_interval]))) or (sum by (job, scope) (rate(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",axis=\"value\",verdict=~\"MATCH|MISMATCH\"}[$__rate_interval]))) * 0) / ((sum by (job, scope) (rate(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",axis=\"value\",verdict=~\"MATCH|MISMATCH\"}[$__rate_interval]))) > 0))",
+          "legendFormat": "{{job}} / {{scope}} / 값 일치",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "100 * (((sum by (job, scope) (rate(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",axis=\"time\",verdict=~\"REGRESSION\"}[$__rate_interval]))) or (sum by (job, scope) (rate(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",axis=\"time\",verdict=~\"WITHIN_TOLERANCE|REGRESSION\"}[$__rate_interval]))) * 0) / ((sum by (job, scope) (rate(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",axis=\"time\",verdict=~\"WITHIN_TOLERANCE|REGRESSION\"}[$__rate_interval]))) > 0))",
+          "legendFormat": "{{job}} / {{scope}} / 시간 퇴행",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "값·시간 판정 건수",
+      "description": "선택 기간의 불일치·퇴행·제외·오류·비활성 내역과 분모(COMPARABLE). 구간 단위 호출 수이며 소수는 외삽 추정입니다.",
+      "type": "table",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 20
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "서비스"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 112
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "구간"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 110
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "측정 측"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 80
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "판정"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 136
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "축"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 60
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "선택 기간 값"
+            },
+            "properties": [
+              {
+                "id": "custom.width",
+                "value": 100
+              }
+            ]
+          }
+        ]
+      },
+      "options": {
+        "showHeader": true,
+        "sortBy": [
+          {
+            "displayName": "job",
+            "desc": false
+          }
+        ]
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "(sum by (job, scope, axis, verdict) (increase(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\"}[$__range]))) or label_replace(sum by (job, scope, axis) (increase(shadow_checks_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",scope=~\"${scope:regex}\",verdict=~\"MATCH|MISMATCH|WITHIN_TOLERANCE|REGRESSION\"}[$__range])), \"verdict\", \"COMPARABLE\", \"axis\", \".*\")",
+          "legendFormat": "{{job}} / {{scope}} / {{axis}} / {{verdict}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": true,
+          "range": false,
+          "format": "table"
+        }
+      ],
+      "transformations": [
+        {
+          "id": "organize",
+          "options": {
+            "excludeByName": {
+              "Time": true
+            },
+            "renameByName": {
+              "job": "서비스",
+              "scope": "구간",
+              "side": "측정 측",
+              "verdict": "판정",
+              "axis": "축",
+              "Value": "선택 기간 값"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "비교 종료 상태별 처리량",
+      "description": "COMPARED는 비교 완료, SATURATED·REMOTE_CIRCUIT_OPEN·CLOSED는 차단, 나머지는 비교 실패. 초당 종료 건수.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 30
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, status) (rate(shadow_outcomes_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{status}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "표본 선택과 생략",
+      "description": "SELECTED는 선택, FIXED_SKIP·ADAPTIVE_SKIP·REPORT_CAPACITY_SKIP은 생략. 비활성 호출은 카운터 대상에서 제외됩니다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 30
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, decision) (rate(shadow_sampling_decisions_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{decision}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "리포트 전달과 실패",
+      "description": "서비스별 초당 전달, 수집기 실패, 선택 후 AS-IS 실패. 비교 종료 상태와는 별도입니다.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ops",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job) (rate(shadow_collection_delivered_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / 전달",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (job) (rate(shadow_collection_failures_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / 수집기 실패",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (job) (rate(shadow_sampling_baseline_failures_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / AS-IS 실패",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "title": "후보 큐와 리포트 대기열",
+      "description": "선택 인스턴스의 순간 큐 깊이와 미완료 리포트 합계. 단위 건.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 40
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job) (shadow_candidates_queue_depth{job=~\"${service:regex}\",instance=~\"${instance:regex}\"})",
+          "legendFormat": "{{job}} / 후보 큐",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (job) (shadow_collection_queue_depth{job=~\"${service:regex}\",instance=~\"${instance:regex}\"})",
+          "legendFormat": "{{job}} / 리포트 큐",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "sum by (job) (shadow_collection_outstanding{job=~\"${service:regex}\",instance=~\"${instance:regex}\"})",
+          "legendFormat": "{{job}} / 미완료 리포트",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "후보 큐 대기 시간",
+      "description": "큐 대기 합계 ÷ 대기 시간 표본 수. 후보 시작 여부별 평균. 단위 ms.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 0,
+        "y": 50
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * ((sum by (job, started) (rate(shadow_queue_seconds_sum{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))) / ((sum by (job, started) (rate(shadow_queue_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))) > 0))",
+          "legendFormat": "{{job}} / 시작={{started}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "원격 HTTP 왕복 시간",
+      "description": "원격 왕복 합계 ÷ 왕복 시간 표본 수. SOURCE 계측에서 수신 가능한 완료 건의 평균. 단위 ms.",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 12,
+        "x": 12,
+        "y": 50
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 2,
+          "noValue": "—"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom"
+        },
+        "tooltip": {
+          "mode": "multi"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "1000 * ((sum by (job) (rate(shadow_remote_http_seconds_sum{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))) / ((sum by (job) (rate(shadow_remote_http_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))) > 0))",
+          "legendFormat": "{{job}} / HTTP 왕복",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    }
+  ]
+}
