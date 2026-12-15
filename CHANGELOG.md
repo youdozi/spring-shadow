@@ -2,7 +2,9 @@
 
 ## Unreleased
 
-The first release is planned as `0.1.0`. The development version is `0.1.0-SNAPSHOT`.
+## 0.1.0 - 2026-12-15
+
+First GitHub source release. Requires JDK 21 and Maven 3.9 or later. The starter uses Spring Boot 4.2.0. Install the `local.shadow` artifacts from source for use in a separate Maven project. For 0.x compatibility and REMOTE upgrade rules, see the [versioning policy](docs/versioning.md).
 
 ### Added
 
@@ -15,4 +17,4 @@ The first release is planned as `0.1.0`. The development version is `0.1.0-SNAPS
 
 ### Changed
 
-- Maven project metadata now identifies Spring Shadow and its planned GitHub repository.
+- Maven project metadata now identifies Spring Shadow and its GitHub repository.

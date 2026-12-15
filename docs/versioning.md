@@ -1,6 +1,6 @@
 # Spring Shadow versioning policy
 
-The reactor version is currently `0.1.0-SNAPSHOT`. The first planned release is `0.1.0`, with `0.1.0-rc.1` available as the first candidate version if needed. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
+The first release and current reactor version is `0.1.0`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 | Version | Rule |
 | --- | --- |
@@ -9,7 +9,7 @@ The reactor version is currently `0.1.0-SNAPSHOT`. The first planned release is 
 | `X.Y.Z-rc.N` | A fixed release candidate, starting at `rc.1`. After any candidate change, increment N and rerun release gates. |
 | `X.Y.Z-SNAPSHOT` | A mutable development build useful for integration testing. Record the exact source revision or ZIP digest when comparing SNAPSHOT builds. |
 
-Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. After a release, the next development version reflects the planned change, for example `0.1.1-SNAPSHOT` for a compatible fix.
+Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. When the next development version is planned, choose a SNAPSHOT that reflects the intended change, for example `0.1.1-SNAPSHOT` for a compatible fix.
 
 The parent, `shadow-core`, `shadow-spring-boot-starter`, and all samples share one product version. Child POMs inherit it from the root and use `${project.version}` for dependencies within the reactor. Consumers should align core and starter versions. This tree uses `local.shadow` coordinates. Any public namespace decision is a separate release decision.
 

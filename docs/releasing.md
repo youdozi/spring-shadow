@@ -1,10 +1,10 @@
 # Spring Shadow release procedure
 
-The current source is `0.1.0-SNAPSHOT`. First plan a source release of `0.1.0`. Treat distribution through a Maven repository as a separate decision. The current coordinates work for local builds. See the [versioning policy](versioning.md) and [changelog](../CHANGELOG.md).
+Spring Shadow `0.1.0` is the first GitHub source release. Build and install it locally to use the Maven coordinates. Distribution through a Maven repository is a separate decision. See the [versioning policy](versioning.md) and [changelog](../CHANGELOG.md).
 
 ## Prepare GitHub source publication
 
-1. Confirm publication rights for the reviewed source and confirm the copyright attribution in [LICENSE](../LICENSE) and the planned repository path `youdozi/spring-shadow`. Compare the publication file list and SHA-256 with the locally verified candidate. Review any Git history proposed for publication.
+1. Confirm publication rights for the reviewed source and confirm the copyright attribution in [LICENSE](../LICENSE) and the repository path `youdozi/spring-shadow`. Compare the publication file list and SHA-256 with the locally verified candidate. Review any Git history proposed for publication.
 2. Once authorized, verify the repository owner, visibility and default branch. Enable Issues in Settings → General and check the issue and pull request templates from the default branch. Confirm the project and SCM URLs and verify GitHub detects the MIT license.
 3. Enable private vulnerability reporting in Settings → Advanced Security as soon as the public repository is available. Verify the **Report a vulnerability** button on Security → Advisories and check maintainer notifications. Until the feature is available, follow the fallback in [SECURITY.md](../SECURITY.md). [GitHub instructions](https://docs.github.com/en/code-security/how-tos/report-and-fix-vulnerabilities/configure-vulnerability-reporting/configure-for-a-repository)
 
@@ -34,4 +34,4 @@ Run the install check with an isolated Maven local repository and verify the par
 - [ ] If Maven Central is selected, verify control of the namespace, including whether the existing `local.shadow` coordinate can be used. Check coordinates, names, descriptions, project URL, license, developers and SCM. Plan to publish the parent POM and both library artifacts together. Review sources, Javadoc, signatures and checksums. Select sample binaries separately and check the assembled bundle against the repository requirements. [Central requirements](https://central.sonatype.org/publish/requirements/) · [Namespace verification](https://central.sonatype.org/register/namespace/)
 - [ ] Obtain explicit approval for the exact tag, artifacts and destination. Record the candidate digest and test results before release.
 
-After approval, create the annotated tag on the verified candidate, verify the tag and artifact version, attach the approved files and checksum, and re-check the distributed bytes and install path. For Maven distribution, verify dependency resolution from the approved public repository in a clean consumer build. Advance the development tree to the next planned SNAPSHOT. If any gate fails, hold publication and preserve the candidate evidence locally.
+After approval, create the annotated tag on the verified candidate, verify the tag and artifact version, attach the approved files and checksum, and re-check the distributed bytes and install path. For Maven distribution, verify dependency resolution from the approved public repository in a clean consumer build. Move the development tree to a new SNAPSHOT when the next development version is planned and authorized. If any gate fails, hold publication and preserve the candidate evidence locally.

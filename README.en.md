@@ -17,7 +17,7 @@ Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-B
 
 ## Install
 
-Use JDK 21 and Maven 3.9 or later. This source tree uses Spring Boot 4.2.0 and the development version `0.1.0-SNAPSHOT`. Install the starter from the Spring Shadow repository root before building a separate app.
+Use JDK 21 and Maven 3.9 or later. This source tree uses Spring Boot 4.2.0 and Spring Shadow `0.1.0`. Install the starter from the Spring Shadow repository root before building a separate app.
 
 ```sh
 mvn -pl shadow-spring-boot-starter -am install
@@ -27,7 +27,7 @@ The bundled example can be run directly from the same repository root. It listen
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
+java -jar order-rest-sample/target/order-rest-sample-0.1.0.jar
 ```
 
 ## Connect the order services
@@ -61,7 +61,7 @@ Create a separate directory named `shadow-quote` with the files below. When a me
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.1.0-SNAPSHOT</version>
+            <version>0.1.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

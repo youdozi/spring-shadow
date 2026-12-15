@@ -17,7 +17,7 @@ Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE
 
 ## 설치
 
-JDK 21과 Maven 3.9 이상을 준비합니다. 이 소스는 Spring Boot 4.2.0과 개발 버전 `0.1.0-SNAPSHOT`을 사용합니다. 별도 앱을 빌드하려면 먼저 Spring Shadow 저장소 루트에서 스타터를 로컬 Maven 저장소에 설치합니다.
+JDK 21과 Maven 3.9 이상을 준비합니다. 이 소스는 Spring Boot 4.2.0과 Spring Shadow `0.1.0`을 사용합니다. 별도 앱을 빌드하려면 먼저 Spring Shadow 저장소 루트에서 스타터를 로컬 Maven 저장소에 설치합니다.
 
 ```sh
 mvn -pl shadow-spring-boot-starter -am install
@@ -27,7 +27,7 @@ mvn -pl shadow-spring-boot-starter -am install
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
+java -jar order-rest-sample/target/order-rest-sample-0.1.0.jar
 ```
 
 ## 주문 서비스 연결
@@ -61,7 +61,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.1.0-SNAPSHOT.jar
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.1.0-SNAPSHOT</version>
+            <version>0.1.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
