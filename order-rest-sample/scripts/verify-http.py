@@ -158,9 +158,9 @@ def log_counts(log, served, reports):
     assert content.count(" - quote-shadow ") == reports, content
 
 
-def verify(jar, logs):
+def verify(jar, logs, runtime=None):
     local_log = logs / "local.log"
-    with start(jar, local_log, "--server.port=0") as local:
+    with start(jar, local_log, "--server.port=0", runtime=runtime) as local:
         port = rest_port(local, local_log)
         invalid_orders(port)
         quote(port, 49999, 1, "STANDARD", 52999)
@@ -176,12 +176,12 @@ def verify(jar, logs):
     for profile in ("", "remote-source"):
         log = logs / (f"{profile}-disabled.log" if profile else "local-disabled.log")
         with start(jar, log, "--server.port=0", "--shadow.enabled=false",
-                   f"--spring.profiles.active={profile}") as disabled:
+                   f"--spring.profiles.active={profile}", runtime=runtime) as disabled:
             quote(rest_port(disabled, log), 25000, 2, "MEMBER", 45000)
         log_counts(log, served=1, reports=0)
     print("Disabled: LOCAL and REMOTE SOURCE returned the original without a token or report")
 
-    verify_remote(jar, jar, logs)
+    verify_remote(jar, jar, logs, runtime, runtime)
     print("Verification complete; all sample JVMs stopped")
 
 
@@ -266,6 +266,10 @@ def main():
     signal.signal(signal.SIGTERM, handle_termination)
     parser = argparse.ArgumentParser(description="Verify the order quote sample using loopback HTTP and separate JVMs.")
     parser.add_argument("--jar", type=Path, default=JAR)
+    parser.add_argument("--java", type=Path)
+    parser.add_argument("--java-major", type=int)
+    parser.add_argument("--boot")
+    parser.add_argument("--wrong-java", type=Path)
     parser.add_argument("--boot3-jar", type=Path)
     parser.add_argument("--boot3-java", type=Path)
     parser.add_argument("--boot4-java", type=Path)
@@ -274,6 +278,11 @@ def main():
     mixed_options = (args.boot3_jar, args.boot3_java, args.boot4_java)
     if any(mixed_options) and not all(mixed_options):
         parser.error("Mixed mode requires --boot3-jar, --boot3-java and --boot4-java together")
+    runtime_options = (args.java, args.java_major, args.boot)
+    if any(runtime_options) and (not all(runtime_options) or any(mixed_options)):
+        parser.error("Single-runtime validation requires --java, --java-major and --boot together")
+    if args.wrong_java and not all(runtime_options):
+        parser.error("--wrong-java requires single-runtime validation")
     jar = args.jar.resolve()
     for artifact in (jar, args.boot3_jar) if all(mixed_options) else (jar,):
         if not artifact.is_file():
@@ -284,6 +293,21 @@ def main():
             boot3 = Runtime(args.boot3_jar.resolve(), args.boot3_java.resolve(), "3.5.16", 17)
             boot4 = Runtime(jar, args.boot4_java.resolve(), "4.2.0", 21)
             verify_mixed(boot3, boot4, logs)
+        elif all(runtime_options):
+            runtime = Runtime(jar, args.java.resolve(), args.boot, args.java_major)
+            verify_jar(runtime)
+            verify(jar, logs, runtime)
+            if args.wrong_java:
+                for wrong, reason, name in (
+                    (replace(runtime, boot_version="0.0.0"), "expected loaded Boot", "boot"),
+                    (replace(runtime, java=args.wrong_java.resolve()), "expected running Java", "java"),
+                ):
+                    try:
+                        with start(jar, logs / f"wrong-{name}.log", "--server.port=0", runtime=wrong):
+                            raise AssertionError(f"Wrong {name} passed as {runtime.label}")
+                    except RuntimeMismatch as error:
+                        assert reason in str(error), error
+                        print(f"Wrong {name} rejected: {error}")
         else:
             verify(jar, logs)
 
