@@ -5,7 +5,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -74,7 +73,7 @@ class ShadowRemoteAsyncTest {
         var replay = new ExternalReplay.Settings(4, 4096, true, Duration.ofSeconds(30));
         try (var shadow = new Shadow(settings, ValueComparator.DEEP_EQUALS, reports::add, true, null,
                 AdaptiveSampling.DISABLED, null, Set.of(), replay);
-             var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+             var callers = TestExecutor.cached()) {
             compare(shadow, "remote", (id, input, transmission) -> transmission.beginAsync(() -> {
                 dispatchStarted.countDown();
                 releaseDispatch.join();

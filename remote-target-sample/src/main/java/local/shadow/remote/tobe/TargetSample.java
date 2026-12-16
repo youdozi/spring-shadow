@@ -1,6 +1,5 @@
 package local.shadow.remote.tobe;
 
-import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
@@ -47,7 +46,7 @@ public class TargetSample {
                 throw new IllegalStateException("Synthetic calculation failure");
             }
             if (scenario == 9) {
-                Thread.sleep(Duration.ofSeconds(5));
+                Thread.sleep(5_000);
             }
             if (scenario != 7) {
                 steps.scenario(scenario);

@@ -46,7 +46,7 @@ class ShadowComparisonTest {
                 return input + 1;
             })));
             Report report = next();
-            for (Check check : List.of(report.finalCheck(), report.steps().getFirst())) {
+            for (Check check : List.of(report.finalCheck(), report.steps().get(0))) {
                 assertEquals(mode.valueEnabled() ? MISMATCH : DISABLED, check.value());
                 assertEquals(mode.timeEnabled() ? REGRESSION : DISABLED, check.time());
                 assertEquals(mode.timeEnabled() ? new Timing(10, 15) : null, check.timing());
@@ -161,7 +161,7 @@ class ShadowComparisonTest {
             assertEquals(COMPARATOR_FAILED, report.status());
             assertEquals(ERROR, report.finalCheck().value());
             assertEquals(WITHIN_TOLERANCE, report.finalCheck().time());
-            assertEquals(MATCH, report.steps().getFirst().value());
+            assertEquals(MATCH, report.steps().get(0).value());
             assertEquals(new Counts(1, 1), report.valueCounts());
             assertEquals(new Counts(2, 0), report.timeCounts());
             assertFalse(report.toString().contains("sensitive comparator message"));
@@ -181,9 +181,9 @@ class ShadowComparisonTest {
                 return 7;
             }));
             Report report = next();
-            assertEquals(MATCHED, report.steps().getFirst().structure());
-            assertEquals(EXCLUDED, report.steps().getFirst().value());
-            assertEquals(EXCLUDED, report.steps().getFirst().time());
+            assertEquals(MATCHED, report.steps().get(0).structure());
+            assertEquals(EXCLUDED, report.steps().get(0).value());
+            assertEquals(EXCLUDED, report.steps().get(0).time());
             assertEquals(MATCH, report.finalCheck().value());
         }
     }

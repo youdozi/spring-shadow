@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +33,7 @@ import local.shadow.Report.Verdict;
 import local.shadow.ReportCollector;
 import local.shadow.Shadow;
 import local.shadow.ShadowStep;
+import local.shadow.TestExecutor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.aop.support.AopUtils;
@@ -62,7 +62,7 @@ class RemoteIntegrationTest {
     @Test
     void matchesConcurrentRequestsAcrossTwoSpringContexts() {
         pair("2s", (source, target) -> {
-            try (var callers = Executors.newFixedThreadPool(12)) {
+            try (var callers = TestExecutor.fixed(12)) {
                 var results = new ArrayList<java.util.concurrent.Future<Integer>>();
                 for (int amount = 1; amount <= 24; amount++) {
                     int input = amount;
@@ -132,15 +132,14 @@ class RemoteIntegrationTest {
                         assertThat(calculation(source).compare(new Input(5))).isEqualTo(5);
                         assertThat(takeReport().status()).isEqualTo(Status.COMPARED);
                         assertThat(attempts.count()).isEqualTo(1);
-                        try (var client = HttpClient.newHttpClient()) {
-                            URI readiness = URI.create("http://127.0.0.1:" + port + HttpConnectionPreparation.PATH);
-                            var withoutToken = HttpRequest.newBuilder(readiness)
-                                    .method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
-                            assertThat(client.send(withoutToken, HttpResponse.BodyHandlers.discarding()).statusCode())
-                                    .isEqualTo(403);
-                            assertThat(post(client, port, new RemoteWire.Header(CONTRACT, UUID.randomUUID()),
-                                    Map.of("amount", 5L), false)).isEqualTo(403);
-                        }
+                        var client = HttpClient.newHttpClient();
+                        URI readiness = URI.create("http://127.0.0.1:" + port + HttpConnectionPreparation.PATH);
+                        var withoutToken = HttpRequest.newBuilder(readiness)
+                                .method("HEAD", HttpRequest.BodyPublishers.noBody()).build();
+                        assertThat(client.send(withoutToken, HttpResponse.BodyHandlers.discarding()).statusCode())
+                                .isEqualTo(403);
+                        assertThat(post(client, port, new RemoteWire.Header(CONTRACT, UUID.randomUUID()),
+                                Map.of("amount", 5L), false)).isEqualTo(403);
                         assertThat(targetRuns.get()).isEqualTo(1);
                     });
                 });
@@ -240,7 +239,7 @@ class RemoteIntegrationTest {
 
         releaseFirstCandidate.countDown();
         for (Thread thread : owned) {
-            thread.join(Duration.ofSeconds(2));
+            thread.join(2000);
             assertThat(thread.isAlive()).as(thread.getName()).isFalse();
         }
         assertThat(takeReport().status()).isEqualTo(Status.CLOSED);
@@ -525,7 +524,8 @@ class RemoteIntegrationTest {
         pair("2s", (source, target) -> {
             int port = target.getBean(RemoteTarget.class).port();
             var header = new RemoteWire.Header(CONTRACT, UUID.randomUUID());
-            try (var client = HttpClient.newHttpClient()) {
+            try {
+                var client = HttpClient.newHttpClient();
                 assertThat(post(client, port, header, Map.of("amount", 1L), false)).isEqualTo(403);
                 assertThat(post(client, port, header, Map.of("amount", 1L, "unapproved", 2L), true))
                         .isEqualTo(400);
@@ -552,8 +552,8 @@ class RemoteIntegrationTest {
                     int port = target.getBean(RemoteTarget.class).port();
                     var repeated = new RemoteWire.Header(CONTRACT, UUID.randomUUID());
                     var fresh = new RemoteWire.Header(CONTRACT, UUID.randomUUID());
-                    try (var client = HttpClient.newHttpClient();
-                         var caller = Executors.newSingleThreadExecutor()) {
+                    var client = HttpClient.newHttpClient();
+                    try (var caller = TestExecutor.fixed(1)) {
                         var first = caller.submit(() -> post(client, port, repeated, Map.of("amount", 51L), true));
                         try {
                             assertThat(firstCandidateEntered.await(2, TimeUnit.SECONDS)).isTrue();
@@ -740,7 +740,7 @@ class RemoteIntegrationTest {
                             }
                             case 77 -> throw new IllegalStateException("synthetic candidate failure");
                             case 99 -> {
-                                Thread.sleep(Duration.ofMillis(800));
+                                Thread.sleep(800);
                                 calculation.finishedSlowCandidate().countDown();
                             }
                             default -> { }

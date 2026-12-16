@@ -12,7 +12,6 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -53,7 +52,7 @@ class AdaptiveSamplingTest {
         var entered = new CountDownLatch(1);
         var release = new CountDownLatch(1);
         var baselines = new AtomicInteger();
-        try (var shadow = shadow(settings(true, 0.8, 1)); var callers = Executors.newFixedThreadPool(4)) {
+        try (var shadow = shadow(settings(true, 0.8, 1)); var callers = TestExecutor.fixed(4)) {
             shadow.compare("order", 1, (input, trace) -> trace.step("line", "item", () -> input), (input, trace) -> {
                 entered.countDown();
                 assertTrue(release.await(5, TimeUnit.SECONDS));
@@ -85,7 +84,7 @@ class AdaptiveSamplingTest {
             Report mismatch = takeReport();
             assertEquals(COMPARED, mismatch.status());
             assertEquals(Report.Verdict.MISMATCH, mismatch.finalCheck().value());
-            assertEquals(Report.Verdict.MISMATCH, mismatch.steps().getFirst().value());
+            assertEquals(Report.Verdict.MISMATCH, mismatch.steps().get(0).value());
             assertEquals(COMPARED, takeReport().status());
             assertEquals(0.4, shadow.currentSampleRate());
             var failure = new IOException("AS-IS");
@@ -139,7 +138,7 @@ class AdaptiveSamplingTest {
             @Override public void checkStep(Report.Key key) { }
             @Override public Long value(Report.Key key, Object value) { return (Long) value; }
         };
-        try (var shadow = shadow(settings(true, 1, 1)); var callers = Executors.newSingleThreadExecutor()) {
+        try (var shadow = shadow(settings(true, 1, 1)); var callers = TestExecutor.fixed(1)) {
             shadow.compare("order", 1, (input, trace) -> input, (input, trace) -> input);
             assertEquals(COMPARED, takeReport().status());
             var held = callers.submit(() -> shadow.compare("order", 2, (input, trace) -> {

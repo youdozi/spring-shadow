@@ -73,11 +73,15 @@ public record RemoteContract(String operation, int schemaVersion, Set<String> in
     }
 
     private static Long integerValue(Key key, Object value) {
-        return switch (value) {
-            case null -> null;
-            case Integer number -> number.longValue();
-            case Long number -> number;
-            default -> throw new IllegalArgumentException("Remote comparison requires a registered numeric projection");
-        };
+        if (value == null) {
+            return null;
+        }
+        if (value instanceof Integer number) {
+            return number.longValue();
+        }
+        if (value instanceof Long number) {
+            return number;
+        }
+        throw new IllegalArgumentException("Remote comparison requires a registered numeric projection");
     }
 }

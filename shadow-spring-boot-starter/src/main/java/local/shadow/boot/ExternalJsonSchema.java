@@ -248,124 +248,119 @@ public final class ExternalJsonSchema {
     }
 
     private static void read(Value rule, JsonParser parser, JsonToken token, List<Object> values) {
-        switch (rule) {
-            case ObjectValue object -> {
-                if (token != JsonToken.START_OBJECT) {
-                    throw invalid();
-                }
-                var members = new HashMap<String, List<Object>>();
-                while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
-                    String name = parser.currentName();
-                    Value child = object.members.get(name);
-                    if (child == null || members.containsKey(name)) {
-                        throw invalid();
-                    }
-                    var captured = new ArrayList<Object>();
-                    read(child, parser, parser.nextToken(), captured);
-                    members.put(name, captured);
-                }
-                if (parser.currentToken() != JsonToken.END_OBJECT || members.size() != object.members.size()) {
-                    throw invalid();
-                }
-                object.members.keySet().forEach(name -> values.addAll(members.get(name)));
+        if (rule instanceof ObjectValue object) {
+            if (token != JsonToken.START_OBJECT) {
+                throw invalid();
             }
-            case NullableValue nullable -> {
-                boolean present = token != JsonToken.VALUE_NULL;
-                values.add(present);
-                if (present) {
-                    read(nullable.value(), parser, token, values);
+            var members = new HashMap<String, List<Object>>();
+            while (parser.nextToken() == JsonToken.PROPERTY_NAME) {
+                String name = parser.currentName();
+                Value child = object.members.get(name);
+                if (child == null || members.containsKey(name)) {
+                    throw invalid();
+                }
+                var captured = new ArrayList<Object>();
+                read(child, parser, parser.nextToken(), captured);
+                members.put(name, captured);
+            }
+            if (parser.currentToken() != JsonToken.END_OBJECT || members.size() != object.members.size()) {
+                throw invalid();
+            }
+            object.members.keySet().forEach(name -> values.addAll(members.get(name)));
+        } else if (rule instanceof NullableValue nullable) {
+            boolean present = token != JsonToken.VALUE_NULL;
+            values.add(present);
+            if (present) {
+                read(nullable.value(), parser, token, values);
+            }
+        } else if (rule instanceof StringValue string) {
+            if (token != JsonToken.VALUE_STRING) {
+                throw invalid();
+            }
+            String value = parser.getText();
+            if (value.length() > string.maxUtf8Bytes() || !StandardCharsets.UTF_8.newEncoder().canEncode(value)
+                    || utf8(value).length > string.maxUtf8Bytes()) {
+                throw invalid();
+            }
+            values.add(value);
+        } else if (rule instanceof DecimalValue) {
+            if (token != JsonToken.VALUE_NUMBER_INT && token != JsonToken.VALUE_NUMBER_FLOAT) {
+                throw invalid();
+            }
+            String lexeme = parser.getText();
+            if (lexeme.length() > MAX_NUMBER_LENGTH) {
+                throw invalid();
+            }
+            int exponent = Math.max(lexeme.indexOf('e'), lexeme.indexOf('E'));
+            if (exponent >= 0) {
+                int amount = Integer.parseInt(lexeme, exponent + 1, lexeme.length(), 10);
+                if (amount < -MAX_SCALE || amount > MAX_SCALE) {
+                    throw invalid();
                 }
             }
-            case StringValue string -> {
-                if (token != JsonToken.VALUE_STRING) {
-                    throw invalid();
-                }
-                String value = parser.getText();
-                if (value.length() > string.maxUtf8Bytes() || !StandardCharsets.UTF_8.newEncoder().canEncode(value)
-                        || utf8(value).length > string.maxUtf8Bytes()) {
-                    throw invalid();
-                }
-                values.add(value);
+            BigDecimal decimal = new BigDecimal(lexeme);
+            if (decimal.precision() > MAX_PRECISION || decimal.scale() < -MAX_SCALE
+                    || decimal.scale() > MAX_SCALE) {
+                throw invalid();
             }
-            case DecimalValue ignored -> {
-                if (token != JsonToken.VALUE_NUMBER_INT && token != JsonToken.VALUE_NUMBER_FLOAT) {
-                    throw invalid();
-                }
-                String lexeme = parser.getText();
-                if (lexeme.length() > MAX_NUMBER_LENGTH) {
-                    throw invalid();
-                }
-                int exponent = Math.max(lexeme.indexOf('e'), lexeme.indexOf('E'));
-                if (exponent >= 0) {
-                    int amount = Integer.parseInt(lexeme, exponent + 1, lexeme.length(), 10);
-                    if (amount < -MAX_SCALE || amount > MAX_SCALE) {
-                        throw invalid();
-                    }
-                }
-                BigDecimal decimal = new BigDecimal(lexeme);
-                if (decimal.precision() > MAX_PRECISION || decimal.scale() < -MAX_SCALE
-                        || decimal.scale() > MAX_SCALE) {
-                    throw invalid();
-                }
-                values.add(lexeme);
+            values.add(lexeme);
+        } else if (rule instanceof ArrayValue array) {
+            if (token != JsonToken.START_ARRAY) {
+                throw invalid();
             }
-            case ArrayValue array -> {
-                if (token != JsonToken.START_ARRAY) {
+            int sizeIndex = values.size();
+            values.add(0L);
+            int size = 0;
+            while ((token = parser.nextToken()) != JsonToken.END_ARRAY) {
+                if (token == null || size >= array.maxItems()) {
                     throw invalid();
                 }
-                int sizeIndex = values.size();
-                values.add(0L);
-                int size = 0;
-                while ((token = parser.nextToken()) != JsonToken.END_ARRAY) {
-                    if (token == null || size >= array.maxItems()) {
-                        throw invalid();
-                    }
-                    read(array.element(), parser, token, values);
-                    size++;
-                }
-                values.set(sizeIndex, (long) size);
+                read(array.element(), parser, token, values);
+                size++;
             }
-            default -> {
-                long value = readLeaf(rule, parser, token);
-                if (!acceptsLeaf(rule, value)) {
-                    throw invalid();
-                }
-                values.add(value);
+            values.set(sizeIndex, (long) size);
+        } else {
+            long value = readLeaf(rule, parser, token);
+            if (!acceptsLeaf(rule, value)) {
+                throw invalid();
             }
+            values.add(value);
         }
     }
 
     private static long readLeaf(Value rule, JsonParser parser, JsonToken token) {
-        return switch (rule) {
-            case IntegerValue ignored -> {
-                if (token != JsonToken.VALUE_NUMBER_INT) {
-                    throw invalid();
-                }
-                yield parser.getLongValue();
+        if (rule instanceof IntegerValue) {
+            if (token != JsonToken.VALUE_NUMBER_INT) {
+                throw invalid();
             }
-            case BooleanValue ignored -> {
-                if (token != JsonToken.VALUE_TRUE && token != JsonToken.VALUE_FALSE) {
-                    throw invalid();
-                }
-                yield token == JsonToken.VALUE_TRUE ? 1 : 0;
+            return parser.getLongValue();
+        }
+        if (rule instanceof BooleanValue) {
+            if (token != JsonToken.VALUE_TRUE && token != JsonToken.VALUE_FALSE) {
+                throw invalid();
             }
-            case EnumValue choice -> {
-                if (token != JsonToken.VALUE_STRING) {
-                    throw invalid();
-                }
-                yield choice.choices().indexOf(parser.getText());
+            return token == JsonToken.VALUE_TRUE ? 1 : 0;
+        }
+        if (rule instanceof EnumValue choice) {
+            if (token != JsonToken.VALUE_STRING) {
+                throw invalid();
             }
-            default -> throw invalid();
-        };
+            return choice.choices().indexOf(parser.getText());
+        }
+        throw invalid();
     }
 
     private static boolean acceptsLeaf(Value rule, long value) {
-        return switch (rule) {
-            case IntegerValue integer -> value >= integer.min() && value <= integer.max();
-            case BooleanValue ignored -> value == 0 || value == 1;
-            case EnumValue choice -> value >= 0 && value < choice.choices().size();
-            default -> false;
-        };
+        if (rule instanceof IntegerValue integer) {
+            return value >= integer.min() && value <= integer.max();
+        }
+        if (rule instanceof BooleanValue) {
+            return value == 0 || value == 1;
+        }
+        if (rule instanceof EnumValue choice) {
+            return value >= 0 && value < choice.choices().size();
+        }
+        return false;
     }
 
     boolean accepts(ResponseSnapshot snapshot) {
@@ -406,58 +401,55 @@ public final class ExternalJsonSchema {
     }
 
     private static void render(Value rule, Iterator<?> values, Consumer<String> output) {
-        switch (rule) {
-            case ObjectValue object -> {
-                output.accept("{");
-                boolean first = true;
-                for (var member : object.members.entrySet()) {
-                    if (!first) {
-                        output.accept(",");
-                    }
-                    first = false;
-                    output.accept("\"" + member.getKey() + "\":");
-                    render(member.getValue(), values, output);
+        if (rule instanceof ObjectValue object) {
+            output.accept("{");
+            boolean first = true;
+            for (var member : object.members.entrySet()) {
+                if (!first) {
+                    output.accept(",");
                 }
-                output.accept("}");
+                first = false;
+                output.accept("\"" + member.getKey() + "\":");
+                render(member.getValue(), values, output);
             }
-            case ArrayValue array -> {
-                long size = (Long) next(values);
-                if (size < 0 || size > array.maxItems()) {
-                    throw invalid();
-                }
-                output.accept("[");
-                for (int index = 0; index < size; index++) {
-                    if (index > 0) {
-                        output.accept(",");
-                    }
-                    render(array.element(), values, output);
-                }
-                output.accept("]");
+            output.accept("}");
+        } else if (rule instanceof ArrayValue array) {
+            long size = (Long) next(values);
+            if (size < 0 || size > array.maxItems()) {
+                throw invalid();
             }
-            case NullableValue nullable -> {
-                if ((Boolean) next(values)) {
-                    render(nullable.value(), values, output);
-                } else {
-                    output.accept("null");
+            output.accept("[");
+            for (int index = 0; index < size; index++) {
+                if (index > 0) {
+                    output.accept(",");
                 }
+                render(array.element(), values, output);
             }
-            case StringValue ignored -> {
-                var quoted = new StringBuilder("\"");
-                JsonStringEncoder.getInstance().quoteAsString((String) next(values), quoted);
-                output.accept(quoted.append('"').toString());
+            output.accept("]");
+        } else if (rule instanceof NullableValue nullable) {
+            if ((Boolean) next(values)) {
+                render(nullable.value(), values, output);
+            } else {
+                output.accept("null");
             }
-            case DecimalValue ignored -> output.accept((String) next(values));
-            default -> {
-                long value = (Long) next(values);
-                if (!acceptsLeaf(rule, value)) {
-                    throw invalid();
-                }
-                output.accept(switch (rule) {
-                    case IntegerValue ignored -> Long.toString(value);
-                    case BooleanValue ignored -> Boolean.toString(value == 1);
-                    case EnumValue choice -> "\"" + choice.choices().get((int) value) + "\"";
-                    default -> throw invalid();
-                });
+        } else if (rule instanceof StringValue) {
+            var quoted = new StringBuilder("\"");
+            JsonStringEncoder.getInstance().quoteAsString((String) next(values), quoted);
+            output.accept(quoted.append('"').toString());
+        } else if (rule instanceof DecimalValue) {
+            output.accept((String) next(values));
+        } else {
+            long value = (Long) next(values);
+            if (!acceptsLeaf(rule, value)) {
+                throw invalid();
+            } else if (rule instanceof IntegerValue) {
+                output.accept(Long.toString(value));
+            } else if (rule instanceof BooleanValue) {
+                output.accept(Boolean.toString(value == 1));
+            } else if (rule instanceof EnumValue choice) {
+                output.accept("\"" + choice.choices().get((int) value) + "\"");
+            } else {
+                throw invalid();
             }
         }
     }
@@ -485,58 +477,57 @@ public final class ExternalJsonSchema {
             if (depth > MAX_DEPTH || ++declaredNodes > ResponseSnapshot.MAX_VALUES) {
                 throw new IllegalArgumentException("External JSON schema exceeds its depth or item limit");
             }
-            return switch (rule) {
-                case ObjectValue object -> {
-                    identity.append('{');
-                    var bounds = new Bounds(1, 2);
-                    for (var member : object.members.entrySet()) {
-                        identity.append(member.getKey()).append(':');
-                        Bounds child = describe(member.getValue(), depth + 1, identity);
-                        identity.append(';');
-                        bounds = new Bounds(bounds.nodes() + child.nodes(),
-                                bounds.bytes() + member.getKey().length() + 3 + child.bytes());
-                    }
-                    identity.append('}');
-                    yield new Bounds(bounds.nodes(), bounds.bytes() + Math.max(0, object.members.size() - 1));
+            if (rule instanceof ObjectValue object) {
+                identity.append('{');
+                var bounds = new Bounds(1, 2);
+                for (var member : object.members.entrySet()) {
+                    identity.append(member.getKey()).append(':');
+                    Bounds child = describe(member.getValue(), depth + 1, identity);
+                    identity.append(';');
+                    bounds = new Bounds(bounds.nodes() + child.nodes(),
+                            bounds.bytes() + member.getKey().length() + 3 + child.bytes());
                 }
-                case ArrayValue array -> {
-                    identity.append("array:").append(array.maxItems()).append('[');
-                    Bounds child = describe(array.element(), depth + 1, identity);
-                    identity.append(']');
-                    yield new Bounds(1 + array.maxItems() * child.nodes(),
-                            2 + array.maxItems() * child.bytes() + Math.max(0, array.maxItems() - 1));
-                }
-                case IntegerValue integer -> {
-                    identity.append("integer:").append(integer.min()).append(':').append(integer.max());
-                    yield new Bounds(1, Math.max(Long.toString(integer.min()).length(), Long.toString(integer.max()).length()));
-                }
-                case BooleanValue ignored -> {
-                    identity.append("boolean");
-                    yield new Bounds(1, 5);
-                }
-                case EnumValue choice -> {
-                    identity.append("enum:").append(String.join(",", choice.choices()));
-                    yield new Bounds(1, 2 + choice.choices().stream().mapToInt(String::length).max().orElseThrow());
-                }
-                case StringValue string -> {
-                    extended = true;
-                    identity.append("string:").append(string.maxUtf8Bytes());
-                    yield new Bounds(1, 2 + 6 * string.maxUtf8Bytes());
-                }
-                case DecimalValue ignored -> {
-                    extended = true;
-                    identity.append("decimal:").append(MAX_NUMBER_LENGTH).append(':')
-                            .append(MAX_PRECISION).append(':').append(MAX_SCALE);
-                    yield new Bounds(1, MAX_NUMBER_LENGTH);
-                }
-                case NullableValue nullable -> {
-                    extended = true;
-                    identity.append("nullable(");
-                    Bounds child = describe(nullable.value(), depth, identity);
-                    identity.append(')');
-                    yield new Bounds(1 + child.nodes(), Math.max(4, child.bytes()));
-                }
-            };
+                identity.append('}');
+                return new Bounds(bounds.nodes(), bounds.bytes() + Math.max(0, object.members.size() - 1));
+            }
+            if (rule instanceof ArrayValue array) {
+                identity.append("array:").append(array.maxItems()).append('[');
+                Bounds child = describe(array.element(), depth + 1, identity);
+                identity.append(']');
+                return new Bounds(1 + array.maxItems() * child.nodes(),
+                        2 + array.maxItems() * child.bytes() + Math.max(0, array.maxItems() - 1));
+            }
+            if (rule instanceof IntegerValue integer) {
+                identity.append("integer:").append(integer.min()).append(':').append(integer.max());
+                return new Bounds(1, Math.max(Long.toString(integer.min()).length(), Long.toString(integer.max()).length()));
+            }
+            if (rule instanceof BooleanValue) {
+                identity.append("boolean");
+                return new Bounds(1, 5);
+            }
+            if (rule instanceof EnumValue choice) {
+                identity.append("enum:").append(String.join(",", choice.choices()));
+                return new Bounds(1, 2 + choice.choices().stream().mapToInt(String::length).max().orElseThrow());
+            }
+            if (rule instanceof StringValue string) {
+                extended = true;
+                identity.append("string:").append(string.maxUtf8Bytes());
+                return new Bounds(1, 2 + 6 * string.maxUtf8Bytes());
+            }
+            if (rule instanceof DecimalValue) {
+                extended = true;
+                identity.append("decimal:").append(MAX_NUMBER_LENGTH).append(':')
+                        .append(MAX_PRECISION).append(':').append(MAX_SCALE);
+                return new Bounds(1, MAX_NUMBER_LENGTH);
+            }
+            if (rule instanceof NullableValue nullable) {
+                extended = true;
+                identity.append("nullable(");
+                Bounds child = describe(nullable.value(), depth, identity);
+                identity.append(')');
+                return new Bounds(1 + child.nodes(), Math.max(4, child.bytes()));
+            }
+            throw invalid();
         }
     }
 

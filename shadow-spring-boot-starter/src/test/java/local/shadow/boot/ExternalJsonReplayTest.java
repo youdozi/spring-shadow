@@ -13,7 +13,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -25,6 +24,7 @@ import local.shadow.ExternalReplay.ResponseSnapshot;
 import local.shadow.Report;
 import local.shadow.Report.Status;
 import local.shadow.Shadow;
+import local.shadow.TestExecutor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
@@ -240,7 +240,7 @@ class ExternalJsonReplayTest {
                 results.add(new Payable(order, calculation.compare(order)));
                 checkReport(next(reports), scenario);
             }
-            try (var pool = Executors.newFixedThreadPool(6)) {
+            try (var pool = TestExecutor.fixed(6)) {
                 var pending = new ArrayList<Future<Payable>>();
                 for (int index = 0; index < CONCURRENT; index++) {
                     Order order = new Order(200 + index, Scenario.MATCH);
@@ -352,7 +352,7 @@ class ExternalJsonReplayTest {
 
     private static final class Ledger implements AutoCloseable {
         private final HttpServer server;
-        private final java.util.concurrent.ExecutorService threads = Executors.newFixedThreadPool(8);
+        private final java.util.concurrent.ExecutorService threads = TestExecutor.fixed(8);
         private final AtomicInteger sequence = new AtomicInteger(30_000);
         private final ConcurrentLinkedQueue<Delivery> deliveries = new ConcurrentLinkedQueue<>();
 
@@ -399,7 +399,7 @@ class ExternalJsonReplayTest {
             for (Payable result : results) {
                 List<Delivery> calls = deliveries.stream().filter(delivery -> delivery.id() == result.order().id()).toList();
                 assertThat(calls).hasSize(1);
-                Delivery call = calls.getFirst();
+                Delivery call = calls.get(0);
                 assertThat(call.method()).isEqualTo("POST");
                 assertThat(call.query()).isEqualTo("case=" + result.order().scenario());
                 Quote quote = call.quote();

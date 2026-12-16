@@ -1,6 +1,5 @@
 package local.shadow.remote.tobe;
 
-import java.time.Duration;
 
 import local.shadow.Mode;
 import local.shadow.ShadowStep;
@@ -42,7 +41,7 @@ public class TargetSteps {
     @ShadowStep(name = "shipping", mode = Mode.BOTH)
     public int shipping(int price, long scenario) throws InterruptedException {
         if (scenario == 2) {
-            Thread.sleep(Duration.ofMillis(15));
+            Thread.sleep(15);
         }
         return price >= 10_000 ? 0 : 2_500;
     }

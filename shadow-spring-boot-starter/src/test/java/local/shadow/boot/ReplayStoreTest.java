@@ -4,11 +4,11 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 
+import local.shadow.TestExecutor;
 import org.junit.jupiter.api.Test;
 
 import static local.shadow.boot.ReplayStore.Admission.ACCEPTED;
@@ -72,7 +72,7 @@ class ReplayStoreTest {
         var ready = new CountDownLatch(16);
         var start = new CountDownLatch(1);
         var results = new ArrayList<Future<ReplayStore.Admission>>();
-        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        try (var executor = TestExecutor.cached()) {
             try {
                 for (int i = 0; i < 16; i++) {
                     results.add(executor.submit(() -> {

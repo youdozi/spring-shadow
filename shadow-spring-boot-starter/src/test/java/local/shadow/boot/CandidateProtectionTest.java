@@ -3,6 +3,7 @@ package local.shadow.boot;
 import java.net.InetSocketAddress;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -30,7 +31,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
-import org.springframework.web.client.RestClient;
+import org.springframework.web.client.RestTemplate;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -164,10 +165,10 @@ class CandidateProtectionTest {
     }
 
     private void exercise(ApplicationContext source, Calculation calculation) throws Exception {
-        long caller = Thread.currentThread().threadId();
+        long caller = Thread.currentThread().getId();
         for (int input = DATABASE; input <= NO_EFFECT; input++) {
             assertThat(calculation.compare(input)).isEqualTo(input);
-            assertThat(Thread.currentThread().threadId()).isEqualTo(caller);
+            assertThat(Thread.currentThread().getId()).isEqualTo(caller);
             assertThat(CandidateExecution.currentMode()).isNull();
             Report report = nextReport();
             if (input == NO_EFFECT) {
@@ -219,9 +220,10 @@ class CandidateProtectionTest {
         });
         server.start();
         try {
-            var resources = new Resources(new CandidateDataSource(database),
-                    RestClient.builder().baseUrl("http://127.0.0.1:" + server.getAddress().getPort())
-                            .requestInterceptor(new CandidateHttpInterceptor()).build(),
+            var http = new RestTemplate();
+            http.setInterceptors(List.of(new CandidateHttpInterceptor()));
+            var resources = new Resources(new CandidateDataSource(database), http,
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/write",
                     new CandidateMessagePublisher<>(messages::add));
             assertions.run(resources);
             if (candidateCalls.get() == 4) {
@@ -241,12 +243,14 @@ class CandidateProtectionTest {
 
     private final class Resources {
         private final DataSource database;
-        private final RestClient http;
+        private final RestTemplate http;
+        private final String url;
         private final CandidateMessagePublisher<String> publisher;
 
-        Resources(DataSource database, RestClient http, CandidateMessagePublisher<String> publisher) {
+        Resources(DataSource database, RestTemplate http, String url, CandidateMessagePublisher<String> publisher) {
             this.database = database;
             this.http = http;
+            this.url = url;
             this.publisher = publisher;
         }
 
@@ -280,7 +284,7 @@ class CandidateProtectionTest {
                         statement.executeUpdate();
                     }
                 }
-                case HTTP -> http.post().uri("/write").body(actor).retrieve().toBodilessEntity();
+                case HTTP -> http.postForEntity(url, actor, Void.class);
                 case MESSAGE -> publisher.accept(actor);
                 default -> { }
             }

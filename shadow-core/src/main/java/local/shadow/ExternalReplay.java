@@ -82,7 +82,7 @@ public final class ExternalReplay {
             if (response.object()) {
                 throw new IllegalStateException("External HTTP snapshot is an object");
             }
-            return response.values().getFirst();
+            return response.values().get(0);
         }
 
         public int bytes() {
@@ -296,7 +296,7 @@ public final class ExternalReplay {
             if (response.object()) {
                 throw CandidateExecution.replayFailure(Status.REPLAY_CONTRACT_MISMATCH);
             }
-            return response.values().getFirst();
+            return response.values().get(0);
         }
 
         public synchronized ResponseSnapshot consumeSnapshot(String registration, Digest key, Digest request) {

@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -34,6 +33,7 @@ import local.shadow.Mode;
 import local.shadow.Report;
 import local.shadow.Report.Status;
 import local.shadow.Shadow;
+import local.shadow.TestExecutor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.json.BasicJsonParser;
@@ -221,14 +221,13 @@ class NestedJsonReplayTest {
                         byte[] frame = RemoteWire.request(header, Map.of("id", 1L, "scenario", 0L), 4096, payload);
                         byte[] oversized = frame.clone();
                         ByteBuffer.wrap(oversized).putShort(oversized.length - Long.BYTES - Short.BYTES, (short) 1025);
-                        try (var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build()) {
-                            assertThat(client.send(request.copy().method("HEAD", HttpRequest.BodyPublishers.noBody()).build(),
-                                    HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(204);
-                            assertThat(client.send(request.copy().POST(HttpRequest.BodyPublishers.ofByteArray(frame)).build(),
-                                    HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(412);
-                            assertThat(client.send(request.copy().POST(HttpRequest.BodyPublishers.ofByteArray(oversized)).build(),
-                                    HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(400);
-                        }
+                        var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+                        assertThat(client.send(request.copy().method("HEAD", HttpRequest.BodyPublishers.noBody()).build(),
+                                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(204);
+                        assertThat(client.send(request.copy().POST(HttpRequest.BodyPublishers.ofByteArray(frame)).build(),
+                                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(412);
+                        assertThat(client.send(request.copy().POST(HttpRequest.BodyPublishers.ofByteArray(oversized)).build(),
+                                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(400);
                         assertThat(context.getBean(MeterRegistry.class).get("shadow.remote.target.replay.peak").gauge().value())
                                 .isZero();
                         assertThat(ledger.deliveries).isEmpty();
@@ -347,7 +346,7 @@ class NestedJsonReplayTest {
                 results.add(checked(order, value, report, receivedLengths.get(order.id()), remotePosts));
             }
             int before = local ? 0 : posts(meters);
-            try (var pool = Executors.newFixedThreadPool(6)) {
+            try (var pool = TestExecutor.fixed(6)) {
                 var pending = new ArrayList<Future<Long>>();
                 for (int index = 0; index < CONCURRENT; index++) {
                     var order = new Order(200 + index, Scenario.MATCH);
@@ -392,7 +391,7 @@ class NestedJsonReplayTest {
             assertThat(remotePosts).isZero();
             results.add(new Result(order, value, report.status(), "NONE", lengths.get(order.id()), remotePosts));
         });
-        return results.getFirst();
+        return results.get(0);
     }
 
     private static int posts(MeterRegistry meters) {
@@ -549,7 +548,7 @@ class NestedJsonReplayTest {
 
     private static final class Ledger implements AutoCloseable {
         private final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        private final java.util.concurrent.ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        private final java.util.concurrent.ExecutorService threads = TestExecutor.cached();
         private final ConcurrentLinkedQueue<Delivery> deliveries = new ConcurrentLinkedQueue<>();
 
         Ledger() throws IOException {
@@ -617,7 +616,7 @@ class NestedJsonReplayTest {
             for (Result result : results) {
                 var calls = deliveries.stream().filter(delivery -> delivery.id() == result.order().id()).toList();
                 assertThat(calls).hasSize(1);
-                Delivery delivery = calls.getFirst();
+                Delivery delivery = calls.get(0);
                 assertThat(delivery.method()).isEqualTo("POST");
                 assertThat(delivery.query()).isEqualTo("case=" + result.order().scenario());
                 assertThat(result.value()).as("ledger result for %s", result.order()).isEqualTo(delivery.expected());

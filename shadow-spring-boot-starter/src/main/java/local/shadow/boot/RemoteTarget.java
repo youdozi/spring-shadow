@@ -84,7 +84,7 @@ final class RemoteTarget implements AutoCloseable {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", target.port()), settings.queueCapacity());
         executor = new ThreadPoolExecutor(settings.workers(), settings.workers(), 0, TimeUnit.NANOSECONDS,
                 new ArrayBlockingQueue<>(settings.queueCapacity()),
-                Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false).name("shadow-target-", 1).factory());
+                RemoteThreads.factory("shadow-target-"));
         server.setExecutor(executor);
         server.createContext(RemoteWire.PATH, this::handle);
         server.createContext(RemoteWire.EXTERNAL_PATH, this::handle);
@@ -131,7 +131,7 @@ final class RemoteTarget implements AutoCloseable {
     private boolean authorized(HttpExchange exchange) {
         var credentials = exchange.getRequestHeaders().get("Authorization");
         return credentials != null && credentials.size() == 1
-                && MessageDigest.isEqual(authorization, credentials.getFirst().getBytes(StandardCharsets.UTF_8));
+                && MessageDigest.isEqual(authorization, credentials.get(0).getBytes(StandardCharsets.UTF_8));
     }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -170,9 +170,9 @@ final class RemoteTarget implements AutoCloseable {
             String externalOperation = null;
             if (externalPath) {
                 List<String> names = headers.getOrDefault(RemoteWire.EXTERNAL_OPERATION, List.of());
-                RemoteTargetOperation<?, ?> registered = names.size() == 1 ? operations.get(names.getFirst()) : null;
+                RemoteTargetOperation<?, ?> registered = names.size() == 1 ? operations.get(names.get(0)) : null;
                 if (registered == null || !headers.getOrDefault(RemoteWire.EXTERNAL_OPERATION_CONTRACT, List.of())
-                        .equals(optimizeHead ? expectedOperations.get(names.getFirst()) : List.of(registered.contract().externalIdentity()))) {
+                        .equals(optimizeHead ? expectedOperations.get(names.get(0)) : List.of(registered.contract().externalIdentity()))) {
                     reject(exchange, 412);
                     return;
                 }

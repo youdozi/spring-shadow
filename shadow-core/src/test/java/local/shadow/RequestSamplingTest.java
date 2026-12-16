@@ -97,7 +97,7 @@ class RequestSamplingTest {
                     assertEquals(Report.Status.COMPARED, report.status());
                     assertEquals(Report.Verdict.MATCH, report.finalCheck().value());
                     assertEquals(1, report.steps().size());
-                    assertEquals(Report.Verdict.MATCH, report.steps().getFirst().value());
+                    assertEquals(Report.Verdict.MATCH, report.steps().get(0).value());
                 } else {
                     assertEquals(0, shadow.candidateSubmissionCount());
                     assertTrue(reports.isEmpty());

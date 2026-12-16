@@ -24,6 +24,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
@@ -1424,7 +1425,12 @@ public final class Shadow implements AutoCloseable {
     }
 
     private static ThreadFactory threads(String prefix) {
-        return Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false).name(prefix, 1).factory();
+        var sequence = new AtomicLong();
+        return task -> {
+            var thread = new Thread(null, task, prefix + sequence.incrementAndGet(), 0, false);
+            thread.setDaemon(true);
+            return thread;
+        };
     }
 
     private record Execution<O>(Trace trace, O result, Long nanos) {

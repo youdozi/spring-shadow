@@ -20,7 +20,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
@@ -45,6 +44,7 @@ import local.shadow.Report;
 import local.shadow.Report.Status;
 import local.shadow.Report.Verdict;
 import local.shadow.Shadow;
+import local.shadow.TestExecutor;
 import local.shadow.boot.ExternalJsonSchema.ArrayValue;
 import local.shadow.boot.ExternalJsonSchema.DecimalValue;
 import local.shadow.boot.ExternalJsonSchema.Member;
@@ -209,7 +209,8 @@ class ExtendedJsonReplayTest {
             @Override public CompletableResultCode shutdown() { return CompletableResultCode.ofSuccess(); }
         };
         var provider = SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter)).build();
-        try (var telemetry = OpenTelemetrySdk.builder().setTracerProvider(provider).build(); var ledger = new Ledger()) {
+        var telemetry = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
+        try (provider; var ledger = new Ledger()) {
             var results = orders(ledger.origin(), "LOCAL", 0, telemetry);
             summarize("LOCAL", results, ledger);
             assertThat(spans).anySatisfy(span -> assertThat(span.getAttributes()
@@ -272,33 +273,32 @@ class ExtendedJsonReplayTest {
                         var fields = Map.of("id", 1L, "scenario", 0L);
                         var order = new Order(1, Scenario.MATCH);
                         var canonical = SCHEMA.decode(utf8(document(order, 1)));
-                        try (var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build()) {
-                            for (String invalid : List.of(
-                                    canonical.json().replace("E+0", "E+129"),
-                                    canonical.json().replace("E+0", "E-128"),
-                                    canonical.json().replace(VALUE_MARKER, "x".repeat(65)),
-                                    canonical.json().replace(VALUE_MARKER, "\\uD800"),
-                                    canonical.json().replace("\"missingNote\":null,", ""),
-                                    "[".repeat(12) + "null" + "]".repeat(12),
-                                    canonical.json().replace("\"memo\":", "\"privateField\":\"unregistered\",\"memo\":"),
-                                    " " + canonical.json())) {
-                                var entry = new ExternalReplay.Entry(REGISTRATION, key, key, new ResponseSnapshot(1, invalid));
-                                assertThat(post(client, request, RemoteWire.request(header, fields, 4096,
-                                        new ExternalReplay.Payload(salt, List.of(entry))))).isEqualTo(412);
-                            }
-                            var entry = new ExternalReplay.Entry(REGISTRATION, key, key, canonical);
-                            byte[] valid = RemoteWire.request(header, fields, 4096,
-                                    new ExternalReplay.Payload(salt, List.of(entry)));
-                            byte[] invalidUtf8 = valid.clone();
-                            invalidUtf8[valid.length - 1] = (byte) 0xff;
-                            byte[] oversized = valid.clone();
-                            ByteBuffer.wrap(oversized).putShort(valid.length - utf8(canonical.json()).length - 2,
-                                    (short) 16_385);
-                            byte[] unsupported = valid.clone();
-                            ByteBuffer.wrap(unsupported).putInt(RemoteWire.request(header, fields, 4096).length, 5);
-                            for (byte[] malformed : List.of(invalidUtf8, oversized, unsupported)) {
-                                assertThat(post(client, request, malformed)).isEqualTo(400);
-                            }
+                        var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
+                        for (String invalid : List.of(
+                                canonical.json().replace("E+0", "E+129"),
+                                canonical.json().replace("E+0", "E-128"),
+                                canonical.json().replace(VALUE_MARKER, "x".repeat(65)),
+                                canonical.json().replace(VALUE_MARKER, "\\uD800"),
+                                canonical.json().replace("\"missingNote\":null,", ""),
+                                "[".repeat(12) + "null" + "]".repeat(12),
+                                canonical.json().replace("\"memo\":", "\"privateField\":\"unregistered\",\"memo\":"),
+                                " " + canonical.json())) {
+                            var entry = new ExternalReplay.Entry(REGISTRATION, key, key, new ResponseSnapshot(1, invalid));
+                            assertThat(post(client, request, RemoteWire.request(header, fields, 4096,
+                                    new ExternalReplay.Payload(salt, List.of(entry))))).isEqualTo(412);
+                        }
+                        var entry = new ExternalReplay.Entry(REGISTRATION, key, key, canonical);
+                        byte[] valid = RemoteWire.request(header, fields, 4096,
+                                new ExternalReplay.Payload(salt, List.of(entry)));
+                        byte[] invalidUtf8 = valid.clone();
+                        invalidUtf8[valid.length - 1] = (byte) 0xff;
+                        byte[] oversized = valid.clone();
+                        ByteBuffer.wrap(oversized).putShort(valid.length - utf8(canonical.json()).length - 2,
+                                (short) 16_385);
+                        byte[] unsupported = valid.clone();
+                        ByteBuffer.wrap(unsupported).putInt(RemoteWire.request(header, fields, 4096).length, 5);
+                        for (byte[] malformed : List.of(invalidUtf8, oversized, unsupported)) {
+                            assertThat(post(client, request, malformed)).isEqualTo(400);
                         }
                         assertThat(context.getBean(MeterRegistry.class).get("shadow.remote.target.replay.peak").gauge().value())
                                 .isZero();
@@ -426,7 +426,7 @@ class ExtendedJsonReplayTest {
                 results.add(checked(order, value, report, sent));
             }
             int before = local ? 0 : posts(meters);
-            try (var pool = Executors.newFixedThreadPool(6)) {
+            try (var pool = TestExecutor.fixed(6)) {
                 var pending = new ArrayList<Future<Long>>();
                 for (int i = 0; i < CONCURRENT; i++) {
                     var order = new Order(200 + i, Scenario.MATCH);
@@ -466,7 +466,7 @@ class ExtendedJsonReplayTest {
             assertThat(sent).isZero();
             results.add(new Result(order, value, Status.REMOTE_CONTRACT_MISMATCH, null, sent));
         });
-        return results.getFirst();
+        return results.get(0);
     }
 
     private static RemoteSource.Calculation<Order, Long, Exception> source(RemoteSource source, ExternalHttp http) {
@@ -638,7 +638,7 @@ class ExtendedJsonReplayTest {
 
     private static final class Ledger implements AutoCloseable {
         private final HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        private final java.util.concurrent.ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor();
+        private final java.util.concurrent.ExecutorService threads = TestExecutor.cached();
         private final Map<Long, AtomicInteger> requests = new ConcurrentHashMap<>();
         private final AtomicInteger invalidRequests = new AtomicInteger();
 

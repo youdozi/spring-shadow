@@ -19,7 +19,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -41,6 +40,7 @@ import local.shadow.Report;
 import local.shadow.Report.Status;
 import local.shadow.ReportCollector;
 import local.shadow.Shadow;
+import local.shadow.TestExecutor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -242,7 +242,7 @@ class ExternalReplayIntegrationTest {
                         Order order = new Order(801, Scenario.SAME);
                         long payable = shadow.compare(OPERATION, order, (input, trace) -> {
                             long actual = baseline(calls, input);
-                            Thread.sleep(Duration.ofMillis(250));
+                            Thread.sleep(250);
                             return actual;
                         }, (input, trace) -> { throw new AssertionError("candidate used an expired recording"); });
                         verify(next(reports), Status.REPLAY_EXPIRED, false, false);
@@ -283,10 +283,10 @@ class ExternalReplayIntegrationTest {
             runner(ledger.origin(), reports, "LOCAL", 0, true, 16, 4096).run(context -> {
                 Shadow shadow = context.getBean(Shadow.class);
                 var calls = endpoint(context.getBean(ExternalHttp.class));
-                long caller = Thread.currentThread().threadId();
+                long caller = Thread.currentThread().getId();
                 assertSame(original, assertThrows(IOException.class, () -> shadow.compare(OPERATION, new Order(701, Scenario.SAME),
                         (input, trace) -> {
-                            assertThat(Thread.currentThread().threadId()).isEqualTo(caller);
+                            assertThat(Thread.currentThread().getId()).isEqualTo(caller);
                             assertThat(CandidateExecution.currentMode()).isNull();
                             baseline(calls, input);
                             throw original;
@@ -325,7 +325,8 @@ class ExternalReplayIntegrationTest {
             }
         };
         var provider = SdkTracerProvider.builder().addSpanProcessor(SimpleSpanProcessor.create(exporter)).build();
-        try (var telemetry = OpenTelemetrySdk.builder().setTracerProvider(provider).build(); var ledger = new Ledger()) {
+        var telemetry = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
+        try (provider; var ledger = new Ledger()) {
             var reports = new LinkedBlockingQueue<Report>();
             runner(ledger.origin(), reports, "LOCAL", 0, true, 16, 4096)
                     .withBean(OpenTelemetry.class, () -> telemetry)
@@ -422,7 +423,8 @@ class ExternalReplayIntegrationTest {
                 "-jar", jar.toString(), "--shadow.target.port=" + port).redirectErrorStream(true).redirectOutput(log.toFile());
         builder.environment().put("SHADOW_TARGET_TOKEN", testToken());
         Process legacy = builder.start();
-        try (var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build()) {
+        try {
+            var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
             var probe = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + RemoteWire.PATH))
                     .timeout(Duration.ofMillis(300)).GET().build();
             long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos();
@@ -495,7 +497,7 @@ class ExternalReplayIntegrationTest {
 
     @Test
     void optimizedAsyncSourceDoesNotSendAfterTheHeadDeadline() throws Exception {
-        try (var ledger = new Ledger(); var executor = Executors.newSingleThreadExecutor()) {
+        try (var ledger = new Ledger(); var executor = TestExecutor.fixed(1)) {
             var reports = new LinkedBlockingQueue<Report>();
             var payables = new ArrayList<Payable>();
             var enteredHead = new CountDownLatch(1);
@@ -579,7 +581,7 @@ class ExternalReplayIntegrationTest {
                     }
                 }
             }
-            try (var threads = Executors.newFixedThreadPool(6)) {
+            try (var threads = TestExecutor.fixed(6)) {
                 var tasks = new ArrayList<java.util.concurrent.Future<Payable>>();
                 for (int index = 1; index <= CONCURRENT; index++) {
                     Order order = new Order(200 + index, Scenario.SAME);
@@ -824,7 +826,7 @@ class ExternalReplayIntegrationTest {
 
     private static final class Ledger implements AutoCloseable {
         private final HttpServer server;
-        private final java.util.concurrent.ExecutorService threads = Executors.newFixedThreadPool(8);
+        private final java.util.concurrent.ExecutorService threads = TestExecutor.fixed(8);
         private final AtomicInteger sequence = new AtomicInteger(50_000);
         private final ConcurrentLinkedQueue<Delivery> received = new ConcurrentLinkedQueue<>();
 
@@ -839,7 +841,7 @@ class ExternalReplayIntegrationTest {
                             new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.US_ASCII), value));
                     Scenario scenario = Scenario.values()[Integer.parseInt(uri.getRawQuery().split("[=&]")[1])];
                     if (scenario == Scenario.SOURCE_EXCEPTION) {
-                        Thread.sleep(Duration.ofMillis(1400));
+                        Thread.sleep(1400);
                     }
                     byte[] body = ascii((scenario == Scenario.UNSUPPORTED ? "+" : "") + value);
                     exchange.getResponseHeaders().set("Content-Type", "application/json");
@@ -882,7 +884,7 @@ class ExternalReplayIntegrationTest {
                 long expected = switch (order.scenario()) {
                     case MISSING, SOURCE_EXCEPTION -> 123;
                     case MULTI, REVERSED, SOURCE_DUPLICATE -> calls.get(0).value() + calls.get(1).value();
-                    default -> calls.getFirst().value() + order.id();
+                    default -> calls.get(0).value() + order.id();
                 };
                 assertThat(payable.value()).isEqualTo(expected);
             }

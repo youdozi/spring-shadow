@@ -44,6 +44,25 @@ dependencies {
 
 Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 연결](../README.md#주문-서비스-연결)과 [LOCAL 실행](../README.md#local)을 따라가세요. 수정한 스타터를 사용하려면 [로컬 소스에서 빌드하기](../README.md#로컬-소스에서-빌드하기)를 참고하세요.
 
+## 지원 환경
+
+소스에서 빌드한 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
+
+| Spring Boot | 검증한 JDK | 격리 소비 앱 |
+| --- | --- | --- |
+| 3.0.0 | 17 | Maven |
+| 3.0.13 | 17 | Maven, Gradle |
+| 3.1.12, 3.2.12, 3.3.13, 3.4.13 | 17 | Maven |
+| 3.5.16 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17) |
+| 4.0.10, 4.1.3 | 17 | Maven |
+| 4.2.0 | 17, 21, 25 | Maven (17, 21, 25), Gradle (21) |
+
+Maven 3.9.12와 Gradle 8.14.3으로 배포용 JAR와 독립 POM을 주문 REST 앱에 적용했습니다. LOCAL, Shadow 비활성화, 별도 JVM의 REMOTE를 확인했습니다. REMOTE에서는 SOURCE와 TARGET의 Boot 및 JDK 버전을 맞춰 검증했습니다. Maven Central에 이미 배포된 0.1.3은 이 변경 이전에 빌드했습니다.
+
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.1.3`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+
+Boot 3.x의 OSS 지원은 종료됐습니다. 운영에서는 보안 패치가 제공되는 Boot 계열과 해당 계열이 지원하는 JDK를 사용하세요. Boot 3.5는 상용 지원을 선택할 수 있습니다. [Spring Boot 3.0 요구 사항](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring 지원 정책](https://spring.io/support-policy/)
+
 ## 비교는 어떻게 동작하나요?
 
 Starter는 기본적으로 비활성입니다. `shadow.enabled=true`로 켜면 성공한 AS-IS 호출 중 표집된 호출의 후보를 유한 실행기와 큐에 제출합니다. AS-IS는 요청 스레드에서 한 번 실행되고 결과나 예외를 그대로 전달합니다. 후보 실행, 비교 판정, 보고 수집은 비동기로 진행됩니다. AS-IS가 예외를 던지면 후보를 제출하지 않습니다. 비활성일 때는 AS-IS만 실행하고 Shadow의 구간 advisor와 프록시 생성기를 등록하지 않습니다.

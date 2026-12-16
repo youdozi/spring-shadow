@@ -55,8 +55,8 @@ def wait_for(process, log, marker, count=1):
 
 
 def rest_port(process, log):
-    [line] = wait_for(process, log, "Tomcat started on port ")
-    return int(re.search(r"Tomcat started on port (\d+)", line)[1])
+    [line] = wait_for(process, log, "Tomcat started on port")
+    return int(re.search(r"Tomcat started on port(?:\(s\):)? (\d+)", line)[1])
 
 
 def post(port, order):

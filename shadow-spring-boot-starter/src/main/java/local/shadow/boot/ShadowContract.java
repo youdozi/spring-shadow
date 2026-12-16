@@ -216,11 +216,13 @@ final class ShadowContract {
     }
 
     private static long integer(Object value) {
-        return switch (value) {
-            case Integer number -> number.longValue();
-            case Long number -> number;
-            default -> throw invalid("expected an integer");
-        };
+        if (value instanceof Integer number) {
+            return number.longValue();
+        }
+        if (value instanceof Long number) {
+            return number;
+        }
+        throw invalid("expected an integer");
     }
 
     private static int positiveInt(Object value) {

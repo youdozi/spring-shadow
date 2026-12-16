@@ -10,6 +10,20 @@
     </parent>
     <artifactId>shadow-spring-boot-starter</artifactId>
     <name>Spring Shadow Spring Boot Starter</name>
+    <dependencyManagement>
+        <dependencies>
+            <dependency>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-dependencies</artifactId>
+                <version>${shadow.boot.baseline}</version>
+                <type>pom</type>
+                <scope>import</scope>
+            </dependency>
+        </dependencies>
+    </dependencyManagement>
+    <properties>
+        <shadow.boot.baseline>3.0.13</shadow.boot.baseline>
+    </properties>
     <dependencies>
         <dependency>
             <groupId>io.opentelemetry</groupId>
@@ -46,11 +60,18 @@
         <dependency>
             <groupId>tools.jackson.core</groupId>
             <artifactId>jackson-core</artifactId>
+            <version>3.1.8</version>
         </dependency>
         <dependency>
             <groupId>io.micrometer</groupId>
             <artifactId>micrometer-core</artifactId>
             <optional>true</optional>
+        </dependency>
+        <dependency>
+            <groupId>org.awaitility</groupId>
+            <artifactId>awaitility</artifactId>
+            <version>4.3.0</version>
+            <scope>test</scope>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

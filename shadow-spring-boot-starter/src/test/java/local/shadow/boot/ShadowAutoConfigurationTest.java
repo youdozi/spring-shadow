@@ -243,7 +243,7 @@ class ShadowAutoConfigurationTest {
                     assertThat(report).isNotNull();
                     assertThat(report.status()).isEqualTo(COMPARED);
                     assertThat(report.finalCheck().value()).isEqualTo(MATCH);
-                    assertThat(report.steps().getFirst().time()).isEqualTo(WITHIN_TOLERANCE);
+                    assertThat(report.steps().get(0).time()).isEqualTo(WITHIN_TOLERANCE);
                     SimpleMeterRegistry registry = context.getBean(SimpleMeterRegistry.class);
                     assertThat(registry.get("shadow.outcomes").tag("status", "COMPARED").functionCounter().count())
                             .isEqualTo(1);

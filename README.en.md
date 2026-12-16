@@ -17,7 +17,9 @@ Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-B
 
 ## Install
 
-Use JDK 21. The examples use Spring Boot 4.2.0. For a Spring Boot app, add Spring Shadow `0.1.3` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
+The current source targets Java 17 for Core and the Starter. The starter also passed on Boot 3.0.0 with Maven. The documented Central 0.1.3 installation below uses Boot 4.2.0 and JDK 21. [Source compatibility matrix and Maven/Gradle setup](docs/guide.en.md#compatibility)
+
+With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
 
 ```xml
 <dependency>
@@ -537,10 +539,10 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 
 CI runs the full Maven build and tests on Linux. It checks the order REST flow in LOCAL and in separate REMOTE JVMs, including HTTP 200 and 400, disabled comparisons, and TARGET pause and shutdown. It also verifies the existing order samples’ comparisons, contracts, method and bean bindings, and the validation sample’s HTML reports and metrics.
 
-CI resolves dependencies through Google Cloud’s Maven Central mirror. To reproduce the checks locally, use JDK 21, Maven 3.9 or later, and Python 3.13 in a POSIX shell at the project root.
+CI resolves dependencies through Google Cloud’s Maven Central mirror. It builds the Central libraries on JDK 17 and tests the staged JARs with Boot 3.0.0 and 3.5.16 on JDK 17, and Boot 4.2.0 on JDK 21. To reproduce the Boot 4.2.0 reactor and sample checks locally, use JDK 21, Maven 3.9 or later, and Python 3.13 in a POSIX shell at the project root.
 
 ```sh
-mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
+mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
 python3 order-rest-sample/scripts/verify-http.py
 python3 scripts/verify-local-shadow.py
 python3 scripts/verify-remote.py --warmup 2 --runs 5

@@ -115,7 +115,7 @@ public final class ShadowTelemetry {
         Context parent = Context.root();
         if (traceparents != null && traceparents.size() == 1) {
             try {
-                parent = W3C.extract(parent, traceparents.getFirst(), TRACEPARENT_GETTER);
+                parent = W3C.extract(parent, traceparents.get(0), TRACEPARENT_GETTER);
             } catch (RuntimeException | LinkageError | AssertionError ignored) {
                 // A malformed or unusable upstream context starts a new trace.
             }
