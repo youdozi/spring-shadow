@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.1.2 - 2026-12-16
+
+### Fixed
+
+- The Maven Central publishing tool now retries rate-limited artifact checks, Portal status reads, and GitHub API reads with bounded waits that honor HTTP 429 `Retry-After`. The upload remains a single attempt.
+
+### Changed
+
+- Updated the reactor version, Korean and English installation instructions, sample commands, and verification scripts to 0.1.2.
+
 ## 0.1.1 - 2026-12-16
 
 ### Added

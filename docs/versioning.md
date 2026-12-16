@@ -1,6 +1,6 @@
 # Spring Shadow versioning policy
 
-The first release was `0.1.0`. The current reactor version is `0.1.1`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
+The first release was `0.1.0`. The current reactor version is `0.1.2`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 | Version | Rule |
 | --- | --- |
@@ -9,7 +9,7 @@ The first release was `0.1.0`. The current reactor version is `0.1.1`. Publishin
 | `X.Y.Z-rc.N` | A fixed release candidate, starting at `rc.1`. After any candidate change, increment N and rerun release gates. |
 | `X.Y.Z-SNAPSHOT` | A mutable development build useful for integration testing. Record the exact source revision or ZIP digest when comparing SNAPSHOT builds. |
 
-Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. When the next development version is planned, choose a SNAPSHOT that reflects the intended change, for example `0.1.2-SNAPSHOT` for a compatible fix.
+Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. When the next development version is planned, choose a SNAPSHOT that reflects the intended change, for example `0.1.3-SNAPSHOT` for a compatible fix.
 
 The parent, `shadow-core`, `shadow-spring-boot-starter`, and all samples share one product version. Child POMs inherit it from the root and use `${project.version}` for dependencies within the reactor. Consumers should align core and starter versions. Source builds use `local.shadow` coordinates. The two libraries use `io.github.youdozi` on Maven Central and have standalone POMs.
 

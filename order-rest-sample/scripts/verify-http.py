@@ -14,7 +14,7 @@ import time
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 
-JAR = Path(__file__).resolve().parents[1] / "target/order-rest-sample-0.1.1.jar"
+JAR = Path(__file__).resolve().parents[1] / "target/order-rest-sample-0.1.2.jar"
 MATCH = "status=COMPARED final=MATCH steps=[member-discount=MATCH, shipping=MATCH]"
 MISMATCH = "status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH]"
 HTTP = build_opener(ProxyHandler({}))
