@@ -5,9 +5,6 @@ spring:
   jackson:
     deserialization:
       accept-float-as-int: false
-    datatype:
-      enum:
-        fail-on-numbers-for-enums: true
   mvc:
     problemdetails:
       enabled: true
