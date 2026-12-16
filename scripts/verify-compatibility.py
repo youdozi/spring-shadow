@@ -1,4 +1,6 @@
 import argparse
+from hashlib import file_digest
+import os
 from pathlib import Path
 import re
 import shutil
@@ -10,6 +12,10 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "io.github.youdozi"
 MODULES = ("shadow-core", "shadow-spring-boot-starter")
+GRADLE = {
+    "3": ("8.14.6", "7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24"),
+    "4": ("9.9.4", "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"),
+}
 
 
 def maven_project(boot, shadow, web):
@@ -66,8 +72,29 @@ tasks.withType(JavaCompile).configureEach {{
     options.release = 17
     options.compilerArgs += ['-parameters']
 }}
-tasks.named('bootJar') {{ archiveFileName = 'shadow-consumer.jar' }}
+tasks.named('bootJar') {{
+    archiveFileName = 'shadow-consumer.jar'
+    manifest.attributes('Build-Jdk-Spec': JavaVersion.current().majorVersion)
+}}
 """
+
+
+def gradle_distribution(boot, work):
+    version, expected = GRADLE[boot.split(".")[0]]
+    distribution = work / f"gradle-{version}"
+    if not distribution.exists():
+        name = f"gradle-{version}-bin.zip"
+        archive = work / name
+        subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
+                        "--retry", "3", "--output", archive,
+                        f"https://downloads.gradle.org/distributions/{name}"], check=True)
+        with archive.open("rb") as source:
+            actual = file_digest(source, "sha256").hexdigest()
+        if actual != expected:
+            raise AssertionError(f"{name}: expected SHA-256 {expected}, got {actual}")
+        subprocess.run(["unzip", "-q", archive, "-d", work], check=True)
+        archive.unlink()
+    return distribution / "bin/gradle"
 
 
 def check_libraries(jars):
@@ -78,7 +105,7 @@ def check_libraries(jars):
                 raise AssertionError(f"{module} must contain Java 17 bytecode")
 
 
-def verify_app(boot, jar, libraries):
+def verify_app(boot, jar, libraries, runtime_options=()):
     with ZipFile(jar) as archive:
         names = [Path(entry).name for entry in archive.namelist() if entry.startswith("BOOT-INF/lib/")]
         boot_jars = [name for name in names if name.startswith("spring-boot-")]
@@ -93,7 +120,7 @@ def verify_app(boot, jar, libraries):
             if archive.read(f"BOOT-INF/lib/{library.name}") != library.read_bytes():
                 raise AssertionError(f"Consumer did not package the staged {library.name}")
     subprocess.run([sys.executable, ROOT / "order-rest-sample/scripts/verify-http.py",
-                    "--jar", jar], check=True)
+                    "--jar", jar, *runtime_options], check=True)
 
 
 def main():
@@ -102,11 +129,36 @@ def main():
     parser.add_argument("--shadow-version", required=True)
     parser.add_argument("--boot", required=True, action="append")
     parser.add_argument("--maven-settings", type=Path)
-    parser.add_argument("--gradle", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--gradle", action="store_true", help="Also test a Gradle consumer.")
+    mode.add_argument("--gradle-only", action="store_true", help="Build only the Gradle consumer.")
+    parser.add_argument("--java-major", type=int, choices=(17, 21, 25))
+    parser.add_argument("--wrong-java", type=Path, help="Java executable of a different major for the negative check.")
     args = parser.parse_args()
     shadow = args.shadow_version
     if any(not re.fullmatch(r"\d+\.\d+\.\d+", version) for version in [shadow, *args.boot]):
         parser.error("Expected stable X.Y.Z versions")
+    if args.gradle_only and args.java_major is None:
+        parser.error("--gradle-only requires --java-major")
+    if args.wrong_java and not args.java_major:
+        parser.error("--wrong-java requires --java-major")
+    if args.java_major and not (args.gradle or args.gradle_only):
+        parser.error("--java-major requires a Gradle consumer")
+    if args.gradle or args.gradle_only:
+        if any(boot.split(".")[0] not in GRADLE for boot in args.boot):
+            parser.error("Gradle consumers require Boot 3.x or 4.x")
+        if args.java_major == 25 and any(boot.startswith("3.") for boot in args.boot):
+            parser.error("Boot 3.x uses Gradle 8, which cannot build on JDK 25")
+
+    runtime_options = []
+    if args.java_major:
+        java_home = os.environ.get("JAVA_HOME")
+        java = Path(java_home) / "bin/java" if java_home else shutil.which("java")
+        if not java or not Path(java).is_file():
+            parser.error("Set JAVA_HOME to the JDK used to build and run the Gradle consumer")
+        runtime_options += ["--java", Path(java).resolve(), "--java-major", str(args.java_major)]
+        if args.wrong_java:
+            runtime_options += ["--wrong-java", args.wrong_java.resolve()]
 
     with tempfile.TemporaryDirectory(prefix="shadow-consumer-") as temporary:
         work = Path(temporary)
@@ -131,19 +183,22 @@ def main():
                 config = config.replace("    datatype:\n      enum:\n        fail-on-numbers-for-enums: true",
                                         "      fail-on-numbers-for-enums: true")
                 settings.write_text(config, encoding="utf-8")
-            (app / "pom.xml").write_text(maven_project(boot, shadow, web), encoding="utf-8")
-            print(f"Testing Maven consumer on Spring Boot {boot}", flush=True)
-            settings = ["-s", args.maven_settings.resolve()] if args.maven_settings else []
-            subprocess.run(["mvn", "-B", "-ntp", "-C", *settings,
-                            f"-Dmaven.repo.local={repository}", "package"], cwd=app, check=True)
-            verify_app(boot, app / "target/shadow-consumer-1.jar", libraries)
-            if args.gradle:
-                print(f"Testing Gradle consumer on Spring Boot {boot}", flush=True)
+            if not args.gradle_only:
+                (app / "pom.xml").write_text(maven_project(boot, shadow, web), encoding="utf-8")
+                print(f"Testing Maven consumer on Spring Boot {boot}", flush=True)
+                settings = ["-s", args.maven_settings.resolve()] if args.maven_settings else []
+                subprocess.run(["mvn", "-B", "-ntp", "-C", *settings,
+                                f"-Dmaven.repo.local={repository}", "package"], cwd=app, check=True)
+                verify_app(boot, app / "target/shadow-consumer-1.jar", libraries)
+            if args.gradle or args.gradle_only:
+                gradle = gradle_distribution(boot, work)
+                print(f"Testing {gradle.parents[1].name} consumer on Spring Boot {boot}", flush=True)
                 (app / "settings.gradle").write_text("rootProject.name = 'shadow-consumer'\n", encoding="utf-8")
                 (app / "build.gradle").write_text(gradle_project(boot, shadow, web, repository), encoding="utf-8")
-                subprocess.run(["gradle", "--no-daemon", "--console=plain", "-g", work / "gradle",
+                subprocess.run([gradle, "--no-daemon", "--console=plain", "-g", work / "gradle",
                                 "bootJar"], cwd=app, check=True)
-                verify_app(boot, app / "build/libs/shadow-consumer.jar", libraries)
+                verify_app(boot, app / "build/libs/shadow-consumer.jar", libraries,
+                           ["--boot", boot, *runtime_options] if runtime_options else ())
 
 
 if __name__ == "__main__":

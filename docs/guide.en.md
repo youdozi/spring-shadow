@@ -53,15 +53,43 @@ Source builds of `shadow-core` and `shadow-spring-boot-starter` target Java 17. 
 | 3.0.0 | 17 | Maven |
 | 3.0.13 | 17 | Maven, Gradle |
 | 3.1.12, 3.2.12, 3.3.13, 3.4.13 | 17 | Maven |
-| 3.5.16 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17) |
+| 3.5.16 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17, 21) |
 | 4.0.10, 4.1.3 | 17 | Maven |
-| 4.2.0 | 17, 21, 25 | Maven (17, 21, 25), Gradle (21) |
+| 4.2.0 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17, 21, 25) |
 
-Maven 3.9.12 and Gradle 8.14.3 repackaged and ran the order REST app against the staged library JARs and standalone POMs. Checks covered LOCAL, disabled Shadow, and REMOTE in separate JVMs. Each REMOTE run used the same Spring Boot and JDK versions on SOURCE and TARGET. The published Central 0.1.3 artifacts predate this work.
+The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI uses Gradle 8.14.6 for Boot 3.5.16 on JDK 17 and 21, and Gradle 9.9.4 for Boot 4.2.0 on JDK 17, 21, and 25. Boot 3.5 lists Gradle 7 and 8, and running Gradle on JDK 25 requires Gradle 9.1 or later. [Boot 3.5 requirements](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Boot 4.2 requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Gradle Java compatibility](https://docs.gradle.org/current/userguide/compatibility.html#java) · [Gradle distribution checksums](https://gradle.org/release-checksums/)
+
+Each Gradle run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps. The published Central 0.1.3 artifacts predate these source builds.
 
 Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.1.3` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 Spring Boot 3.x has reached the end of OSS support. For production, use a Spring Boot line still receiving security fixes and a JDK supported by that line. Spring Boot 3.5 has commercial support options. [Spring Boot 3.0 requirements](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 requirements](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring support policy](https://spring.io/support-policy/)
+
+### Reproduce the Gradle CI checks
+
+From a clean Git checkout, set `JDK17`, `JDK21`, and `JDK25` to the JDK home directories. Use Maven 3.9 or later, Python 3.13, `curl`, and `unzip` in a POSIX shell. Gradle is downloaded by the verifier.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/source"
+git archive HEAD | tar -xf - -C "$work/source"
+version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+(
+  cd "$work/source"
+  export JAVA_HOME="$JDK17" PATH="$JDK17/bin:$PATH"
+  python3 scripts/central/bundle.py prepare "$version"
+  mvn -B -ntp -C -s .github/maven-settings.xml -Pcentral-release \
+    -pl shadow-core,shadow-spring-boot-starter -am clean verify
+  python3 scripts/central/bundle.py stage "$version" "$work/shadow-compatibility.zip"
+)
+JAVA_HOME="$JDK17" python3 scripts/verify-compatibility.py "$work/shadow-compatibility.zip" \
+  --shadow-version "$version" --gradle-only --java-major 17 --boot 3.5.16 --boot 4.2.0
+JAVA_HOME="$JDK21" python3 scripts/verify-compatibility.py "$work/shadow-compatibility.zip" \
+  --shadow-version "$version" --gradle-only --java-major 21 --boot 3.5.16 --boot 4.2.0 \
+  --wrong-java "$JDK17/bin/java"
+JAVA_HOME="$JDK25" python3 scripts/verify-compatibility.py "$work/shadow-compatibility.zip" \
+  --shadow-version "$version" --gradle-only --java-major 25 --boot 4.2.0
+```
 
 ## How comparison works
 

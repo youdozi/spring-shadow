@@ -53,15 +53,43 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 | 3.0.0 | 17 | Maven |
 | 3.0.13 | 17 | Maven, Gradle |
 | 3.1.12, 3.2.12, 3.3.13, 3.4.13 | 17 | Maven |
-| 3.5.16 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17) |
+| 3.5.16 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17, 21) |
 | 4.0.10, 4.1.3 | 17 | Maven |
-| 4.2.0 | 17, 21, 25 | Maven (17, 21, 25), Gradle (21) |
+| 4.2.0 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17, 21, 25) |
 
-Maven 3.9.12와 Gradle 8.14.3으로 배포용 JAR와 독립 POM을 주문 REST 앱에 적용했습니다. LOCAL, Shadow 비활성화, 별도 JVM의 REMOTE를 확인했습니다. REMOTE에서는 SOURCE와 TARGET의 Boot 및 JDK 버전을 맞춰 검증했습니다. Maven Central에 이미 배포된 0.1.3은 이 변경 이전에 빌드했습니다.
+표에는 Maven 3.9.12와 Gradle 8.14.3으로 이전에 실행한 로컬 검증도 포함됩니다. CI는 Boot 3.5.16에 Gradle 8.14.6과 JDK 17·21을, Boot 4.2.0에 Gradle 9.9.4와 JDK 17·21·25를 사용합니다. Boot 3.5가 지원하는 Gradle은 7·8 계열이며, JDK 25로 Gradle을 실행하려면 9.1 이상이 필요합니다. [Boot 3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Boot 4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Gradle Java 호환표](https://docs.gradle.org/current/userguide/compatibility.html#java) · [Gradle 배포본 체크섬](https://gradle.org/release-checksums/)
+
+각 Gradle 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다. Maven Central에 공개된 0.1.3은 이 소스 빌드보다 먼저 배포됐습니다.
 
 애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.1.3`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 Boot 3.x의 OSS 지원은 종료됐습니다. 운영에서는 보안 패치가 제공되는 Boot 계열과 해당 계열이 지원하는 JDK를 사용하세요. Boot 3.5는 상용 지원을 선택할 수 있습니다. [Spring Boot 3.0 요구 사항](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring 지원 정책](https://spring.io/support-policy/)
+
+### Gradle CI 검증 재현
+
+깨끗한 Git 체크아웃에서 `JDK17`, `JDK21`, `JDK25`에 각 JDK의 홈 경로를 지정합니다. POSIX 셸에서 Maven 3.9 이상, Python 3.13, `curl`, `unzip`을 사용합니다. Gradle 배포본은 검증기가 내려받습니다.
+
+```sh
+work=$(mktemp -d)
+mkdir "$work/source"
+git archive HEAD | tar -xf - -C "$work/source"
+version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+(
+  cd "$work/source"
+  export JAVA_HOME="$JDK17" PATH="$JDK17/bin:$PATH"
+  python3 scripts/central/bundle.py prepare "$version"
+  mvn -B -ntp -C -s .github/maven-settings.xml -Pcentral-release \
+    -pl shadow-core,shadow-spring-boot-starter -am clean verify
+  python3 scripts/central/bundle.py stage "$version" "$work/shadow-compatibility.zip"
+)
+JAVA_HOME="$JDK17" python3 scripts/verify-compatibility.py "$work/shadow-compatibility.zip" \
+  --shadow-version "$version" --gradle-only --java-major 17 --boot 3.5.16 --boot 4.2.0
+JAVA_HOME="$JDK21" python3 scripts/verify-compatibility.py "$work/shadow-compatibility.zip" \
+  --shadow-version "$version" --gradle-only --java-major 21 --boot 3.5.16 --boot 4.2.0 \
+  --wrong-java "$JDK17/bin/java"
+JAVA_HOME="$JDK25" python3 scripts/verify-compatibility.py "$work/shadow-compatibility.zip" \
+  --shadow-version "$version" --gradle-only --java-major 25 --boot 4.2.0
+```
 
 ## 비교는 어떻게 동작하나요?
 
