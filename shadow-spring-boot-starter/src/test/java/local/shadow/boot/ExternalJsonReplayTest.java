@@ -19,6 +19,8 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpServer;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import local.shadow.ExternalReplay;
 import local.shadow.ExternalReplay.ResponseSnapshot;
 import local.shadow.Report;
@@ -37,6 +39,7 @@ import static local.shadow.boot.ExternalReplayIntegrationTest.fork;
 import static local.shadow.boot.ExternalReplayIntegrationTest.next;
 import static local.shadow.boot.ExternalReplayIntegrationTest.runner;
 import static local.shadow.boot.ExternalReplayIntegrationTest.stop;
+import static local.shadow.boot.ExternalReplayIntegrationTest.testClasspath;
 import static local.shadow.boot.ExternalReplayIntegrationTest.verify;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -62,17 +65,20 @@ class ExternalJsonReplayTest {
 
     @Test
     void separateRemoteJvmsReplayRegisteredJsonAndRejectIncompatibleSchemas() throws Exception {
+        String baseline = System.getProperty("shadow.replay.baseline.classpath");
+        verifyRemoteOrders(testClasspath(), baseline == null ? testClasspath() : baseline, baseline != null);
+    }
+
+    void verifyRemoteOrders(String sourceClasspath, String targetClasspath, boolean baselineTarget) throws Exception {
         try (var ledger = new Ledger()) {
             String token = UUID.randomUUID().toString().replace("-", "");
             Path targetLog = output.resolve("object-target.log");
-            String baseline = System.getProperty("shadow.replay.baseline.classpath");
-            Process target = baseline == null
-                    ? fork(ExternalJsonReplayTest.class, targetLog, token, "TARGET", ledger.origin().toString(), "0")
-                    : fork(baseline, ExternalJsonReplayTest.class, targetLog, token, "TARGET", ledger.origin().toString(), "0");
+            Process target = fork(targetClasspath, ExternalJsonReplayTest.class, targetLog, token,
+                    "TARGET", ledger.origin().toString(), "0");
             try {
                 int port = awaitTarget(target, targetLog);
                 Path sourceLog = output.resolve("object-source.log");
-                Process source = fork(ExternalJsonReplayTest.class, sourceLog, token, "SOURCE",
+                Process source = fork(sourceClasspath, ExternalJsonReplayTest.class, sourceLog, token, "SOURCE",
                         ledger.origin().toString(), Integer.toString(port));
                 try {
                     assertThat(source.waitFor(40, TimeUnit.SECONDS)).isTrue();
@@ -87,7 +93,7 @@ class ExternalJsonReplayTest {
                     ledger.verify(results, Scenario.examples().size() + CONCURRENT + 2);
                     System.out.printf("EXTERNAL JSONREMOTE orders=%d originalDeliveries=%d candidateDeliveries=0 concurrent=%d"
                                     + " incompatibleSchemas=2 distinctJvms=2 baselineTarget=%d%n",
-                            results.size(), ledger.deliveries.size(), CONCURRENT, baseline == null ? 0 : 1);
+                            results.size(), ledger.deliveries.size(), CONCURRENT, baselineTarget ? 1 : 0);
                 } finally {
                     stop(source);
                 }
@@ -197,6 +203,7 @@ class ExternalJsonReplayTest {
                                                           int port, ExternalJsonSchema schema) {
         return runner(origin, reports, role, port, true, 16, 4096)
                 .withPropertyValues("shadow.timeout=2s", "shadow.workers=2")
+                .withBean(MeterRegistry.class, SimpleMeterRegistry::new)
                 .withBean("objectQuote", ExternalHttp.Registration.class,
                         () -> new ExternalHttp.Registration(ENDPOINT, origin, Duration.ofSeconds(2), schema, true));
     }
@@ -233,6 +240,8 @@ class ExternalJsonReplayTest {
                 var order = new Order(changedVersion ? 510 : 511, changedVersion ? Scenario.SCHEMA_VERSION : Scenario.SCHEMA_FIELDS);
                 results.add(new Payable(order, calculation.compare(order)));
                 verify(next(reports), Status.REMOTE_CONTRACT_MISMATCH, true, false);
+                assertThat(context.getBean(MeterRegistry.class).get("shadow.remote.http.attempts")
+                        .tag("operation", CONTRACT.operation()).functionCounter().count()).isZero();
                 return;
             }
             for (Scenario scenario : Scenario.examples()) {
