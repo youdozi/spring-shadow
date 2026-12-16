@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 import argparse
 from contextlib import contextmanager
+from dataclasses import dataclass, replace
+from hashlib import sha256
 import json
 import os
 from pathlib import Path
@@ -13,24 +15,77 @@ import tempfile
 import time
 from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
+from zipfile import ZipFile
 
 JAR = Path(__file__).resolve().parents[1] / "target/order-rest-sample-0.1.3.jar"
 MATCH = "status=COMPARED final=MATCH steps=[member-discount=MATCH, shipping=MATCH]"
 MISMATCH = "status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH]"
+TRANSPORT_FAILED = "status=REMOTE_TRANSPORT_FAILED final=- steps=[]"
 HTTP = build_opener(ProxyHandler({}))
 
 
+@dataclass(frozen=True)
+class Runtime:
+    jar: Path
+    java: Path
+    boot_version: str
+    java_major: int
+
+    @property
+    def label(self):
+        return f"Boot {self.boot_version}/Java {self.java_major}"
+
+
+class RuntimeMismatch(AssertionError):
+    pass
+
+
+def verify_jar(runtime):
+    with ZipFile(runtime.jar) as archive:
+        manifest = archive.read("META-INF/MANIFEST.MF").decode().splitlines()
+        boot_prefix = "Spring-Boot-Version: "
+        jdk_prefix = "Build-Jdk-Spec: "
+        boot = [line.removeprefix(boot_prefix) for line in manifest if line.startswith(boot_prefix)]
+        jdk = [line.removeprefix(jdk_prefix) for line in manifest if line.startswith(jdk_prefix)]
+        if boot != [runtime.boot_version]:
+            raise RuntimeMismatch(f"{runtime.jar}: expected packaged Boot {runtime.boot_version}, found {boot}")
+        if jdk != [str(runtime.java_major)]:
+            raise RuntimeMismatch(f"{runtime.jar}: expected build JDK {runtime.java_major}, found {jdk}")
+        class_path = "BOOT-INF/classes/local/shadow/orderrest/OrderRestApplication.class"
+        header = archive.read(class_path)[:8]
+        major = int.from_bytes(header[6:8], "big")
+        assert header[:4] == bytes.fromhex("cafebabe") and major == 61, (class_path, major)
+    digest = sha256(runtime.jar.read_bytes()).hexdigest()
+    print(f"{runtime.label}: packaged {runtime.jar.name}, class-file major {major}, SHA-256 {digest}")
+    return digest
+
+
+def verify_runtime(runtime, process, log):
+    [banner] = wait_for(process, log, ":: Spring Boot ::")
+    [startup] = wait_for(process, log, "Starting OrderRestApplication ")
+    boot = re.search(r":: Spring Boot ::\s+\(v([^)]*)\)", banner)
+    java = re.search(rf" using Java (\d+)(\S*) with PID {process.pid}\b", startup)
+    if not boot or boot[1] != runtime.boot_version:
+        raise RuntimeMismatch(f"expected loaded Boot {runtime.boot_version}: {banner}")
+    if not java or int(java[1]) != runtime.java_major:
+        raise RuntimeMismatch(f"expected running Java {runtime.java_major}: {startup}")
+    print(f"{log.stem}: loaded Boot {boot[1]}, Java {java[1]}{java[2]}, PID {process.pid}")
+
+
 @contextmanager
-def start(jar, log, *options, token=None):
+def start(jar, log, *options, token=None, runtime=None):
     env = {key: value for key, value in os.environ.items()
            if not key.startswith(("SHADOW_", "SPRING_", "SERVER_"))}
     if token is not None:
         env["SHADOW_TARGET_TOKEN"] = token
     with log.open("w") as output:
-        process = subprocess.Popen(["java", "-jar", str(jar), *options],
+        java = runtime.java if runtime else "java"
+        process = subprocess.Popen([java, "-jar", str(jar), *options],
                                    env=env, stdout=output, stderr=subprocess.STDOUT)
         try:
             wait_for(process, log, "Started OrderRestApplication")
+            if runtime:
+                verify_runtime(runtime, process, log)
             yield process
         finally:
             if process.poll() is None:
@@ -65,15 +120,16 @@ def post(port, order):
                       headers={"Content-Type": "application/json"})
     try:
         with HTTP.open(request, timeout=3) as response:
-            return response.status, json.load(response)
+            return response.status, response.headers.get_content_type(), response.read()
     except HTTPError as error:
         with error:
-            return error.code, json.load(error)
+            return error.code, error.headers.get_content_type(), error.read()
 
 
 def quote(port, unit_price, quantity, membership, payable):
-    status, body = post(port, {"unitPrice": unit_price, "quantity": quantity, "membership": membership})
-    assert (status, body) == (200, {"payable": payable, "currency": "KRW"}), (status, body)
+    response = post(port, {"unitPrice": unit_price, "quantity": quantity, "membership": membership})
+    original = f'{{"payable":{payable},"currency":"KRW"}}'.encode()
+    assert response == (200, "application/json", original), response
 
 
 def invalid_orders(port):
@@ -86,8 +142,8 @@ def invalid_orders(port):
     bodies = [valid | update for update in invalid]
     bodies.extend(({"unitPrice": 25000, "quantity": 2}, b"{"))
     for body in bodies:
-        status, error = post(port, body)
-        assert status == 400 and error["status"] == 400, (body, status, error)
+        status, _, error = post(port, body)
+        assert status == 400 and json.loads(error)["status"] == 400, (body, status, error)
 
 
 def wait_report(process, log, verdict, remote, count=1):
@@ -125,6 +181,21 @@ def verify(jar, logs):
         log_counts(log, served=1, reports=0)
     print("Disabled: LOCAL and REMOTE SOURCE returned the original without a token or report")
 
+    verify_remote(jar, jar, logs)
+    print("Verification complete; all sample JVMs stopped")
+
+
+def assert_closed(port):
+    with socket.socket() as connection:
+        connection.settimeout(1)
+        try:
+            connection.connect(("127.0.0.1", port))
+        except ConnectionRefusedError:
+            return
+        raise AssertionError(f"Loopback port {port} still accepts connections")
+
+
+def verify_remote(source_jar, target_jar, logs, source_runtime=None, target_runtime=None):
     with socket.socket() as reserve:
         reserve.bind(("127.0.0.1", 0))
         target_port = reserve.getsockname()[1]
@@ -132,10 +203,12 @@ def verify(jar, logs):
     target_log = logs / "target.log"
     source_log = logs / "source.log"
     target_option = f"--shadow.target.port={target_port}"
-    with start(jar, source_log, "--spring.profiles.active=remote-source", "--server.port=0",
-               "--shadow.timeout=8s", target_option, token=token) as source:
+    with start(source_jar, source_log, "--spring.profiles.active=remote-source", "--server.port=0",
+               "--shadow.timeout=8s", target_option, token=token, runtime=source_runtime) as source:
         port = rest_port(source, source_log)
-        with start(jar, target_log, "--spring.profiles.active=remote-target", target_option, token=token) as target:
+        with start(target_jar, target_log, "--spring.profiles.active=remote-target",
+                   target_option, token=token, runtime=target_runtime) as target:
+            assert source.pid != target.pid and target.poll() is None
             invalid_orders(port)
             quote(port, 50000, 1, "STANDARD", 50000)
             wait_report(source, source_log, MATCH, remote=True)
@@ -146,12 +219,43 @@ def verify(jar, logs):
             finally:
                 target.send_signal(signal.SIGCONT)
             wait_report(source, source_log, MISMATCH, remote=True)
+        assert target.poll() is not None
+        assert_closed(target_port)
         log_counts(target_log, served=0, reports=0)
         quote(port, 25000, 2, "MEMBER", 45000)
-        wait_report(source, source_log, "status=REMOTE_TRANSPORT_FAILED final=- steps=[]", remote=True)
+        wait_report(source, source_log, TRANSPORT_FAILED, remote=True)
+    assert source.poll() is not None
+    assert_closed(port)
     log_counts(source_log, served=3, reports=3)
     print("REMOTE: match; original returned while TARGET paused; mismatch after resume; original and transport failure after TARGET exit")
-    print("Verification complete; all sample JVMs stopped")
+
+
+def verify_mixed(boot3, boot4, logs):
+    digests = [verify_jar(runtime) for runtime in (boot3, boot4)]
+    assert digests[0] != digests[1], "The Boot variants must have different JAR contents"
+    try:
+        verify_jar(replace(boot3, jar=boot4.jar))
+    except RuntimeMismatch as error:
+        assert "expected packaged Boot" in str(error), error
+        print(f"Wrong JAR rejected: {error}")
+    else:
+        raise AssertionError("The Boot 4 artifact passed as Boot 3")
+
+    try:
+        with start(boot3.jar, logs / "wrong-java.log", "--server.port=0",
+                   runtime=replace(boot3, java=boot4.java)):
+            raise AssertionError("Running Boot 3 on Java 21 passed as Java 17")
+    except RuntimeMismatch as error:
+        assert "expected running Java 17" in str(error), error
+        print(f"Wrong JVM rejected: {error}")
+
+    for source, target in ((boot3, boot4), (boot4, boot3)):
+        direction = logs / f"{source.boot_version}-to-{target.boot_version}"
+        direction.mkdir(exist_ok=True)
+        print(f"REMOTE SOURCE {source.label} -> TARGET {target.label}")
+        verify_remote(source.jar, target.jar, direction, source, target)
+    assert [sha256(runtime.jar.read_bytes()).hexdigest() for runtime in (boot3, boot4)] == digests
+    print("Mixed-version verification complete; both artifact hashes unchanged and all sample JVMs stopped")
 
 
 def handle_termination(_signal, _frame):
@@ -162,17 +266,33 @@ def main():
     signal.signal(signal.SIGTERM, handle_termination)
     parser = argparse.ArgumentParser(description="Verify the order quote sample using loopback HTTP and separate JVMs.")
     parser.add_argument("--jar", type=Path, default=JAR)
+    parser.add_argument("--boot3-jar", type=Path)
+    parser.add_argument("--boot3-java", type=Path)
+    parser.add_argument("--boot4-java", type=Path)
     parser.add_argument("--logs", type=Path, help="Directory for JVM logs; omit to use a temporary directory.")
     args = parser.parse_args()
+    mixed_options = (args.boot3_jar, args.boot3_java, args.boot4_java)
+    if any(mixed_options) and not all(mixed_options):
+        parser.error("Mixed mode requires --boot3-jar, --boot3-java and --boot4-java together")
     jar = args.jar.resolve()
-    if not jar.is_file():
-        parser.error(f"Build the sample jar first: {jar}")
+    for artifact in (jar, args.boot3_jar) if all(mixed_options) else (jar,):
+        if not artifact.is_file():
+            parser.error(f"Build the sample jar first: {artifact}")
+
+    def run(logs):
+        if all(mixed_options):
+            boot3 = Runtime(args.boot3_jar.resolve(), args.boot3_java.resolve(), "3.5.16", 17)
+            boot4 = Runtime(jar, args.boot4_java.resolve(), "4.2.0", 21)
+            verify_mixed(boot3, boot4, logs)
+        else:
+            verify(jar, logs)
+
     if args.logs:
         args.logs.mkdir(parents=True, exist_ok=True)
-        verify(jar, args.logs)
+        run(args.logs)
     else:
         with tempfile.TemporaryDirectory(prefix="order-rest-http-") as temporary:
-            verify(jar, Path(temporary))
+            run(Path(temporary))
 
 
 if __name__ == "__main__":

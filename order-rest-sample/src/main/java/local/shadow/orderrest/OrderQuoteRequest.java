@@ -2,6 +2,8 @@ package local.shadow.orderrest;
 
 import java.util.Map;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
@@ -11,7 +13,14 @@ record OrderQuoteRequest(
         @NotNull @Min(1) @Max(100) Integer quantity,
         @NotNull Membership membership) {
 
-    enum Membership { STANDARD, MEMBER }
+    enum Membership {
+        STANDARD, MEMBER;
+
+        @JsonCreator(mode = JsonCreator.Mode.DELEGATING)
+        static Membership fromJson(String value) {
+            return valueOf(value.trim());
+        }
+    }
 
     Map<String, Long> shadowFields() {
         return Map.of("unit-price", unitPrice.longValue(), "quantity", quantity.longValue(),
