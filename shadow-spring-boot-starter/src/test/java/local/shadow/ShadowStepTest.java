@@ -23,7 +23,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -164,7 +163,7 @@ class ShadowStepTest {
                     assertThat(annotated.steps()).isEqualTo(explicit.steps()).hasSize(1);
                     assertThat(annotated.valueCounts()).isEqualTo(explicit.valueCounts());
                     assertThat(annotated.timeCounts()).isEqualTo(explicit.timeCounts());
-                    Check measured = annotated.steps().getFirst();
+                    Check measured = annotated.steps().get(0);
                     assertThat(measured.value()).isEqualTo(MISMATCH);
                     assertThat(measured.time()).isEqualTo(duration[1] == 16 ? REGRESSION : WITHIN_TOLERANCE);
                     assertThat(measured.timing()).isEqualTo(new Timing(duration[0] * 1_000_000, duration[1] * 1_000_000));
@@ -300,7 +299,7 @@ class ShadowStepTest {
             proxiedSteps.set(steps);
             CyclicBarrier bothRequests = new CyclicBarrier(2);
             var candidateThreads = ConcurrentHashMap.<Thread>newKeySet();
-            try (var callers = Executors.newFixedThreadPool(2)) {
+            try (var callers = TestExecutor.fixed(2)) {
                 for (int iteration = 0; iteration < 2; iteration++) {
                     var first = callers.submit(() -> concurrentRequest(shadow, steps, bothRequests, candidateTrace,
                             candidateThreads, "first"));

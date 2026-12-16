@@ -2,12 +2,12 @@ package local.shadow.boot;
 
 import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 
 import local.shadow.RemoteTrace.Health;
+import local.shadow.TestExecutor;
 import local.shadow.boot.RemoteCircuitBreaker.Settings;
 import local.shadow.boot.RemoteCircuitBreaker.State;
 import org.junit.jupiter.api.Test;
@@ -75,7 +75,7 @@ class RemoteCircuitBreakerTest {
         var start = new CountDownLatch(1);
         var attempted = new CountDownLatch(callers);
         var admissions = new AtomicInteger();
-        try (var executor = Executors.newFixedThreadPool(callers)) {
+        try (var executor = TestExecutor.fixed(callers)) {
             var calls = java.util.stream.IntStream.range(0, callers).mapToObj(index -> executor.submit(() -> {
                 assertThat(start.await(2, TimeUnit.SECONDS)).isTrue();
                 var permit = breaker.acquire();

@@ -17,7 +17,6 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Flow.Subscription;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
@@ -35,7 +34,7 @@ import org.springframework.beans.factory.HierarchicalBeanFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 
 public final class RemoteSource implements AutoCloseable, SmartInitializingSingleton {
-    private final HttpClient client;
+    private final ManagedHttpClient client;
     private final boolean prepareConnection;
     private final int preparationConnections;
     private final HttpConnectionPreparation preparation = new HttpConnectionPreparation();
@@ -97,7 +96,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
             });
             http.executor(httpIo);
         }
-        client = http.build();
+        client = new ManagedHttpClient(http.build());
         this.settings = settings;
         this.shadow = shadow;
         this.definition = definition;
@@ -110,7 +109,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
 
     private static ThreadPoolExecutor executor(int workers, int capacity, String prefix) {
         return new ThreadPoolExecutor(workers, workers, 0, TimeUnit.NANOSECONDS, new ArrayBlockingQueue<>(capacity),
-                Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false).name(prefix, 1).factory(),
+                RemoteThreads.factory(prefix),
                 new ThreadPoolExecutor.AbortPolicy());
     }
 
@@ -273,7 +272,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
             return decode(sendRequest(prepared.message().build(), transmission, attempts),
                     prepared.header(), contract, start);
         } catch (IOException failed) {
-            return transportFailure(failed, start);
+            return closed ? new Reply(null, Status.CLOSED, null) : transportFailure(failed, start);
         }
     }
 
@@ -296,7 +295,11 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
             }
             return;
         } catch (Throwable failure) {
-            completion.accept(null, failure);
+            if (closed) {
+                completion.accept(new Reply(null, Status.CLOSED, null), null);
+            } else {
+                completion.accept(null, failure);
+            }
             return;
         }
         completion.accept(closed ? new Reply(null, Status.CLOSED, null) : reply, null);
@@ -365,9 +368,9 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
     private Status replayFailure(HttpResponse<?> response) {
         if (externalContract != null && contractHeadersMatch(response)) {
             var reason = response.headers().allValues(RemoteWire.EXTERNAL_FAILURE);
-            if (reason.size() == 1 && reason.getFirst().startsWith("REPLAY_")) {
+            if (reason.size() == 1 && reason.get(0).startsWith("REPLAY_")) {
                 try {
-                    return Status.valueOf(reason.getFirst());
+                    return Status.valueOf(reason.get(0));
                 } catch (IllegalArgumentException invalid) {
                     return Status.REMOTE_PROTOCOL_FAILED;
                 }
@@ -405,17 +408,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
         if (sent == null) {
             return null;
         }
-        try {
-            return sent.get();
-        } catch (InterruptedException interrupted) {
-            sent.cancel(true);
-            throw interrupted;
-        } catch (ExecutionException failed) {
-            if (failed.getCause() instanceof IOException io) {
-                throw io;
-            }
-            throw new IllegalStateException("Remote HTTP dispatch failed", failed.getCause());
-        }
+        return ManagedHttpClient.await(sent);
     }
 
     private HttpResponse.BodyHandler<byte[]> bodyHandler(HttpRequest request) {
@@ -427,16 +420,12 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
     public void close() {
         closed = true;
         preparation.close();
-        client.shutdownNow();
-        if (httpIo == null) {
-            return;
-        }
         try {
-            client.awaitTermination(settings.timeout());
-        } catch (InterruptedException interrupted) {
-            Thread.currentThread().interrupt();
+            client.close();
         } finally {
-            httpIo.shutdownNow();
+            if (httpIo != null) {
+                httpIo.shutdownNow();
+            }
         }
     }
 

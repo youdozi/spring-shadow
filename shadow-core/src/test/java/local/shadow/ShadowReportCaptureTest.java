@@ -5,7 +5,6 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -48,7 +47,7 @@ class ShadowReportCaptureTest {
             collecting.countDown();
             assertTrue(finishCollection.await(5, TimeUnit.SECONDS));
             reports.add(report);
-        }); var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+        }); var callers = TestExecutor.cached()) {
             try {
                 assertEquals(0L, run(engine, remote, sampling, 0, (input, trace) -> input));
                 assertTrue(collecting.await(2, TimeUnit.SECONDS));
@@ -121,7 +120,7 @@ class ShadowReportCaptureTest {
         var sampling = new Shadow.Sampling(1.0, observation -> decisions.add(observation.admission()));
         var failure = new IOException("baseline");
         try (var engine = new Shadow(settings(dynamic), ValueComparator.DEEP_EQUALS, reports::add);
-             var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+             var callers = TestExecutor.cached()) {
             assertSame(failure, assertThrows(IOException.class, () ->
                     run(engine, false, sampling, 1, (input, trace) -> { throw failure; })));
             assertEquals(Shadow.Admission.SELECTED, decisions.remove());

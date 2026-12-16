@@ -26,19 +26,49 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up JDK 21
+      - name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: '21'
+          java-version: '17'
 
       - name: Set up Python 3.13
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
 
+      - name: Verify Java 17 libraries and Spring Boot 3 consumers
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/shadow-central-source"
+          bundle="$RUNNER_TEMP/shadow-compatibility.zip"
+          mkdir "$source"
+          git archive HEAD | tar -xf - -C "$source"
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          (
+            cd "$source"
+            python3 scripts/central/bundle.py prepare "$version"
+            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+              -Pcentral-release -pl shadow-core,shadow-spring-boot-starter -am clean verify
+            python3 scripts/central/bundle.py stage "$version" "$bundle"
+          )
+          python3 scripts/verify-compatibility.py "$bundle" --shadow-version "$version" \
+            --maven-settings .github/maven-settings.xml --boot 3.0.0 --boot 3.5.16
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Build and run Maven tests
-        run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
+        run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
+
+      - name: Verify the staged libraries with Spring Boot 4
+        run: |
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" --shadow-version "$version" \
+            --maven-settings .github/maven-settings.xml --boot 4.2.0
 
       - name: Test Maven Central publisher offline
         run: python3 -m unittest discover -s scripts/central -p 'test_*.py'

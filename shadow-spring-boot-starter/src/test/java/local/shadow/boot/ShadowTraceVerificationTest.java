@@ -15,7 +15,6 @@ import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CyclicBarrier;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -43,6 +42,7 @@ import local.shadow.Report;
 import local.shadow.ReportCollector;
 import local.shadow.Shadow;
 import local.shadow.ShadowStep;
+import local.shadow.TestExecutor;
 import local.shadow.Trace;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -220,7 +220,7 @@ class ShadowTraceVerificationTest {
                                 (input, trace) -> candidate.calculate(input.amount, trace, steps));
                 List<Callable<Request>> calls = IntStream.range(0, PER_RATE * RATES.length + UNRECORDED)
                         .mapToObj(index -> (Callable<Request>) () -> order(index, sdk.api, calculate)).toList();
-                try (var callers = Executors.newFixedThreadPool(RATES.length)) {
+                try (var callers = TestExecutor.fixed(RATES.length)) {
                     for (var future : callers.invokeAll(calls)) {
                         checked.add(future.get());
                     }
@@ -277,7 +277,7 @@ class ShadowTraceVerificationTest {
         }
         assertSame(previous, Context.current());
         assertEquals(1, decisions.size());
-        return new Request(order.amount, rate, recorded, parent.getSpanContext(), decisions.getFirst());
+        return new Request(order.amount, rate, recorded, parent.getSpanContext(), decisions.get(0));
     }
 
     private static ApplicationContextRunner runner() {
@@ -363,7 +363,7 @@ class ShadowTraceVerificationTest {
         if (evidence != null) {
             Path out = Files.createDirectories(Path.of(evidence));
             var lines = all.stream().map(Finished::row).sorted().collect(Collectors.toCollection(ArrayList::new));
-            lines.addFirst("traceId\tspanId\tparentSpanId\tparentRemote\tkind\tname\tprocess\terror");
+            lines.add(0, "traceId\tspanId\tparentSpanId\tparentRemote\tkind\tname\tprocess\terror");
             Files.write(out.resolve(mode.toLowerCase(Locale.ROOT) + "-spans.tsv"), lines);
             var csv = new ArrayList<String>();
             csv.add("mode,requested_rate,effective_probability,otel_policy,total,selected,completed,skipped,blocked,"
@@ -427,7 +427,7 @@ class ShadowTraceVerificationTest {
                                   String process) {
         var matches = tree.stream().filter(span -> span.name.equals(name) && span.parent.equals(parent)).toList();
         assertEquals(1, matches.size(), name + " must have parent " + parent);
-        var span = matches.getFirst();
+        var span = matches.get(0);
         assertEquals(kind, span.kind);
         assertEquals(remote, span.remote);
         assertEquals(process, span.process);
@@ -481,7 +481,7 @@ class ShadowTraceVerificationTest {
             SpanContext context = Span.current().getSpanContext();
             Capture previous = captures.putIfAbsent(amount,
                     new Capture(context.getTraceId(), context.getSpanId(), context.isSampled(),
-                            Thread.currentThread().threadId()));
+                            Thread.currentThread().getId()));
             assertNull(previous, "duplicate execution of synthetic input");
             return steps.price(amount) + trace.step("shipping", "private-repeat-key", () -> 0);
         }
@@ -490,6 +490,7 @@ class ShadowTraceVerificationTest {
     private static final class LocalSdk implements AutoCloseable {
         final LocalExporter sink;
         final OpenTelemetrySdk api;
+        final SdkTracerProvider provider;
 
         LocalSdk() {
             this("SOURCE");
@@ -497,14 +498,14 @@ class ShadowTraceVerificationTest {
 
         LocalSdk(String process) {
             sink = new LocalExporter(process);
-            var provider = SdkTracerProvider.builder().setSampler(Sampler.parentBased(Sampler.alwaysOn()))
+            provider = SdkTracerProvider.builder().setSampler(Sampler.parentBased(Sampler.alwaysOn()))
                     .addSpanProcessor(SimpleSpanProcessor.create(sink)).build();
             api = OpenTelemetrySdk.builder().setTracerProvider(provider).build();
         }
 
         @Override
         public void close() {
-            api.close();
+            provider.close();
             assertEquals(0, sink.unsafe.get(), "spans must not have payload, events or links");
         }
     }

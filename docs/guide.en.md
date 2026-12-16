@@ -44,6 +44,25 @@ The starter brings in `shadow-core` automatically. For a Java app without Spring
 
 For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
 
+## Compatibility
+
+Source builds of `shadow-core` and `shadow-spring-boot-starter` target Java 17. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
+
+| Spring Boot | Tested JDK | Isolated consumer |
+| --- | --- | --- |
+| 3.0.0 | 17 | Maven |
+| 3.0.13 | 17 | Maven, Gradle |
+| 3.1.12, 3.2.12, 3.3.13, 3.4.13 | 17 | Maven |
+| 3.5.16 | 17, 21, 25 | Maven (17, 21, 25), Gradle (17) |
+| 4.0.10, 4.1.3 | 17 | Maven |
+| 4.2.0 | 17, 21, 25 | Maven (17, 21, 25), Gradle (21) |
+
+Maven 3.9.12 and Gradle 8.14.3 repackaged and ran the order REST app against the staged library JARs and standalone POMs. Checks covered LOCAL, disabled Shadow, and REMOTE in separate JVMs. Each REMOTE run used the same Spring Boot and JDK versions on SOURCE and TARGET. The published Central 0.1.3 artifacts predate this work.
+
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.1.3` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+
+Spring Boot 3.x has reached the end of OSS support. For production, use a Spring Boot line still receiving security fixes and a JDK supported by that line. Spring Boot 3.5 has commercial support options. [Spring Boot 3.0 requirements](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 requirements](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring support policy](https://spring.io/support-policy/)
+
 ## How comparison works
 
 The starter is disabled by default. Set `shadow.enabled=true` to allow sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. When disabled, Shadow runs only AS-IS and leaves its step advisor and auto-proxy creator unregistered.

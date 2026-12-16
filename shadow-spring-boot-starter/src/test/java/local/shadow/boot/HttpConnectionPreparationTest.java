@@ -24,7 +24,7 @@ class HttpConnectionPreparationTest {
         var businessPorts = ConcurrentHashMap.<Integer>newKeySet();
         var invalid = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(Thread::startVirtualThread);
+        server.setExecutor(command -> RemoteThreads.daemon("test-http", command).start());
         server.createContext(HttpConnectionPreparation.PATH, exchange -> {
             try (exchange) {
                 ports.add(exchange.getRemoteAddress().getPort());
@@ -120,7 +120,7 @@ class HttpConnectionPreparationTest {
         var delayed = new CountDownLatch(1);
         var calls = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.setExecutor(command -> Thread.startVirtualThread(command));
+        server.setExecutor(command -> RemoteThreads.daemon("test-http", command).start());
         server.createContext(HttpConnectionPreparation.PATH, exchange -> {
             try (exchange) {
                 if (calls.incrementAndGet() > 1) {

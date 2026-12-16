@@ -4,7 +4,6 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
@@ -20,7 +19,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CandidateExecutionTest {
     @Test
     void restoresNestedAndConcurrentCandidateContexts() throws Exception {
-        try (var workers = Executors.newFixedThreadPool(2)) {
+        try (var workers = TestExecutor.fixed(2)) {
             var entered = new CountDownLatch(2);
             var local = workers.submit(() -> {
                 assertThrows(CandidateExecution.Blocked.class,
@@ -62,9 +61,9 @@ class CandidateExecutionTest {
         var cancelled = new CountDownLatch(1);
         try (var shadow = new Shadow(settings, ValueComparator.DEEP_EQUALS, reports::add,
                 true, null, AdaptiveSampling.DISABLED, null, Set.of(Boundary.DATABASE))) {
-            long caller = Thread.currentThread().threadId();
+            long caller = Thread.currentThread().getId();
             int original = shadow.compare("timeout", 1, (id, trace) -> {
-                assertEquals(caller, Thread.currentThread().threadId());
+                assertEquals(caller, Thread.currentThread().getId());
                 assertNull(CandidateExecution.currentMode());
                 return id;
             }, (id, trace) -> {

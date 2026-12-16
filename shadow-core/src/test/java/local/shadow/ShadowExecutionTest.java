@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -170,7 +169,7 @@ class ShadowExecutionTest {
             try {
                 assertEquals(3, invalidCapture(shadow, 0));
                 assertTrue(entered.await(4, TimeUnit.SECONDS));
-                try (var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+                try (var callers = TestExecutor.cached()) {
                     var calls = java.util.stream.IntStream.rangeClosed(1, 20)
                             .mapToObj(request -> callers.submit(() -> invalidCapture(shadow, request))).toList();
                     for (var call : calls) {
@@ -202,7 +201,7 @@ class ShadowExecutionTest {
         CountDownLatch release = new CountDownLatch(1);
         try (Shadow shadow = new Shadow(reportSettings(1, Duration.ofSeconds(2)),
                 ValueComparator.DEEP_EQUALS, reports::add);
-             var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+             var callers = TestExecutor.cached()) {
             var call = callers.submit(() -> shadow.compare("admitted", 7, (input, trace) -> {
                 entered.countDown();
                 assertTrue(release.await(4, TimeUnit.SECONDS));
@@ -426,7 +425,7 @@ class ShadowExecutionTest {
         CountDownLatch candidatesEntered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         try (Shadow shadow = shadow(2, 2, Duration.ofSeconds(5));
-             var callers = Executors.newVirtualThreadPerTaskExecutor()) {
+             var callers = TestExecutor.cached()) {
             var alpha = callers.submit(() -> isolatedCall(shadow, "alpha", active, peak, candidatesEntered, release));
             var beta = callers.submit(() -> isolatedCall(shadow, "beta", active, peak, candidatesEntered, release));
             try {
@@ -443,8 +442,8 @@ class ShadowExecutionTest {
             for (Report report : new Report[] {first, second}) {
                 assertEquals(COMPARED, report.status());
                 assertEquals(Report.Verdict.MATCH, report.finalCheck().value());
-                assertEquals(Report.Verdict.MATCH, report.steps().getFirst().value());
-                assertEquals("same-key", report.steps().getFirst().key().repeatKey());
+                assertEquals(Report.Verdict.MATCH, report.steps().get(0).value());
+                assertEquals("same-key", report.steps().get(0).key().repeatKey());
             }
         }
     }

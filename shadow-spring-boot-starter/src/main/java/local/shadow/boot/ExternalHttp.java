@@ -37,7 +37,7 @@ public final class ExternalHttp implements AutoCloseable {
 
     private final ExternalReplay.Settings settings;
     private final Map<String, Registration> registrations;
-    private final HttpClient client;
+    private final ManagedHttpClient client;
     private final HttpConnectionPreparation preparation = new HttpConnectionPreparation();
 
     public record Registration(String id, URI origin, Duration timeout, long minResponse, long maxResponse,
@@ -70,7 +70,7 @@ public final class ExternalHttp implements AutoCloseable {
         }
 
         boolean accepts(ResponseSnapshot snapshot) {
-            return responseSchema == null ? !snapshot.object() && accepts(snapshot.values().getFirst())
+            return responseSchema == null ? !snapshot.object() && accepts(snapshot.values().get(0))
                     : responseSchema.accepts(snapshot);
         }
 
@@ -88,8 +88,8 @@ public final class ExternalHttp implements AutoCloseable {
             }
         }
         this.registrations = Map.copyOf(byId);
-        client = registered.isEmpty() ? null : HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
-                .followRedirects(HttpClient.Redirect.NEVER).version(HttpClient.Version.HTTP_1_1).build();
+        client = registered.isEmpty() ? null : new ManagedHttpClient(HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
+                .followRedirects(HttpClient.Redirect.NEVER).version(HttpClient.Version.HTTP_1_1).build());
     }
 
     public Endpoint endpoint(String id) {
@@ -205,7 +205,7 @@ public final class ExternalHttp implements AutoCloseable {
                 if (registration.responseSchema() != null) {
                     response = registration.responseSchema().encode(snapshot);
                 } else if (registration.accepts(snapshot)) {
-                    response = utf8(Long.toString(snapshot.values().getFirst()));
+                    response = utf8(Long.toString(snapshot.values().get(0)));
                 } else {
                     throw CandidateExecution.replayFailure(Status.REPLAY_CONTRACT_MISMATCH);
                 }
@@ -242,7 +242,7 @@ public final class ExternalHttp implements AutoCloseable {
             var contentTypes = response.headers().allValues("Content-Type");
             var schema = registration.responseSchema();
             boolean json = schema == null ? contentTypes.equals(List.of(JSON)) : contentTypes.size() == 1
-                    && contentTypes.getFirst().matches("(?i)application/json(?:;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|\"utf-8\"))?");
+                    && contentTypes.get(0).matches("(?i)application/json(?:;[ \t]*charset[ \t]*=[ \t]*(?:utf-8|\"utf-8\"))?");
             if (response.statusCode() != 200 || !json
                     || !TRANSPORT_HEADERS.containsAll(response.headers().map().keySet().stream()
                     .map(name -> name.toLowerCase(Locale.ROOT)).toList())) {
@@ -295,7 +295,7 @@ public final class ExternalHttp implements AutoCloseable {
     public void close() {
         preparation.close();
         if (client != null) {
-            client.shutdownNow();
+            client.close();
         }
     }
 }

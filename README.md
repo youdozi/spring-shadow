@@ -17,7 +17,9 @@ Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE
 
 ## 설치
 
-JDK 21을 준비합니다. 예제는 Spring Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central의 Spring Shadow `0.1.3`을 추가합니다. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+현재 소스의 Core와 Starter는 Java 17을 대상으로 합니다. 스타터는 Maven에서 Boot 3.0.0까지 검증했습니다. 아래 Central 0.1.3 설치 예제는 Boot 4.2.0과 JDK 21을 사용합니다. [소스 호환표와 Maven·Gradle 적용법](docs/guide.ko.md#지원-환경)
+
+Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
@@ -537,10 +539,10 @@ RemoteContract quoteContract() {
 
 Linux에서 전체 Maven 빌드와 테스트, 주문 REST의 LOCAL·별도 JVM REMOTE 흐름(HTTP 200/400, 비교 비활성, TARGET 일시 정지·종료)을 검증합니다. 기존 주문 예제의 비교, 계약, 메서드·빈 바인딩과 검증 예제의 HTML 보고서 및 지표도 확인합니다.
 
-CI는 의존성을 Google Cloud의 Maven Central 미러에서 받습니다. 로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
+CI는 의존성을 Google Cloud의 Maven Central 미러에서 받습니다. Central용 JAR를 JDK 17에서 빌드하고 Boot 3.0.0·3.5.16은 JDK 17에서, Boot 4.2.0은 JDK 21에서 배포용 JAR를 실행해 확인합니다. Boot 4.2.0 리액터 및 예제 검증을 로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
 
 ```sh
-mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
+mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
 python3 order-rest-sample/scripts/verify-http.py
 python3 scripts/verify-local-shadow.py
 python3 scripts/verify-remote.py --warmup 2 --runs 5

@@ -1,6 +1,6 @@
 # Spring Boot Shadow 비교
 
-Java 21, Maven 3.6.3 이상, Spring Boot 4.2.0을 사용합니다. `shadow-core`는 Spring 없이 사용할 수 있고, `shadow-spring-boot-starter`는 Spring 설정, 프록시를 통한 구간 기록, 기본 수집기를 제공합니다. `order-sample`은 동일, 할인·포인트 상쇄, 배송 지연, 최종 금액 불일치 사례를 두 구간 기록 방식으로 각각 실행합니다.
+소스 예제의 기본 구성은 Java 17 이상, Maven 3.9 이상, Spring Boot 4.2.0입니다. 배포된 0.1.3과 소스 빌드의 요구 사항은 [지원 환경](docs/guide.ko.md#지원-환경)에서 확인하세요. `shadow-core`는 Spring 없이 사용할 수 있고, `shadow-spring-boot-starter`는 Spring 설정, 프록시를 통한 구간 기록, 기본 수집기를 제공합니다. `order-sample`은 동일, 할인·포인트 상쇄, 배송 지연, 최종 금액 불일치 사례를 두 구간 기록 방식으로 각각 실행합니다.
 
 ```sh
 mvn clean verify

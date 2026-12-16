@@ -2,7 +2,6 @@ package local.shadow.boot;
 
 import java.io.IOException;
 import java.net.URI;
-import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
@@ -29,7 +28,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
 
     HttpConnectionPreparation() {}
 
-    synchronized boolean start(HttpClient client, URI origin, Duration timeout, int connections, String authorization) {
+    synchronized boolean start(ManagedHttpClient client, URI origin, Duration timeout, int connections, String authorization) {
         if (connections < 1 || connections > MAX_CONNECTIONS) {
             throw new IllegalArgumentException("Invalid connection preparation count");
         }
@@ -38,8 +37,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
         }
         long start = System.nanoTime();
         result = new Result(Status.RUNNING, 0, 0);
-        worker = Thread.ofPlatform().daemon().inheritInheritableThreadLocals(false)
-                .name("shadow-http-prepare").unstarted(() -> prepare(client, origin.resolve(PATH),
+        worker = RemoteThreads.daemon("shadow-http-prepare", () -> prepare(client, origin.resolve(PATH),
                         timeout.compareTo(MAX_TIMEOUT) < 0 ? timeout : MAX_TIMEOUT, start, connections, authorization));
         worker.start();
         return true;
@@ -49,7 +47,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
         return result;
     }
 
-    private void prepare(HttpClient client, URI endpoint, Duration budget, long start,
+    private void prepare(ManagedHttpClient client, URI endpoint, Duration budget, long start,
                          int connections, String authorization) {
         Status status = Status.FAILED;
         int attempts = 0;

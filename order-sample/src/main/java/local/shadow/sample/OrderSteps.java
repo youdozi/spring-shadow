@@ -1,6 +1,5 @@
 package local.shadow.sample;
 
-import java.time.Duration;
 
 import local.shadow.Mode;
 import local.shadow.ShadowStep;
@@ -38,7 +37,7 @@ public class OrderSteps {
     static int shippingFor(int price, Scenario scenario) {
         if (scenario == Scenario.SLOW_SHIPPING) {
             try {
-                Thread.sleep(Duration.ofMillis(15));
+                Thread.sleep(15);
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
                 throw new IllegalStateException(interrupted);

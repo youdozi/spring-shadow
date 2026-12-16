@@ -53,7 +53,7 @@ class ShadowRemoteTimingTest {
                 assertEquals(0L, report.queueNanos());
                 assertEquals(300L, report.httpNanos());
                 assertEquals(new Timing(100, candidateTime), report.finalCheck().timing());
-                var step = report.steps().getFirst();
+                var step = report.steps().get(0);
                 assertEquals(new Timing(100, candidateTime), step.timing());
                 assertEquals(Verdict.DISABLED, step.value());
                 Verdict expected = candidateTime == 121 ? Verdict.REGRESSION : Verdict.WITHIN_TOLERANCE;
