@@ -236,6 +236,22 @@ mvn -pl shadow-spring-boot-starter -am \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
+### 기록·재생 피어 업그레이드와 롤백
+
+Spring Shadow `0.1.3`은 라이브러리 출시 버전입니다. 기록된 응답에 따라 전송 형식은 v1(정수), v2(평면 JSON 객체), v3(중첩 JSON과 배열), v4(문자열·소수·null 허용 규칙이 있는 확장 JSON)로 달라집니다. 공개 `0.1.3`은 이미 v4를 지원합니다. 현재 소스도 제품 버전을 `0.1.3`으로 표시할 수 있으므로 소스는 Git 커밋으로, 공개 JAR는 Maven 좌표와 체크섬으로 식별합니다.
+
+JDK 21, Maven 3.9 이상, Python 3, curl을 준비하고 소스 저장소 루트에서 실행합니다.
+
+```sh
+python3 scripts/verify-replay-compatibility.py
+```
+
+검증기는 Maven Central에서 [Core JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.3/shadow-core-0.1.3.jar)와 [Starter JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.3/shadow-spring-boot-starter-0.1.3.jar)를 받아 고정 SHA-256, 내장 Maven 좌표, JDK 21 바이트코드를 확인합니다. Spring Boot 4.2.0과 합성 루프백 서버를 사용해 공개 SOURCE → 현재 TARGET, 현재 SOURCE → 공개 TARGET을 별도 JVM으로 실행합니다. 각 전송 형식에서 원본 반환값과 HTTP 수신 내역, 재생 결과와 시간 비교 제외, 후보 HTTP 수신 0건을 확인합니다. JSON 버전·필드·제약이 다르면 동의 단계에서 비교를 거부하고 재생 POST를 보내지 않습니다.
+
+이 결과는 검증한 공통 계약과 한도를 유지하는 두 빌드 사이의 순차 업그레이드와 롤백에 적용됩니다. 버전이 섞여 있는 동안 작업과 응답 등록을 양쪽에서 맞추세요. 스키마 변경은 양쪽이 지원한 뒤 적용합니다. 비교가 거부되어도 원본 결과는 유지됩니다. 기록은 비교 단위로 메모리에 보관됩니다. 재시작 후 기록 복원, 다른 버전이나 JDK 조합, 등록한 HTTP 경계 밖의 부작용은 검증 범위 밖입니다.
+
+추가 시험 3건에는 확장 JSON 검증 묶음에 사용한 v4 이전의 `spring-shadow-nested-json-source.zip`이 필요합니다(SHA-256 `5a8b557935e0369d540081a49aeb7f9e35d049f24ad586caba95c275e6801aca`). 이 소스의 Maven 버전은 `0.1.0-SNAPSHOT`이고 TARGET의 재생 판독기는 v3까지 지원합니다. 보관본이 있다면 `--prior-v3-source /path/to/spring-shadow-nested-json-source.zip`을 추가해 빌드하고 실행하세요. 현재 SOURCE의 v3 기록을 당시 TARGET에서 재생하고, 이전 등록을 가진 TARGET에서 중첩·확장 계약을 거부하는지 검사합니다. 이 보관본은 공개 [v0.1.3 릴리스](https://github.com/youdozi/spring-shadow/releases/tag/v0.1.3)와 별개입니다.
+
 ## 주요 운영 설정
 
 | 설정 | 기본값과 확인할 점 |

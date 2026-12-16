@@ -236,6 +236,22 @@ mvn -pl shadow-spring-boot-starter -am \
   -Dsurefire.failIfNoSpecifiedTests=false test
 ```
 
+### Upgrade and rollback across replay peers
+
+Spring Shadow `0.1.3` is a library release. Replay v1 (integer), v2 (flat JSON object), v3 (nested JSON and arrays), and v4 (extended JSON with strings, decimals, or nullability) are wire formats selected from the recorded responses. The published `0.1.3` already supports v4. The current source build can also report product version `0.1.3`. Identify the source build by its Git commit and the published JARs by their Maven coordinates and checksums.
+
+From the source checkout, use JDK 21, Maven 3.9 or later, Python 3, and curl to run the compatibility check.
+
+```sh
+python3 scripts/verify-replay-compatibility.py
+```
+
+The verifier downloads the [Core JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.3/shadow-core-0.1.3.jar) and [Starter JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.3/shadow-spring-boot-starter-0.1.3.jar) from Maven Central and checks their pinned SHA-256, embedded coordinates, and JDK 21 bytecode. It runs the published SOURCE against the current TARGET and the current SOURCE against the published TARGET in separate JVMs with Spring Boot 4.2.0 and a synthetic loopback origin. For each wire format it checks the original return value and deliveries, the replay result and timing exclusion, and zero candidate deliveries. With mismatched JSON versions, fields, or constraints, consent rejects the comparison before a replay POST.
+
+This covers a rolling upgrade or rollback between these two builds when both peers retain the tested common contracts and limits. Keep the operation and response registrations aligned while versions are mixed. Apply a schema change after both peers support it. A refused comparison leaves the original result in place. Recordings are in memory for a comparison, so this check makes no claim about persistence across restarts, other version or JDK pairs, or side effects outside the registered HTTP boundary.
+
+Three additional tests require the historical `spring-shadow-nested-json-source.zip` from the pre-v4 Extended JSON verification bundle (SHA-256 `5a8b557935e0369d540081a49aeb7f9e35d049f24ad586caba95c275e6801aca`). Its reactor reports `0.1.0-SNAPSHOT` and its TARGET reader tops out at replay v3. If you have the archive, pass `--prior-v3-source /path/to/spring-shadow-nested-json-source.zip` to build and run it. These tests cover current v3 replay against that TARGET and rejection of nested or extended contracts against TARGETs with older registrations. The historical archive is separate from the public [v0.1.3 release](https://github.com/youdozi/spring-shadow/releases/tag/v0.1.3).
+
 ## Operational settings
 
 | Setting | Default and behavior |
