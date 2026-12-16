@@ -113,6 +113,51 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("CENTRAL_VERSION=1.2.3\n", output.getvalue())
         api.assert_not_called()
 
+    def test_main_ci_requires_the_official_workflow_and_exact_successful_attempt(self):
+        repository = {"full_name": release.REPOSITORY}
+        recovery = {
+            "id": 42, "run_attempt": 2, "event": "workflow_dispatch",
+            "display_title": f"Main CI recovery for {SHA}", "actor": {"id": 41898282},
+            "workflow_id": release.CI_WORKFLOW_ID, "path": release.CI_WORKFLOW,
+            "repository": repository, "head_repository": repository,
+            "head_branch": "main", "head_sha": SHA, "status": "completed", "conclusion": "success",
+            "html_url": "https://github.com/youdozi/spring-shadow/actions/runs/42",
+        }
+        push = {**recovery, "event": "push"}
+        cases = [
+            (push, None, "success", True, True),
+            (None, recovery, "success", True, True),
+            ({**push, "conclusion": "failure"}, recovery, "success", True, False),
+            (None, {**recovery, "actor": {"id": 9062428}}, "success", True, False),
+            (None, {**recovery, "display_title": f"Main CI recovery for {TAG_SHA}"}, "success", True, False),
+            (None, {**recovery, "head_sha": TAG_SHA}, "success", True, False),
+            (None, {**recovery, "head_branch": "branch"}, "success", True, False),
+            (None, {**recovery, "head_repository": {"full_name": "fork/spring-shadow"}}, "success", True, False),
+            (None, {**recovery, "workflow_id": 123}, "success", True, False),
+            (None, {**recovery, "path": ".github/workflows/other.yml"}, "success", True, False),
+            (None, {**recovery, "conclusion": "cancelled"}, "success", True, False),
+            (None, recovery, "skipped", True, False),
+            (None, recovery, "success", False, False),
+        ]
+        for index, (push_run, dispatch, job, on_main, eligible) in enumerate(cases):
+            responses = {
+                f"/compare/{SHA}...main?per_page=1": {
+                    "status": "ahead" if on_main else "diverged", "merge_base_commit": {"sha": SHA},
+                },
+                f"/actions/workflows/{release.CI_WORKFLOW_ID}/runs?branch=main&head_sha={SHA}&event=push&per_page=1":
+                    {"workflow_runs": [push_run] if push_run else []},
+                f"/actions/workflows/{release.CI_WORKFLOW_ID}/runs?branch=main&head_sha={SHA}"
+                "&event=workflow_dispatch&per_page=100":
+                    {"workflow_runs": [dispatch] if dispatch else []},
+                "/actions/runs/42/attempts/2/jobs": {"jobs": [{"name": "Regression tests", "conclusion": job}]},
+            }
+            with self.subTest(case=index), patch.object(release, "github", side_effect=responses.__getitem__):
+                if eligible:
+                    release.verify_main_and_ci(SHA)
+                else:
+                    with self.assertRaises(ValueError):
+                        release.verify_main_and_ci(SHA)
+
     def test_publisher_requires_official_release_run_and_artifact_digest(self):
         run = {"id": 42, "run_attempt": 2, "head_sha": SHA, "workflow_id": 3,
                "path": release.BUILD_WORKFLOW, "head_repository": {"full_name": release.REPOSITORY},
