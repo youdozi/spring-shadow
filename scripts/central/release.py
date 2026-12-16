@@ -21,6 +21,7 @@ BUILD_WORKFLOW = ".github/workflows/central-build.yml"
 SHA = re.compile(r"[a-f0-9]{40}")
 RETRYABLE = {408, 500, 502, 503, 504}
 RATE_LIMIT_WAIT_SECONDS = 60
+RELEASE_POLL_DELAYS = (1, 2, 4, 8, 16)
 HTTP_DATE = re.compile(
     r"(?:[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"
     r"|[A-Za-z]+, [0-9]{2}-[A-Za-z]{3}-(?P<short_year>[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"
@@ -137,14 +138,32 @@ def require(condition, message):
         raise ValueError(message)
 
 
-def verify_release(release_id, sha):
-    release = github(f"/releases/{int(release_id)}")
-    require(not release["draft"] and not release["prerelease"] and release["published_at"],
-            "Expected a published, stable GitHub release")
+def verify_release(release_id, sha, *, wait_for_publication=False):
+    require(type(release_id) is int and release_id > 0, "Invalid GitHub release ID")
+    require(SHA.fullmatch(sha), "Invalid source commit")
+    delays = RELEASE_POLL_DELAYS if wait_for_publication else ()
+    for delay in (*delays, None):
+        try:
+            release = github(f"/releases/{release_id}")
+        except urllib.error.HTTPError as error:
+            if error.code != 404 or delay is None:
+                raise
+        else:
+            require(release["id"] == release_id and release["prerelease"] is False,
+                    "Expected the requested stable GitHub release")
+            require(type(release["draft"]) is bool and type(release.get("immutable")) is bool,
+                    "GitHub release API did not return boolean draft and immutable states")
+            if (release["draft"] is False and release["immutable"] is True
+                    and isinstance(release["published_at"], str) and release["published_at"]):
+                break
+            require(delay is not None, "GitHub did not confirm a published, immutable release")
+        print(f"Waiting {delay}s for GitHub to confirm published immutable release {release_id}.", flush=True)
+        time.sleep(delay)
+
     tag = release["tag_name"]
     require(tag.startswith("v") and VERSION.fullmatch(tag[1:]), "Expected a stable vX.Y.Z release tag")
     ref = github(f"/git/ref/tags/{tag}")["object"]
-    require(ref["type"] == "tag", "Expected an annotated release tag")
+    require(ref["type"] == "tag" and SHA.fullmatch(ref["sha"]), "Expected an annotated release tag")
     annotated = github(f"/git/tags/{ref['sha']}")
     require(annotated["tag"] == tag and annotated["object"]["type"] == "commit"
             and annotated["object"]["sha"] == sha, "The release tag must point directly to the workflow commit")
@@ -182,7 +201,7 @@ def build():
     release_id = os.environ.get("RELEASE_ID", "")
     if os.environ["GITHUB_EVENT_NAME"] == "release":
         verify_main_and_ci(sha)
-        tag = verify_release(int(release_id), sha)
+        tag = verify_release(int(release_id), sha, wait_for_publication=True)
         require(os.environ["GITHUB_REF"] == f"refs/tags/{tag}" and tag == f"v{version}",
                 "Release ref, tag and root POM version differ")
     else:
@@ -192,31 +211,36 @@ def build():
     write_values(sha, tag, release_id)
 
 
-def publish():
+def verify_build():
     event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
-    run = event["workflow_run"]
+    source = event["workflow_run"]
+    run_id, attempt = int(source["id"]), int(source["run_attempt"])
+    run = github(f"/actions/runs/{run_id}/attempts/{attempt}")
     workflow = github("/actions/workflows/central-build.yml")
     require(
-        event["action"] == "completed" and run["workflow_id"] == workflow["id"]
+        event["action"] == "completed" and run["id"] == run_id and run["run_attempt"] == attempt
+        and run["head_sha"] == source["head_sha"] and run["workflow_id"] == workflow["id"]
         and run["path"] == BUILD_WORKFLOW and run["head_repository"]["full_name"] == REPOSITORY
-        and run["event"] == "release" and run["conclusion"] == "success",
+        and run["event"] == "release" and run["status"] == "completed" and run["conclusion"] == "success",
         "Publisher requires a successful release run of the official build workflow",
     )
     sha = run["head_sha"]
     verify_main_and_ci(sha)
-    name = re.compile(rf"central-unsigned-{int(run['run_attempt'])}-([1-9][0-9]*)\.zip")
-    artifacts = github(f"/actions/runs/{int(run['id'])}/artifacts?per_page=100")
+    name = re.compile(rf"central-unsigned-{attempt}-([1-9][0-9]*)\.zip")
+    artifacts = github(f"/actions/runs/{run_id}/artifacts?per_page=100")
     require(artifacts["total_count"] <= 100, "Too many build artifacts to verify")
     selected = [item for item in artifacts["artifacts"] if name.fullmatch(item["name"]) and not item["expired"]]
     require(len(selected) == 1, "Expected one unsigned bundle for the completed build attempt")
     artifact = selected[0]
+    require(re.fullmatch(r"sha256:[a-f0-9]{64}", artifact.get("digest") or ""),
+            "The unsigned bundle needs a SHA-256 digest from GitHub Actions")
     release_id = int(name.fullmatch(artifact["name"])[1])
     tag = verify_release(release_id, sha)
     require(run["head_branch"] in (None, tag), "Source run tag differs from the published release")
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         output.write(f"artifact_id={int(artifact['id'])}\nartifact_name={artifact['name']}\n")
-    write_values(sha, tag, release_id)
+        output.write(f"sha={sha}\nversion={tag[1:]}\nrelease_id={release_id}\n")
 
 
 if __name__ == "__main__":
-    {"build": build, "publish": publish}[sys.argv[1]]()
+    {"build": build, "verify-build": verify_build}[sys.argv[1]]()
