@@ -1,7 +1,10 @@
 package local.shadow.boot;
 
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.InetSocketAddress;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -222,10 +225,33 @@ class NestedJsonReplayTest {
                         byte[] oversized = frame.clone();
                         ByteBuffer.wrap(oversized).putShort(oversized.length - Long.BYTES - Short.BYTES, (short) 1025);
                         var client = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY).build();
-                        assertThat(client.send(request.copy().method("HEAD", HttpRequest.BodyPublishers.noBody()).build(),
-                                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(204);
-                        assertThat(client.send(request.copy().POST(HttpRequest.BodyPublishers.ofByteArray(frame)).build(),
-                                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(412);
+                        try (var socket = new Socket("127.0.0.1", port)) {
+                            socket.setSoTimeout(2000);
+                            String headers = "Host: 127.0.0.1:" + port + "\r\n"
+                                    + "Authorization: Bearer " + token + "\r\n"
+                                    + "Content-Type: " + RemoteWire.CONTENT_TYPE + "\r\n"
+                                    + RemoteWire.EXTERNAL_CONTRACT + ": " + external.remoteIdentity() + "\r\n"
+                                    + RemoteWire.EXTERNAL_OPERATION + ": " + CONTRACT.operation() + "\r\n"
+                                    + RemoteWire.EXTERNAL_OPERATION_CONTRACT + ": " + CONTRACT.externalIdentity() + "\r\n";
+                            var wire = socket.getOutputStream();
+                            wire.write(utf8("HEAD " + RemoteWire.EXTERNAL_PATH + " HTTP/1.1\r\n" + headers + "\r\n"));
+                            wire.flush();
+                            var response = new BufferedReader(new InputStreamReader(socket.getInputStream(), StandardCharsets.US_ASCII));
+                            assertThat(response.readLine()).startsWith("HTTP/1.1 204 ");
+                            String line;
+                            do {
+                                line = response.readLine();
+                                assertThat(line).isNotNull();
+                            } while (!line.isEmpty());
+                            wire.write(utf8("POST " + RemoteWire.EXTERNAL_PATH + " HTTP/1.1\r\n" + headers
+                                    + "Content-Length: " + frame.length + "\r\n\r\n"));
+                            wire.write(frame);
+                            wire.flush();
+                            assertThat(response.readLine()).as("POST response on the consent connection")
+                                    .startsWith("HTTP/1.1 412 ");
+                        }
+                        assertThat(client.send(request.copy().method("HEAD", HttpRequest.BodyPublishers.ofByteArray(frame)).build(),
+                                HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(400);
                         assertThat(client.send(request.copy().POST(HttpRequest.BodyPublishers.ofByteArray(oversized)).build(),
                                 HttpResponse.BodyHandlers.discarding()).statusCode()).isEqualTo(400);
                         assertThat(context.getBean(MeterRegistry.class).get("shadow.remote.target.replay.peak").gauge().value())

@@ -114,8 +114,7 @@ final class RemoteTarget implements AutoCloseable {
                 reject(exchange, 405);
                 return;
             }
-            if (exchange.getRequestHeaders().containsKey("Transfer-Encoding")
-                    || !exchange.getRequestHeaders().getOrDefault("Content-Length", List.of("0")).equals(List.of("0"))) {
+            if (!readEmptyHead(exchange)) {
                 reject(exchange, 400);
                 return;
             }
@@ -179,6 +178,10 @@ final class RemoteTarget implements AutoCloseable {
                 externalOperation = registered.contract().operation();
             }
             if (negotiation) {
+                if (!readEmptyHead(exchange)) {
+                    reject(exchange, 400);
+                    return;
+                }
                 responseContracts(exchange);
                 reject(exchange, 204);
                 return;
@@ -271,6 +274,16 @@ final class RemoteTarget implements AutoCloseable {
                 replays.complete(id);
             }
         }
+    }
+
+    private static boolean readEmptyHead(HttpExchange exchange) throws IOException {
+        var headers = exchange.getRequestHeaders();
+        if (headers.containsKey("Transfer-Encoding")
+                || !headers.getOrDefault("Content-Length", List.of("0")).equals(List.of("0"))) {
+            return false;
+        }
+        // Older JDK HTTP servers close a HEAD connection unless the request stream reached EOF.
+        return exchange.getRequestBody().read() == -1;
     }
 
     private void responseContracts(HttpExchange exchange) {
