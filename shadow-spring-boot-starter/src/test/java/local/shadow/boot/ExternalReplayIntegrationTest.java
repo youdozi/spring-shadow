@@ -42,9 +42,16 @@ import local.shadow.ReportCollector;
 import local.shadow.Shadow;
 import local.shadow.TestExecutor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.logging.LogLevel;
+import org.springframework.boot.logging.LoggingSystem;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -547,6 +554,60 @@ class ExternalReplayIntegrationTest {
                 peer.stop(0);
             }
             ledger.verify(payables);
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {503, 200})
+    @ExtendWith(OutputCaptureExtension.class)
+    void failedReplayPostReportsSafeDiagnosticsWithoutResending(int status, CapturedOutput log) throws Exception {
+        try (var ledger = new Ledger()) {
+            var reports = new LinkedBlockingQueue<Report>();
+            var requests = new ConcurrentLinkedQueue<String>();
+            var order = new Order(610, Scenario.SAME);
+            var peer = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            peer.createContext(RemoteWire.EXTERNAL_PATH, exchange -> {
+                try (exchange) {
+                    requests.add(exchange.getRequestMethod());
+                    exchange.getRequestBody().transferTo(java.io.OutputStream.nullOutputStream());
+                    if ("HEAD".equals(exchange.getRequestMethod())) {
+                        exchange.getResponseHeaders().set(RemoteWire.EXTERNAL_CONTRACT,
+                                exchange.getRequestHeaders().getFirst(RemoteWire.EXTERNAL_CONTRACT));
+                        exchange.sendResponseHeaders(204, -1);
+                    } else {
+                        exchange.getResponseHeaders().set("Connection", "close");
+                        exchange.sendResponseHeaders(status, status == 200 ? 16 : -1);
+                        if (status == 200) {
+                            exchange.getResponseBody().write(1);
+                        }
+                    }
+                }
+            });
+            var logging = LoggingSystem.get(getClass().getClassLoader());
+            String logger = RemoteSource.class.getName();
+            var previous = logging.getLoggerConfiguration(logger);
+            peer.start();
+            try {
+                logging.setLogLevel(logger, LogLevel.DEBUG);
+                runner(ledger.origin(), reports, "SOURCE", peer.getAddress().getPort(), true, 16, 4096)
+                        .withPropertyValues("shadow.timeout=4s").run(source -> {
+                            var calculation = orderSource(source.getBean(RemoteSource.class),
+                                    endpoint(source.getBean(ExternalHttp.class)));
+                            long value = calculation.compare(order);
+                            verify(next(reports), Status.REMOTE_TRANSPORT_FAILED, true, false);
+                            ledger.verify(List.of(new Payable(order, value)));
+                            assertThat(reports).isEmpty();
+                        });
+                assertThat(requests).containsExactly("HEAD", "POST");
+                assertThat(log.getAll()).contains("Shadow remote HTTP failure stage=POST status=" + status)
+                        .doesNotContain(testToken());
+                if (status == 200) {
+                    assertThat(log.getAll()).contains("status=200 exception=java.io.IOException");
+                }
+            } finally {
+                logging.setLogLevel(logger, previous == null ? null : previous.getConfiguredLevel());
+                peer.stop(0);
+            }
         }
     }
 

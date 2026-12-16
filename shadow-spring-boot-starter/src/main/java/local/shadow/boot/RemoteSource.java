@@ -21,6 +21,7 @@ import java.util.concurrent.Flow.Subscription;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.LongAdder;
 import java.util.function.BiConsumer;
 import java.util.function.Function;
@@ -30,10 +31,14 @@ import local.shadow.RemoteTrace.Reply;
 import local.shadow.Report.Status;
 import local.shadow.Shadow;
 import local.shadow.boot.ShadowAutoConfiguration.ShadowMetrics;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.HierarchicalBeanFactory;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 
 public final class RemoteSource implements AutoCloseable, SmartInitializingSingleton {
+    private static final Logger LOG = LoggerFactory.getLogger(RemoteSource.class);
+
     private final ManagedHttpClient client;
     private final boolean prepareConnection;
     private final int preparationConnections;
@@ -381,11 +386,37 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
 
     private HttpResponse<byte[]> sendRequest(HttpRequest request, RemoteTrace.Transmission transmission,
                                              LongAdder attempts) throws IOException, InterruptedException {
+        var handler = bodyHandler(request);
+        if (!LOG.isDebugEnabled()) {
+            return dispatch(request, handler, transmission, attempts);
+        }
+        var status = new AtomicInteger();
+        try {
+            var response = dispatch(request, info -> {
+                status.set(info.statusCode());
+                return handler.apply(info);
+            }, transmission, attempts);
+            if (response != null && response.statusCode() != ("HEAD".equals(request.method()) ? 204 : 200)) {
+                LOG.debug("Shadow remote HTTP failure stage={} status={}", request.method(), response.statusCode());
+            }
+            return response;
+        } catch (IOException | InterruptedException | RuntimeException failure) {
+            Throwable cause = failure.getCause();
+            LOG.debug("Shadow remote HTTP failure stage={} status={} exception={} cause={}", request.method(),
+                    status.get() == 0 ? "unavailable" : status.get(), failure.getClass().getName(),
+                    cause == null ? "unavailable" : cause.getClass().getName());
+            throw failure;
+        }
+    }
+
+    private HttpResponse<byte[]> dispatch(HttpRequest request, HttpResponse.BodyHandler<byte[]> handler,
+                                          RemoteTrace.Transmission transmission, LongAdder attempts)
+            throws IOException, InterruptedException {
         if (transmission == null) {
             if (attempts != null) {
                 attempts.increment();
             }
-            return client.send(request, bodyHandler(request));
+            return client.send(request, handler);
         }
         if (asyncHttp) {
             // Keep the admission gate free while the dedicated worker waits for the response.
@@ -397,13 +428,13 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
             }) == null) {
                 return null;
             }
-            return client.send(request, bodyHandler(request));
+            return client.send(request, handler);
         }
         var sent = transmission.begin(() -> {
             if (attempts != null) {
                 attempts.increment();
             }
-            return client.sendAsync(request, bodyHandler(request));
+            return client.sendAsync(request, handler);
         });
         if (sent == null) {
             return null;
