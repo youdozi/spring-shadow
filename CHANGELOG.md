@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.1.3 - 2026-12-16
+
+### Changed
+
+- Maven Central publication requires a stable, immutable GitHub release. The workflow rechecks the release before entering the publishing environment and again before upload.
+- Updated the reactor version, Korean and English installation instructions, sample commands, and verification scripts to 0.1.3.
+
 ## 0.1.2 - 2026-12-16
 
 ### Fixed
