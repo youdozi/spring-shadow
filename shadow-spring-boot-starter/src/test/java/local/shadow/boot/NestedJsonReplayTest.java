@@ -51,6 +51,7 @@ import static local.shadow.boot.ExternalReplayIntegrationTest.fork;
 import static local.shadow.boot.ExternalReplayIntegrationTest.next;
 import static local.shadow.boot.ExternalReplayIntegrationTest.runner;
 import static local.shadow.boot.ExternalReplayIntegrationTest.stop;
+import static local.shadow.boot.ExternalReplayIntegrationTest.testClasspath;
 import static local.shadow.boot.ExternalReplayIntegrationTest.verify;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -76,14 +77,19 @@ class NestedJsonReplayTest {
 
     @Test
     void separateSourceAndTargetJvmsMatchTheLedgerAndDenyDifferentContracts() throws Exception {
+        verifyRemoteOrders(testClasspath(), testClasspath());
+    }
+
+    void verifyRemoteOrders(String sourceClasspath, String targetClasspath) throws Exception {
         try (var ledger = new Ledger()) {
             String token = UUID.randomUUID().toString().replace("-", "");
             Path targetLog = output.resolve("target.log");
-            Process target = fork(NestedJsonReplayTest.class, targetLog, token, "TARGET", ledger.origin().toString(), "0");
+            Process target = fork(targetClasspath, NestedJsonReplayTest.class, targetLog, token,
+                    "TARGET", ledger.origin().toString(), "0");
             try {
                 int port = awaitTarget(target, targetLog);
                 Path sourceLog = output.resolve("source.log");
-                Process source = fork(NestedJsonReplayTest.class, sourceLog, token, "SOURCE", ledger.origin().toString(),
+                Process source = fork(sourceClasspath, NestedJsonReplayTest.class, sourceLog, token, "SOURCE", ledger.origin().toString(),
                         Integer.toString(port));
                 try {
                     assertThat(source.waitFor(40, TimeUnit.SECONDS)).isTrue();

@@ -81,14 +81,14 @@ class ExternalReplayIntegrationTest {
 
     @Test
     void remoteOrdersReplayOverHttpBetweenIndependentSpringBootJvms() throws Exception {
-        verifyRemoteOrders(testClasspath(), "REMOTE");
+        verifyRemoteOrders(testClasspath(), testClasspath(), "REMOTE");
         String previous = System.getProperty("shadow.test.scalar.targetClasspath");
         if (previous != null) {
-            verifyRemoteOrders(previous, "SCALARV1");
+            verifyRemoteOrders(testClasspath(), previous, "SCALARV1");
         }
     }
 
-    private void verifyRemoteOrders(String targetClasspath, String label) throws Exception {
+    void verifyRemoteOrders(String sourceClasspath, String targetClasspath, String label) throws Exception {
         try (var ledger = new Ledger()) {
             String token = UUID.randomUUID().toString().replace("-", "");
             Path targetLog = output.resolve("target.log");
@@ -97,7 +97,7 @@ class ExternalReplayIntegrationTest {
             try {
                 int port = awaitTarget(target, targetLog);
                 Path sourceLog = output.resolve("source.log");
-                Process source = fork(ExternalReplayIntegrationTest.class, sourceLog, token,
+                Process source = fork(sourceClasspath, ExternalReplayIntegrationTest.class, sourceLog, token,
                         "SOURCE", ledger.origin().toString(), Integer.toString(port), "true", "16", "4096");
                 try {
                     assertThat(source.waitFor(45, TimeUnit.SECONDS)).isTrue();
@@ -786,7 +786,7 @@ class ExternalReplayIntegrationTest {
         return fork(testClasspath(), fixture, log, token, arguments);
     }
 
-    private static String testClasspath() {
+    static String testClasspath() {
         return System.getProperty("surefire.test.class.path", System.getProperty("java.class.path"));
     }
 
