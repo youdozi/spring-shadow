@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.1.1 - 2026-12-16
+
+### Added
+
+- GitHub Actions builds, signs, and automatically publishes the Core and Starter packages and checks their availability on Maven Central.
+- Korean and English installation instructions for Maven and Gradle using the `io.github.youdozi` group ID. Source builds continue to use `local.shadow`.
+
+### Changed
+
+- Updated the reactor, sample commands, and verification scripts to use version 0.1.1.
+
 ## 0.1.0 - 2026-12-15
 
 First GitHub source release. Requires JDK 21 and Maven 3.9 or later. The starter uses Spring Boot 4.2.0. Install the `local.shadow` artifacts from source for use in a separate Maven project. For 0.x compatibility and REMOTE upgrade rules, see the [versioning policy](docs/versioning.md).

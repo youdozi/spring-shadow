@@ -17,13 +17,13 @@ Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-B
 
 ## Install
 
-Use JDK 21. The examples use Spring Boot 4.2.0. For a Spring Boot app, add Spring Shadow `0.1.0` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
+Use JDK 21. The examples use Spring Boot 4.2.0. For a Spring Boot app, add Spring Shadow `0.1.1` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.1.0</version>
+    <version>0.1.1</version>
 </dependency>
 ```
 
@@ -37,7 +37,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.1.0")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.1.1")
 }
 ```
 
@@ -49,23 +49,23 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.1.0'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.1.1'
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.1.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.0/shadow-spring-boot-starter-0.1.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.0/shadow-core-0.1.0.pom)
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.1.1` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.1/shadow-spring-boot-starter-0.1.1.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.1/shadow-core-0.1.1.pom)
 
 To build a separate app from Central and send its first request, follow [Connect the order services](#connect-the-order-services) and [LOCAL](#local).
 
 ### Build from a local checkout
 
-To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.1.0` in that app. The checkout uses the `local.shadow` Maven group ID.
+To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.1.1` in that app. The checkout uses the `local.shadow` Maven group ID.
 
 You can also build and run the bundled REST sample directly from the checkout root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.1.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.1.1.jar
 ```
 
 ## Connect the order services
@@ -99,7 +99,7 @@ Create a separate directory named `shadow-quote` with the files below. When a me
         <dependency>
             <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.1.0</version>
+            <version>0.1.1</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>

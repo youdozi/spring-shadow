@@ -1,6 +1,6 @@
 # Spring Shadow release procedure
 
-Spring Shadow `0.1.0` is available from GitHub and Maven Central. See the [versioning policy](versioning.md) and [changelog](../CHANGELOG.md).
+Spring Shadow `0.1.1` is available from GitHub and Maven Central. See the [versioning policy](versioning.md) and [changelog](../CHANGELOG.md).
 
 ## Maven Central publishing
 
