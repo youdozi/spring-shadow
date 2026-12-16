@@ -25,6 +25,10 @@ Spring Shadow `0.1.1` is available from GitHub and Maven Central. See the [versi
 
 ### Recover a stopped publication
 
+The publisher retries HTTP 429 during the public Maven Central HEAD checks before upload and during propagation, and during the read-only Portal deployment status POST. Each request gets at most three attempts including the first. The Central checks share up to 60 seconds of 429 retry sleep per publisher invocation. GitHub API reads also honor 429 with up to three attempts and a separate 60-second retry sleep budget per request. The logs show the host, method, wait and next attempt or stop reason. The client honors `Retry-After` in seconds or as an HTTP date and falls back to exponential backoff with jitter when the header is missing or invalid. When the requested delay exceeds the remaining budget or the attempts run out, wait for the rate limit to clear before resuming the publication. A stop during the pre-upload checks occurs before a new upload record is created.
+
+The bundle upload is attempted once. The Publisher API gives no guarantee that an upload returning 429 was rejected before deployment creation, so handle it as an ambiguous upload and recover through the existing record.
+
 The publisher skips a fully available version and stops if only part of it is public. A rerun with a recorded Portal deployment ID resumes status checks for the same upload. For an ambiguous upload with no recorded ID, check the workflow log and look for `spring-shadow-X.Y.Z` in [Central Portal Deployments](https://central.sonatype.com/publishing/deployments). The GitHub `maven-central-upload-record` prevents another automatic upload. If you recover the matching Portal ID, an administrator can append a GitHub deployment status with the description `Portal deployment <UUID>` to that record, then rerun the publisher to verify it. For a partial publication or an unresolved upload, keep the record and resolve the deployment with Sonatype before choosing how to proceed.
 
 ## Maven Central 배포
@@ -34,6 +38,10 @@ The publisher skips a fully available version and stops if only part of it is pu
 3. 게시 워크플로는 `main`에서 실행되며 릴리스·태그·CI·빌드 산출물을 다시 확인합니다. 환경 검토자를 지정했다면 배포를 승인합니다. Central에는 `io.github.youdozi:shadow-core`와 `io.github.youdozi:shadow-spring-boot-starter`만 POM, MIT 고지, 소스, Javadoc, 서명, 체크섬과 함께 한 번에 제출합니다. 워크플로에서 Portal 상태와 두 모듈의 공개 저장소 반영을 확인합니다.
 
 `maven-central` 환경에서 `main` 브랜치만 허용하세요. 독립 승인자가 있다면 필수 검토자로 지정하고 자기 승인을 막으세요. 신뢰할 수 있는 관리자만 `main`을 수정할 수 있게 하고 GitHub 릴리스 불변성도 활성화하세요. Central Portal에서 `io.github.youdozi`를 인증하고 발행 권한이 있는 토큰을 준비하세요. 서명용 OpenPGP 공개키를 지원 키 서버에 등록하고, 위 표의 환경 시크릿 네 개와 변수 `CENTRAL_GPG_FINGERPRINT`를 설정하세요.
+
+업로드 전과 공개 반영 확인 중의 Maven Central HEAD 요청, Portal 배포 상태 조회 POST가 HTTP 429를 받으면 최초 요청을 포함해 요청당 최대 세 번 시도합니다. Central 조회에 쓰는 429 재시도 대기 시간은 게시 실행 한 번에 합계 60초로 제한합니다. GitHub API 읽기에도 최대 세 번을 적용하며 대기 시간은 각 요청에 60초씩 따로 적용합니다. `Retry-After`가 초 또는 HTTP 날짜로 오면 그만큼 기다립니다. 헤더가 없거나 잘못된 경우에는 지수적으로 늘어나는 대기 시간에 무작위 편차를 적용합니다. 로그에서 대기 시간과 다음 시도 또는 중단 원인을 확인할 수 있습니다. 서버가 요구한 대기가 남은 한도를 넘거나 시도 횟수를 모두 쓰면 제한이 해제된 뒤 게시를 재개하세요. 업로드 전 조회에서 중단되면 새 업로드 기록은 생성되기 전입니다.
+
+번들 업로드는 한 번만 시도합니다. Portal API는 업로드 응답이 429여도 배포가 생성되지 않았다고 보장하지 않으므로 아래 절차로 기존 기록을 확인하세요.
 
 두 모듈이 이미 모두 공개됐다면 건너뜁니다. 일부만 공개됐거나 업로드 응답을 받지 못했다면 Central Portal의 `spring-shadow-X.Y.Z` 배포 기록을 먼저 확인하세요. 확인된 배포 ID가 GitHub 기록에 있으면 다시 실행할 때 그 배포의 상태를 확인합니다. ID를 찾았지만 GitHub에 기록되지 않았다면 관리자가 해당 `maven-central-upload-record`에 `Portal deployment <UUID>` 설명으로 배포 상태를 추가한 뒤 재실행할 수 있습니다. 일부만 공개됐거나 결과가 불분명한 경우에는 기록을 유지하고 Sonatype에서 배포 상태를 확인하세요.
 

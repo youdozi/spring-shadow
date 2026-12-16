@@ -39,6 +39,9 @@ jobs:
       - name: Build and run Maven tests
         run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml clean verify
 
+      - name: Test Maven Central publisher offline
+        run: python3 -m unittest discover -s scripts/central -p 'test_*.py'
+
       - name: Verify order REST in LOCAL and REMOTE
         run: python3 order-rest-sample/scripts/verify-http.py
 

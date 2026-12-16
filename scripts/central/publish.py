@@ -8,7 +8,7 @@ import uuid
 from pathlib import Path
 
 from bundle import GROUP, candidates
-from release import github, request, require, verify_release
+from release import RateLimitBudget, github, request, require, verify_release
 
 PORTAL = "https://central.sonatype.com/api/v1/publisher"
 MAVEN = "https://repo.maven.apache.org/maven2"
@@ -16,14 +16,15 @@ RECORD_ENVIRONMENT = "maven-central-upload-record"
 DEPLOYMENT_NAME = "spring-shadow-{version}"
 
 
-def published_files(version):
+def published_files(version, rate_limit):
     present = []
     missing = []
     for _, _, filename in candidates(version):
         for extension in ("", ".asc", ".md5", ".sha1"):
             path = filename + extension
             try:
-                request(f"{MAVEN}/{path}", method="HEAD", headers={"Cache-Control": "no-cache"}, retry=True)
+                request(f"{MAVEN}/{path}", method="HEAD", headers={"Cache-Control": "no-cache"},
+                        retry=True, rate_limit=rate_limit)
             except urllib.error.HTTPError as error:
                 if error.code != 404:
                     raise
@@ -81,16 +82,17 @@ def portal_upload(bundle, version, headers):
     return str(uuid.UUID(response.decode().strip()))
 
 
-def portal_status(deployment_id, headers):
+def portal_status(deployment_id, headers, rate_limit):
     return json.loads(request(
-        f"{PORTAL}/status?id={deployment_id}", method="POST", headers=headers, data=b"", retry=True,
+        f"{PORTAL}/status?id={deployment_id}", method="POST", headers=headers, data=b"",
+        retry=True, rate_limit=rate_limit,
     ))
 
 
-def verify_published(version, deployment_id, headers):
+def verify_published(version, deployment_id, headers, rate_limit):
     deadline = time.monotonic() + 20 * 60
     while time.monotonic() < deadline:
-        response = portal_status(deployment_id, headers)
+        response = portal_status(deployment_id, headers, rate_limit)
         require(response["deploymentId"] == deployment_id, "Publisher Portal returned a different deployment ID")
         state = response["deploymentState"]
         print(f"Central deployment {deployment_id}: {state}", flush=True)
@@ -106,7 +108,7 @@ def verify_published(version, deployment_id, headers):
 
     deadline = time.monotonic() + 5 * 60
     while time.monotonic() < deadline:
-        _, missing = published_files(version)
+        _, missing = published_files(version, rate_limit)
         if not missing:
             print(f"Both io.github.youdozi:{version} artifacts and their sidecars are available from Central.")
             return
@@ -115,6 +117,7 @@ def verify_published(version, deployment_id, headers):
 
 
 def publish(bundle):
+    rate_limit = RateLimitBudget()
     version = os.environ["CENTRAL_VERSION"]
     sha = os.environ["CENTRAL_SHA"]
     release_id = int(os.environ["CENTRAL_RELEASE_ID"])
@@ -127,11 +130,11 @@ def publish(bundle):
         statuses = github(f"/deployments/{record_id}/statuses?per_page=1")
         if statuses and statuses[0]["description"].startswith("Portal deployment "):
             deployment_id = str(uuid.UUID(statuses[0]["description"].removeprefix("Portal deployment ")))
-            verify_published(version, deployment_id, credentials())
+            verify_published(version, deployment_id, credentials(), rate_limit)
             record_state(record_id, "success", f"Portal deployment {deployment_id}")
             return
 
-    present, missing = published_files(version)
+    present, missing = published_files(version, rate_limit)
     if not missing:
         print(f"Both release artifacts for {tag} already exist in Maven Central.")
         return
@@ -150,7 +153,7 @@ def publish(bundle):
 
     print(f"Central deployment ID: {deployment_id}", flush=True)
     record_state(record_id, "in_progress", f"Portal deployment {deployment_id}")
-    verify_published(version, deployment_id, headers)
+    verify_published(version, deployment_id, headers, rate_limit)
     record_state(record_id, "success", f"Portal deployment {deployment_id}")
 
 

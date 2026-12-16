@@ -1,12 +1,15 @@
 import base64
 import json
 import os
+import random
 import re
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -16,7 +19,13 @@ REPOSITORY = "youdozi/spring-shadow"
 API = f"https://api.github.com/repos/{REPOSITORY}"
 BUILD_WORKFLOW = ".github/workflows/central-build.yml"
 SHA = re.compile(r"[a-f0-9]{40}")
-RETRYABLE = {408, 429, 500, 502, 503, 504}
+RETRYABLE = {408, 500, 502, 503, 504}
+RATE_LIMIT_WAIT_SECONDS = 60
+HTTP_DATE = re.compile(
+    r"(?:[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"
+    r"|[A-Za-z]+, [0-9]{2}-[A-Za-z]{3}-(?P<short_year>[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} GMT"
+    r"|[A-Za-z]{3} [A-Za-z]{3} (?: [0-9]|[0-9]{2}) [0-9]{2}:[0-9]{2}:[0-9]{2} [0-9]{4})"
+)
 
 
 class RejectRedirect(urllib.request.HTTPRedirectHandler):
@@ -27,14 +36,80 @@ class RejectRedirect(urllib.request.HTTPRedirectHandler):
 HTTP = urllib.request.build_opener(RejectRedirect())
 
 
-def request(url, *, method="GET", headers=None, data=None, retry=False):
+def retry_after(value):
+    if value is None:
+        return None
+    value = value.strip()
+    if value.isascii() and value.isdecimal():
+        return float(value)
+    match = HTTP_DATE.fullmatch(value)
+    if match is None:
+        return None
+    now = time.time()
+    if match["short_year"] is not None:
+        # HTTP gives recipients a rolling 50-year window for the obsolete two-digit year.
+        current = datetime.fromtimestamp(now, timezone.utc)
+        cutoff = current.year + 50
+        year = cutoff - (cutoff - int(match["short_year"])) % 100
+        start, end = match.span("short_year")
+        value = value[:start] + str(year) + value[end:]
+    try:
+        date = parsedate_to_datetime(value)
+        if match["short_year"] is not None and date.year == cutoff:
+            if date.timetuple()[1:6] > current.timetuple()[1:6]:
+                date = date.replace(year=date.year - 100)
+    except (ValueError, OverflowError):
+        return None
+    if date.tzinfo is None:
+        date = date.replace(tzinfo=timezone.utc)
+    return max(0, date.timestamp() - now)
+
+
+class RateLimitBudget:
+    def __init__(self):
+        self.remaining = RATE_LIMIT_WAIT_SECONDS
+
+    def wait(self, request, error, attempt, attempts):
+        target = f"{request.get_method()} {urllib.parse.urlsplit(request.full_url).hostname}"
+        value = error.headers.get("Retry-After") if error.headers else None
+        delay = retry_after(value)
+        if attempt + 1 == attempts:
+            wait = (f"Wait at least {delay:.3f}s (Retry-After) before resuming."
+                    if delay is not None else "Wait for the rate limit to clear before resuming.")
+            print(f"HTTP 429 for {target}. Retry limit reached ({attempts} attempts). {wait}",
+                  file=sys.stderr, flush=True)
+            return False
+        source = "Retry-After"
+        if delay is None:
+            delay = random.uniform(2 ** attempt, 2 ** (attempt + 1))
+            source = "backoff"
+        if delay > self.remaining:
+            print(f"HTTP 429 for {target}. {source} requires {delay:.3f}s, "
+                  f"exceeding the remaining {self.remaining:.3f}s retry wait budget. "
+                  "Wait for the rate limit to clear before resuming.", file=sys.stderr, flush=True)
+            return False
+        print(f"HTTP 429 for {target}. Waiting {delay:.3f}s ({source}) "
+              f"before attempt {attempt + 2}/{attempts}.", file=sys.stderr, flush=True)
+        error.close()
+        time.sleep(delay)
+        self.remaining -= delay
+        return True
+
+
+def request(url, *, method="GET", headers=None, data=None, retry=False, rate_limit=None):
     attempts = 3 if retry else 1
+    if retry and rate_limit is None:
+        rate_limit = RateLimitBudget()
     for attempt in range(attempts):
         try:
             req = urllib.request.Request(url, method=method, headers=headers or {}, data=data)
             with HTTP.open(req, timeout=30) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
+            if error.code == 429 and retry:
+                if rate_limit.wait(req, error, attempt, attempts):
+                    continue
+                raise
             if error.code not in RETRYABLE or attempt == attempts - 1:
                 raise
         except (urllib.error.URLError, TimeoutError, ConnectionError):
