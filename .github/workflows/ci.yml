@@ -1,4 +1,5 @@
 name: CI
+run-name: ${{ inputs.recovery_sha && format('Main CI recovery for {0}', inputs.recovery_sha) || github.event.pull_request.title || github.event.head_commit.message || 'CI' }}
 
 on:
   push:
@@ -7,12 +8,16 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      recovery_sha:
+        description: Expected main commit for auto-merge recovery
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.recovery_sha && github.run_id || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -21,9 +26,20 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
+      - name: Verify recovery dispatch targets the exact main commit
+        if: github.event_name == 'workflow_dispatch' && inputs.recovery_sha != ''
+        env:
+          RECOVERY_SHA: ${{ inputs.recovery_sha }}
+        run: |
+          if [[ "$GITHUB_ACTOR_ID" != 41898282 || "$GITHUB_REF" != refs/heads/main || "$GITHUB_SHA" != "$RECOVERY_SHA" ]]; then
+            echo "::error::Recovery CI requires a GitHub Actions dispatch for the expected main commit."
+            exit 1
+          fi
+
       - name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Set up JDK 17

@@ -18,6 +18,8 @@ from bundle import VERSION, pom_text
 REPOSITORY = "youdozi/spring-shadow"
 API = f"https://api.github.com/repos/{REPOSITORY}"
 BUILD_WORKFLOW = ".github/workflows/central-build.yml"
+CI_WORKFLOW_ID = 455036391
+CI_WORKFLOW = ".github/workflows/ci.yml"
 SHA = re.compile(r"[a-f0-9]{40}")
 RETRYABLE = {408, 500, 502, 503, 504}
 RATE_LIMIT_WAIT_SECONDS = 60
@@ -178,11 +180,26 @@ def verify_main_and_ci(sha):
     comparison = github(f"/compare/{sha}...main?per_page=1")
     require(comparison["status"] in ("ahead", "identical") and comparison["merge_base_commit"]["sha"] == sha,
             "Release commit is outside the history of main")
-    query = urllib.parse.urlencode({"branch": "main", "event": "push", "head_sha": sha, "per_page": 1})
-    runs = github(f"/actions/workflows/ci.yml/runs?{query}")["workflow_runs"]
-    require(runs and runs[0]["head_sha"] == sha and runs[0]["conclusion"] == "success",
-            "The exact commit needs a successful CI push run on main")
-    run = runs[0]
+    runs_path = f"/actions/workflows/{CI_WORKFLOW_ID}/runs"
+    filters = {"branch": "main", "head_sha": sha}
+    push_query = urllib.parse.urlencode(dict(filters, event="push", per_page=1))
+    pushes = github(f"{runs_path}?{push_query}")["workflow_runs"]
+    if pushes:
+        run = pushes[0]
+        require(run["event"] == "push", "Expected a CI push run")
+    else:
+        recovery_query = urllib.parse.urlencode(dict(filters, event="workflow_dispatch", per_page=100))
+        dispatches = github(f"{runs_path}?{recovery_query}")["workflow_runs"]
+        run = next((candidate for candidate in dispatches
+                    if candidate["event"] == "workflow_dispatch"
+                    and candidate["actor"]["id"] == 41898282
+                    and candidate["display_title"] == f"Main CI recovery for {sha}"), None)
+    require(run and run["workflow_id"] == CI_WORKFLOW_ID and run["path"] == CI_WORKFLOW
+            and run["repository"]["full_name"] == REPOSITORY
+            and run["head_repository"]["full_name"] == REPOSITORY
+            and run["head_branch"] == "main" and run["head_sha"] == sha
+            and run["status"] == "completed" and run["conclusion"] == "success",
+            "The exact commit needs a successful official CI push or auto-merge recovery run on main")
     jobs = github(f"/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs")["jobs"]
     require(any(job["name"] == "Regression tests" and job["conclusion"] == "success" for job in jobs),
             "Regression tests did not succeed in that CI run")
