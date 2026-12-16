@@ -1,9 +1,9 @@
 name: Owner PR auto-merge
 
 on:
-  pull_request_target:
-    branches: [main]
-    types: [opened, ready_for_review, reopened, synchronize]
+  workflow_run:
+    workflows: [CI]
+    types: [requested]
   # Auto-merges enabled by GITHUB_TOKEN can omit the push CI run.
   schedule:
     - cron: '7,22,37,52 * * * *'
@@ -13,17 +13,17 @@ permissions: {}
 jobs:
   enable:
     if: >-
-      github.event_name == 'pull_request_target' &&
+      github.event_name == 'workflow_run' &&
       github.repository == 'youdozi/spring-shadow' &&
       github.ref == 'refs/heads/main' &&
-      github.event.pull_request.user.id == 9062428 &&
-      github.event.pull_request.user.type == 'User' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      !github.event.pull_request.draft
+      github.event.workflow_run.workflow_id == 455036391 &&
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.head_repository.id == github.event.repository.id
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    concurrency: auto-merge-${{ github.event.pull_request.number }}
+    concurrency: auto-merge-${{ github.event.workflow_run.pull_requests[0].number }}
     permissions:
+      actions: read
       contents: write
       pull-requests: write
     steps:
@@ -32,9 +32,22 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          number=$(jq -er '.pull_request.number' "$GITHUB_EVENT_PATH")
-          event_head=$(jq -er '.pull_request.head.sha' "$GITHUB_EVENT_PATH")
-          event_id=$(jq -er '.pull_request.node_id' "$GITHUB_EVENT_PATH")
+          run_id=$(jq -er '.workflow_run.id | numbers' "$GITHUB_EVENT_PATH")
+          event_head=$(jq -er '.workflow_run.head_sha' "$GITHUB_EVENT_PATH")
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run_id")
+          if ! number=$(jq -er --arg head "$event_head" --arg repo "$GITHUB_REPOSITORY" '
+            select(.workflow_id == 455036391 and .event == "pull_request" and
+              .repository.full_name == $repo and .head_repository.full_name == $repo and
+              .head_sha == $head and (.pull_requests | length) == 1)
+            | .repository.id as $repo_id
+            | .pull_requests[0]
+            | select(.base.ref == "main" and .base.repo.id == $repo_id and
+                .head.repo.id == $repo_id and .head.sha == $head)
+            | .number | numbers
+          ' <<< "$run"); then
+            echo 'CI run does not identify one eligible PR.'
+            exit 0
+          fi
 
           pr=$(gh api graphql -F number="$number" -f query='
             query($number: Int!) {
@@ -57,8 +70,8 @@ jobs:
               }
             }' --jq '.data.repository.pullRequest')
 
-          if ! jq -e --arg id "$event_id" --arg head "$event_head" --arg repo "$GITHUB_REPOSITORY" '
-            .id == $id and .state == "OPEN" and .isDraft == false and
+          if ! jq -e --arg head "$event_head" --arg repo "$GITHUB_REPOSITORY" '
+            .state == "OPEN" and .isDraft == false and
             .baseRefName == "main" and .isCrossRepository == false and
             .headRepository.nameWithOwner == $repo and .headRefOid == $head and
             .author.__typename == "User" and .author.login == "youdozi" and
@@ -69,7 +82,8 @@ jobs:
             exit 0
           fi
 
-          gh api graphql -f id="$event_id" -f head="$event_head" -f query='
+          pr_id=$(jq -er '.id' <<< "$pr")
+          gh api graphql -f id="$pr_id" -f head="$event_head" -f query='
             mutation($id: ID!, $head: GitObjectID!) {
               enablePullRequestAutoMerge(input: {
                 pullRequestId: $id, expectedHeadOid: $head, mergeMethod: MERGE
