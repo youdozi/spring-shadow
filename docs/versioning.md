@@ -11,7 +11,7 @@ The first release and current reactor version is `0.1.0`. Publishing a candidate
 
 Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. When the next development version is planned, choose a SNAPSHOT that reflects the intended change, for example `0.1.1-SNAPSHOT` for a compatible fix.
 
-The parent, `shadow-core`, `shadow-spring-boot-starter`, and all samples share one product version. Child POMs inherit it from the root and use `${project.version}` for dependencies within the reactor. Consumers should align core and starter versions. This tree uses `local.shadow` coordinates. Any public namespace decision is a separate release decision.
+The parent, `shadow-core`, `shadow-spring-boot-starter`, and all samples share one product version. Child POMs inherit it from the root and use `${project.version}` for dependencies within the reactor. Consumers should align core and starter versions. Source builds use `local.shadow` coordinates. The two libraries use `io.github.youdozi` on Maven Central and have standalone POMs.
 
 ## Supported compatibility
 

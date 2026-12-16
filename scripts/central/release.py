@@ -1,0 +1,147 @@
+import base64
+import json
+import os
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from xml.etree import ElementTree as ET
+
+from bundle import VERSION, pom_text
+
+REPOSITORY = "youdozi/spring-shadow"
+API = f"https://api.github.com/repos/{REPOSITORY}"
+BUILD_WORKFLOW = ".github/workflows/central-build.yml"
+SHA = re.compile(r"[a-f0-9]{40}")
+RETRYABLE = {408, 429, 500, 502, 503, 504}
+
+
+class RejectRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+HTTP = urllib.request.build_opener(RejectRedirect())
+
+
+def request(url, *, method="GET", headers=None, data=None, retry=False):
+    attempts = 3 if retry else 1
+    for attempt in range(attempts):
+        try:
+            req = urllib.request.Request(url, method=method, headers=headers or {}, data=data)
+            with HTTP.open(req, timeout=30) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in RETRYABLE or attempt == attempts - 1:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == attempts - 1:
+                raise
+        time.sleep(2 ** attempt)
+
+
+def github(path, data=None):
+    return json.loads(request(
+        API + path, method="POST" if data is not None else "GET",
+        data=json.dumps(data).encode() if data is not None else None,
+        headers={
+            "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
+            "Accept": "application/vnd.github+json",
+            "Content-Type": "application/json",
+            "X-GitHub-Api-Version": "2022-11-28",
+        },
+        retry=data is None,
+    ))
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def verify_release(release_id, sha):
+    release = github(f"/releases/{int(release_id)}")
+    require(not release["draft"] and not release["prerelease"] and release["published_at"],
+            "Expected a published, stable GitHub release")
+    tag = release["tag_name"]
+    require(tag.startswith("v") and VERSION.fullmatch(tag[1:]), "Expected a stable vX.Y.Z release tag")
+    ref = github(f"/git/ref/tags/{tag}")["object"]
+    require(ref["type"] == "tag", "Expected an annotated release tag")
+    annotated = github(f"/git/tags/{ref['sha']}")
+    require(annotated["tag"] == tag and annotated["object"]["type"] == "commit"
+            and annotated["object"]["sha"] == sha, "The release tag must point directly to the workflow commit")
+    pom = github(f"/contents/pom.xml?ref={sha}")
+    version = pom_text(ET.fromstring(base64.b64decode(pom["content"])), "version")
+    require(version == tag[1:], "The tagged root POM version differs from the release tag")
+    return tag
+
+
+def verify_main_and_ci(sha):
+    require(SHA.fullmatch(sha), "Invalid source commit")
+    comparison = github(f"/compare/{sha}...main?per_page=1")
+    require(comparison["status"] in ("ahead", "identical") and comparison["merge_base_commit"]["sha"] == sha,
+            "Release commit is outside the history of main")
+    query = urllib.parse.urlencode({"branch": "main", "event": "push", "head_sha": sha, "per_page": 1})
+    runs = github(f"/actions/workflows/ci.yml/runs?{query}")["workflow_runs"]
+    require(runs and runs[0]["head_sha"] == sha and runs[0]["conclusion"] == "success",
+            "The exact commit needs a successful CI push run on main")
+    run = runs[0]
+    jobs = github(f"/actions/runs/{run['id']}/attempts/{run['run_attempt']}/jobs")["jobs"]
+    require(any(job["name"] == "Regression tests" and job["conclusion"] == "success" for job in jobs),
+            "Regression tests did not succeed in that CI run")
+    print(f"Regression verified: {run['html_url']}")
+
+
+def write_values(sha, tag, release_id):
+    with Path(os.environ["GITHUB_ENV"]).open("a") as env:
+        env.write(f"CENTRAL_SHA={sha}\nCENTRAL_VERSION={tag[1:]}\nCENTRAL_RELEASE_ID={release_id}\n")
+
+
+def build():
+    sha = os.environ["GITHUB_SHA"]
+    version = pom_text(ET.parse("pom.xml").getroot(), "version")
+    require(version is not None and VERSION.fullmatch(version), "The root POM must have a stable X.Y.Z version")
+    release_id = os.environ.get("RELEASE_ID", "")
+    if os.environ["GITHUB_EVENT_NAME"] == "release":
+        verify_main_and_ci(sha)
+        tag = verify_release(int(release_id), sha)
+        require(os.environ["GITHUB_REF"] == f"refs/tags/{tag}" and tag == f"v{version}",
+                "Release ref, tag and root POM version differ")
+    else:
+        require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and os.environ["GITHUB_REF"] == "refs/heads/main",
+                "Dry runs must select main")
+        tag = f"v{version}"
+    write_values(sha, tag, release_id)
+
+
+def publish():
+    event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text())
+    run = event["workflow_run"]
+    workflow = github("/actions/workflows/central-build.yml")
+    require(
+        event["action"] == "completed" and run["workflow_id"] == workflow["id"]
+        and run["path"] == BUILD_WORKFLOW and run["head_repository"]["full_name"] == REPOSITORY
+        and run["event"] == "release" and run["conclusion"] == "success",
+        "Publisher requires a successful release run of the official build workflow",
+    )
+    sha = run["head_sha"]
+    verify_main_and_ci(sha)
+    name = re.compile(rf"central-unsigned-{int(run['run_attempt'])}-([1-9][0-9]*)\.zip")
+    artifacts = github(f"/actions/runs/{int(run['id'])}/artifacts?per_page=100")
+    require(artifacts["total_count"] <= 100, "Too many build artifacts to verify")
+    selected = [item for item in artifacts["artifacts"] if name.fullmatch(item["name"]) and not item["expired"]]
+    require(len(selected) == 1, "Expected one unsigned bundle for the completed build attempt")
+    artifact = selected[0]
+    release_id = int(name.fullmatch(artifact["name"])[1])
+    tag = verify_release(release_id, sha)
+    require(run["head_branch"] in (None, tag), "Source run tag differs from the published release")
+    with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+        output.write(f"artifact_id={int(artifact['id'])}\nartifact_name={artifact['name']}\n")
+    write_values(sha, tag, release_id)
+
+
+if __name__ == "__main__":
+    {"build": build, "publish": publish}[sys.argv[1]]()

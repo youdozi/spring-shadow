@@ -529,6 +529,8 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 
 [Versioning policy](docs/versioning.md) · [Release procedure](docs/releasing.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Reporting security issues](SECURITY.md)
 
+[Maven Central publishing and dry runs](docs/releasing.md#maven-central-publishing)
+
 ## Regression tests
 
 [GitHub Actions CI](https://github.com/youdozi/spring-shadow/actions/workflows/ci.yml) runs on pushes to `main` and when pull requests targeting `main` are opened or updated. You can also run it manually from the Actions tab.

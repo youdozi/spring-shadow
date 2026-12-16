@@ -1,6 +1,41 @@
 # Spring Shadow release procedure
 
-Spring Shadow `0.1.0` is the first GitHub source release. Build and install it locally to use the Maven coordinates. Distribution through a Maven repository is a separate decision. See the [versioning policy](versioning.md) and [changelog](../CHANGELOG.md).
+Spring Shadow `0.1.0` is available from GitHub and Maven Central. See the [versioning policy](versioning.md) and [changelog](../CHANGELOG.md).
+
+## Maven Central publishing
+
+1. Run **Actions → Maven Central build → Run workflow** on `main`. The dry run packages the version from the root POM and checks the ZIP, checksums and eight signatures using a temporary test key. It does not upload anything or use publishing credentials.
+2. After release approval, create the annotated `vX.Y.Z` tag on the exact commit that passed **CI → Regression tests** on `main`. Match the root POM version to the tag, attach any approved assets to the draft, then publish a full GitHub Release. Drafts, pre-releases and manual workflow dispatches do not publish to Central.
+3. GitHub builds the unsigned files from that commit. The publisher runs from `main` in the `maven-central` environment and checks the release, tag, CI run and source artifact again. Approve the environment deployment if a reviewer is configured. The Central Portal gets one bundle with only `io.github.youdozi:shadow-core` and `io.github.youdozi:shadow-spring-boot-starter`, including their standalone POMs, MIT notices, source and Javadoc JARs, signatures and checksums. The workflow checks Portal status and public availability of both modules. [Central requirements](https://central.sonatype.org/publish/requirements/) · [Publisher API](https://central.sonatype.org/publish/publish-portal-api/)
+
+### First-time account setup
+
+- In Central Portal, verify control of `io.github.youdozi` and generate a user token with publishing access. Use the token username and password. [Namespaces](https://central.sonatype.org/register/namespace/) · [Portal token](https://central.sonatype.org/publish/generate-portal-token/)
+- Use a passphrase-protected OpenPGP signing key. Publish its public key on a supported keyserver and note the full fingerprint of the exact signing key or subkey you export. [GPG requirements](https://central.sonatype.org/publish/requirements/gpg/)
+- In **Settings → Environments → maven-central**, allow only the `main` branch under **Selected branches and tags**. Add a trusted required reviewer if an independent approver is available, and enable **Prevent self-review** for that approval flow. Restrict writes to `main` to trusted maintainers and enable immutable GitHub Releases. Add the following secrets to this environment. [Deployment environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments) · [Immutable releases](https://docs.github.com/en/code-security/concepts/supply-chain-security/immutable-releases)
+
+  | Environment secret | Value |
+  | --- | --- |
+  | `CENTRAL_PORTAL_USERNAME` | Central Portal token username |
+  | `CENTRAL_PORTAL_PASSWORD` | Central Portal token password |
+  | `CENTRAL_GPG_PRIVATE_KEY` | ASCII-armored secret signing key export |
+  | `CENTRAL_GPG_PASSPHRASE` | Signing key passphrase |
+
+  Set the environment variable `CENTRAL_GPG_FINGERPRINT` to the full signing fingerprint. Keep the credentials scoped to this environment.
+
+### Recover a stopped publication
+
+The publisher skips a fully available version and stops if only part of it is public. A rerun with a recorded Portal deployment ID resumes status checks for the same upload. For an ambiguous upload with no recorded ID, check the workflow log and look for `spring-shadow-X.Y.Z` in [Central Portal Deployments](https://central.sonatype.com/publishing/deployments). The GitHub `maven-central-upload-record` prevents another automatic upload. If you recover the matching Portal ID, an administrator can append a GitHub deployment status with the description `Portal deployment <UUID>` to that record, then rerun the publisher to verify it. For a partial publication or an unresolved upload, keep the record and resolve the deployment with Sonatype before choosing how to proceed.
+
+## Maven Central 배포
+
+1. **Actions → Maven Central build → Run workflow**에서 `main`을 선택합니다. 루트 POM 버전으로 패키지를 만들고 임시 키로 ZIP, 체크섬과 서명 8개를 검사합니다. 이 실행에서는 업로드나 배포 자격 증명 사용이 발생하지 않습니다.
+2. 릴리스 승인 후 **CI → Regression tests**가 성공한 바로 그 `main` 커밋에 주석 태그 `vX.Y.Z`를 붙입니다. 루트 POM 버전을 태그와 맞추고 승인된 파일을 초안에 첨부한 뒤 GitHub 정식 릴리스를 게시합니다.
+3. 게시 워크플로는 `main`에서 실행되며 릴리스·태그·CI·빌드 산출물을 다시 확인합니다. 환경 검토자를 지정했다면 배포를 승인합니다. Central에는 `io.github.youdozi:shadow-core`와 `io.github.youdozi:shadow-spring-boot-starter`만 POM, MIT 고지, 소스, Javadoc, 서명, 체크섬과 함께 한 번에 제출합니다. 워크플로에서 Portal 상태와 두 모듈의 공개 저장소 반영을 확인합니다.
+
+`maven-central` 환경에서 `main` 브랜치만 허용하세요. 독립 승인자가 있다면 필수 검토자로 지정하고 자기 승인을 막으세요. 신뢰할 수 있는 관리자만 `main`을 수정할 수 있게 하고 GitHub 릴리스 불변성도 활성화하세요. Central Portal에서 `io.github.youdozi`를 인증하고 발행 권한이 있는 토큰을 준비하세요. 서명용 OpenPGP 공개키를 지원 키 서버에 등록하고, 위 표의 환경 시크릿 네 개와 변수 `CENTRAL_GPG_FINGERPRINT`를 설정하세요.
+
+두 모듈이 이미 모두 공개됐다면 건너뜁니다. 일부만 공개됐거나 업로드 응답을 받지 못했다면 Central Portal의 `spring-shadow-X.Y.Z` 배포 기록을 먼저 확인하세요. 확인된 배포 ID가 GitHub 기록에 있으면 다시 실행할 때 그 배포의 상태를 확인합니다. ID를 찾았지만 GitHub에 기록되지 않았다면 관리자가 해당 `maven-central-upload-record`에 `Portal deployment <UUID>` 설명으로 배포 상태를 추가한 뒤 재실행할 수 있습니다. 일부만 공개됐거나 결과가 불분명한 경우에는 기록을 유지하고 Sonatype에서 배포 상태를 확인하세요.
 
 ## Prepare GitHub source publication
 
@@ -31,7 +66,7 @@ Run the install check with an isolated Maven local repository and verify the par
 - [ ] Confirm both READMEs link to the guides and policy files, relative links and anchors resolve, and all examples use the right coordinates, JAR names and contract versions. Validate source ZIP integrity and checksum. Inspect JAR manifests, Maven metadata, packaged resources and executable sample dependencies separately.
 - [ ] Review [contribution](../CONTRIBUTING.md) and [reporting](../SECURITY.md) instructions, and confirm the GitHub settings above.
 - [ ] Review the raw, effective and packaged POMs for Spring Shadow's MIT license, developer, project URL and SCM metadata. Verify that both library JARs contain `META-INF/LICENSE`.
-- [ ] If Maven Central is selected, verify control of the namespace, including whether the existing `local.shadow` coordinate can be used. Check coordinates, names, descriptions, project URL, license, developers and SCM. Plan to publish the parent POM and both library artifacts together. Review sources, Javadoc, signatures and checksums. Select sample binaries separately and check the assembled bundle against the repository requirements. [Central requirements](https://central.sonatype.org/publish/requirements/) · [Namespace verification](https://central.sonatype.org/register/namespace/)
+- [ ] Run the Maven Central dry run and review the public coordinates, metadata, sources, Javadoc, signatures and checksums. Verify core and starter consumption in a separate project once the published modules are available.
 - [ ] Obtain explicit approval for the exact tag, artifacts and destination. Record the candidate digest and test results before release.
 
 After approval, create the annotated tag on the verified candidate, verify the tag and artifact version, attach the approved files and checksum, and re-check the distributed bytes and install path. For Maven distribution, verify dependency resolution from the approved public repository in a clean consumer build. Move the development tree to a new SNAPSHOT when the next development version is planned and authorized. If any gate fails, hold publication and preserve the candidate evidence locally.

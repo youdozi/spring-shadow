@@ -1,0 +1,60 @@
+name: Maven Central build
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    if: >-
+      github.repository == 'youdozi/spring-shadow' &&
+      ((github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main') ||
+      (github.event_name == 'release' && !github.event.release.draft && !github.event.release.prerelease))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Verify candidate and release eligibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: python3 scripts/central/release.py build
+      - name: Build the two Central libraries
+        run: |
+          python3 scripts/central/bundle.py prepare "$CENTRAL_VERSION"
+          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+            -Pcentral-release -pl shadow-core,shadow-spring-boot-starter -am \
+            -Dproject.build.outputTimestamp="$(git show -s --format=%cI HEAD)" clean verify
+          python3 scripts/central/bundle.py stage "$CENTRAL_VERSION" "$RUNNER_TEMP/unsigned.zip"
+      - name: Test signatures and bundle without uploading
+        if: github.event_name == 'workflow_dispatch'
+        run: python3 scripts/central/bundle.py sign "$CENTRAL_VERSION" "$RUNNER_TEMP/unsigned.zip" "$RUNNER_TEMP/central-bundle.zip" --dry-run
+      - name: Name the unsigned archive
+        if: github.event_name == 'release'
+        env:
+          RELEASE_ID: ${{ github.event.release.id }}
+        run: mv "$RUNNER_TEMP/unsigned.zip" "$RUNNER_TEMP/central-unsigned-$GITHUB_RUN_ATTEMPT-$RELEASE_ID.zip"
+      - name: Upload the unsigned archive
+        if: github.event_name == 'release'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ runner.temp }}/central-unsigned-${{ github.run_attempt }}-${{ github.event.release.id }}.zip
+          archive: false
+          if-no-files-found: error
+          retention-days: 14

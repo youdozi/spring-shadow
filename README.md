@@ -529,6 +529,8 @@ RemoteContract quoteContract() {
 
 [버전 정책](docs/versioning.md) · [릴리스 절차](docs/releasing.md) · [변경 이력](CHANGELOG.md) · [기여 안내](CONTRIBUTING.md) · [보안 문제 신고](SECURITY.md)
 
+[Maven Central 배포와 수동 검증](docs/releasing.md#maven-central-배포)
+
 ## 회귀 테스트
 
 [GitHub Actions CI](https://github.com/youdozi/spring-shadow/actions/workflows/ci.yml)는 `main`에 푸시하거나 `main` 대상 PR을 열고 갱신할 때 실행됩니다. Actions 화면에서 수동으로도 실행할 수 있습니다.
