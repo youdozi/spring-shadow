@@ -1,6 +1,6 @@
 # Spring Shadow versioning policy
 
-The first release was `0.1.0`. The current reactor version is `0.1.3`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
+The first release was `0.1.0`. The current reactor version is `0.2.0`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 | Version | Rule |
 | --- | --- |
@@ -9,13 +9,13 @@ The first release was `0.1.0`. The current reactor version is `0.1.3`. Publishin
 | `X.Y.Z-rc.N` | A fixed release candidate, starting at `rc.1`. After any candidate change, increment N and rerun release gates. |
 | `X.Y.Z-SNAPSHOT` | A mutable development build useful for integration testing. Record the exact source revision or ZIP digest when comparing SNAPSHOT builds. |
 
-Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. When the next development version is planned, choose a SNAPSHOT that reflects the intended change, for example `0.1.3-SNAPSHOT` for a compatible fix.
+Use annotated Git tags `vX.Y.Z` and `vX.Y.Z-rc.N` when release authorization exists. The tag prefix stays out of the Maven version. SNAPSHOT builds have no release tag. Preserve the contents and tags of all published versions. When the next development version is planned, choose a SNAPSHOT that reflects the intended change, for example `0.2.1-SNAPSHOT` for a compatible fix.
 
 The parent, `shadow-core`, `shadow-spring-boot-starter`, and all samples share one product version. Child POMs inherit it from the root and use `${project.version}` for dependencies within the reactor. Consumers should align core and starter versions. Source builds use `local.shadow` coordinates. The two libraries use `io.github.youdozi` on Maven Central and have standalone POMs.
 
 ## Supported compatibility
 
-- Build the libraries with JDK 17 and Maven 3.9 or later. Verify the starter's Spring Boot baseline from its [POM](../shadow-spring-boot-starter/pom.xml) and the sample baseline from the [root POM](../pom.xml). The core also runs without Spring. Record the exact tested combinations in the release notes. See the [source compatibility matrix](guide.en.md#compatibility).
+- Build the libraries with JDK 17 and Maven 3.9 or later. Verify the starter's Spring Boot baseline from its [POM](../shadow-spring-boot-starter/pom.xml) and the sample baseline from the [root POM](../pom.xml). The core also runs without Spring. Record the exact tested combinations in the release notes. See the [compatibility matrix](guide.en.md#compatibility).
 - Compatibility covers the documented Java API and extension points, starter properties and defaults, documented comparison and reporting semantics, and supported REMOTE and replay combinations. Internal classes, sample-specific code, diagnostic log wording and incidental implementation details may change. Before declaring 1.0, inventory the supported surface and record the tested runtime and protocol matrix.
 - In 0.x, announce planned incompatible changes in the changelog and supply a replacement or migration steps whenever feasible. In stable lines, deprecate documented APIs in a minor release, identify the replacement and earliest removal version, and retain the old behavior until a later major release. Give at least one published minor release with the deprecation before removal where feasible. Flag exceptions driven by urgent security needs in release notes and document the mitigation and required migration.
 - For breaking changes, show old and new API calls or configurations, default changes, the required upgrade order, and rollback conditions. Verify documented API source and binary compatibility and default settings when declaring a stable release backward compatible.
