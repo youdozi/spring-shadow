@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.2.0 - 2026-12-17
+
+### Added
+
+- Core and the Starter now run on Java 17. The Starter builds against Spring Boot 3.0.13 and is tested with selected Boot 3 and 4 releases. See the [tested matrix](docs/guide.en.md#compatibility).
+- Added independent Maven and Gradle consumer checks, bidirectional REMOTE order checks across Boot 3 and 4, and replay compatibility checks against the published 0.1.3 libraries.
+
+### Fixed
+
+- Preserve REMOTE replay connections after the consent HEAD request on older JDKs.
+
+### Upgrade
+
+- Update the Starter and any explicitly declared Core to 0.2.0 together. Public Maven coordinates and Java package names are unchanged. See [upgrade and rollback](docs/guide.en.md#upgrade-and-rollback) for mixed peers and the requirements of a rollback to 0.1.3.
+
 ## 0.1.3 - 2026-12-16
 
 ### Changed

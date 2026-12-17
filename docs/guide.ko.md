@@ -4,13 +4,13 @@
 
 ## 설치
 
-JDK 21을 준비합니다. 예제는 Spring Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central의 Spring Shadow `0.1.3`을 추가합니다. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central의 Spring Shadow `0.2.0`을 추가합니다. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.1.3</version>
+    <version>0.2.0</version>
 </dependency>
 ```
 
@@ -24,7 +24,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.1.3")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.2.0")
 }
 ```
 
@@ -36,17 +36,23 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.1.3'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.2.0'
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.1.3`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.3/shadow-spring-boot-starter-0.1.3.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.3/shadow-core-0.1.3.pom)
+스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.2.0`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.0/shadow-spring-boot-starter-0.2.0.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.0/shadow-core-0.2.0.pom)
 
 Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 연결](../README.md#주문-서비스-연결)과 [LOCAL 실행](../README.md#local)을 따라가세요. 수정한 스타터를 사용하려면 [로컬 소스에서 빌드하기](../README.md#로컬-소스에서-빌드하기)를 참고하세요.
 
+## 업그레이드와 롤백
+
+Maven 또는 Gradle의 Starter 의존성을 `0.2.0`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.2.0`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
+
+롤백할 때는 두 의존성과 이전 실행 환경 및 설정을 함께 복원하세요. Central 0.1.3은 Java 21이 필요하며 Boot 4.2.0에서 검증했습니다. Java 17이나 Boot 3으로 옮겼다면 0.1.3을 실행하기 전에 이전 환경을 복원하세요. 외부 HTTP 재생을 쓰면서 순차 업그레이드 또는 롤백을 할 경우 [피어 호환성 검사](#기록재생-피어-업그레이드와-롤백)를 따르세요.
+
 ## 지원 환경
 
-소스에서 빌드한 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
+Spring Shadow 0.2.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
 
 | Spring Boot | 검증한 JDK | 격리 소비 앱 |
 | --- | --- | --- |
@@ -59,9 +65,11 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 표에는 Maven 3.9.12와 Gradle 8.14.3으로 이전에 실행한 로컬 검증도 포함됩니다. CI는 Boot 3.5.16에 Gradle 8.14.6과 JDK 17·21을, Boot 4.2.0에 Gradle 9.9.4와 JDK 17·21·25를 사용합니다. Boot 3.5가 지원하는 Gradle은 7·8 계열이며, JDK 25로 Gradle을 실행하려면 9.1 이상이 필요합니다. [Boot 3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Boot 4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Gradle Java 호환표](https://docs.gradle.org/current/userguide/compatibility.html#java) · [Gradle 배포본 체크섬](https://gradle.org/release-checksums/)
 
-각 Gradle 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다. Maven Central에 공개된 0.1.3은 이 소스 빌드보다 먼저 배포됐습니다.
+각 Gradle 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.1.3`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.2.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+
+표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
 Boot 3.x의 OSS 지원은 종료됐습니다. 운영에서는 보안 패치가 제공되는 Boot 계열과 해당 계열이 지원하는 JDK를 사용하세요. Boot 3.5는 상용 지원을 선택할 수 있습니다. [Spring Boot 3.0 요구 사항](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring 지원 정책](https://spring.io/support-policy/)
 
@@ -131,7 +139,7 @@ int payable = shadow.compare("price", price,
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.1.3.jar
+java -jar order-rest-sample/target/order-rest-sample-0.2.0.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -157,7 +165,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.1.3.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.2.0.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -181,7 +189,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.1.3.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.1.3.jar
+  jar=order-rest-sample/target/order-rest-sample-0.2.0.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -266,7 +274,7 @@ mvn -pl shadow-spring-boot-starter -am \
 
 ### 기록·재생 피어 업그레이드와 롤백
 
-Spring Shadow `0.1.3`은 라이브러리 출시 버전입니다. 기록된 응답에 따라 전송 형식은 v1(정수), v2(평면 JSON 객체), v3(중첩 JSON과 배열), v4(문자열·소수·null 허용 규칙이 있는 확장 JSON)로 달라집니다. 공개 `0.1.3`은 이미 v4를 지원합니다. 현재 소스도 제품 버전을 `0.1.3`으로 표시할 수 있으므로 소스는 Git 커밋으로, 공개 JAR는 Maven 좌표와 체크섬으로 식별합니다.
+Spring Shadow 0.2.0은 0.1.3에서 사용한 재생 형식을 유지합니다. 기록된 응답에 따라 전송 형식은 v1(정수), v2(평면 JSON 객체), v3(중첩 JSON과 배열), v4(문자열·소수·null 허용 규칙이 있는 확장 JSON)로 달라집니다. 공개 `0.1.3`은 이미 v4를 지원합니다.
 
 JDK 21, Maven 3.9 이상, Python 3, curl을 준비하고 소스 저장소 루트에서 실행합니다.
 
@@ -274,7 +282,7 @@ JDK 21, Maven 3.9 이상, Python 3, curl을 준비하고 소스 저장소 루트
 python3 scripts/verify-replay-compatibility.py
 ```
 
-검증기는 Maven Central에서 [Core JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.3/shadow-core-0.1.3.jar)와 [Starter JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.3/shadow-spring-boot-starter-0.1.3.jar)를 받아 고정 SHA-256, 내장 Maven 좌표, JDK 21 바이트코드를 확인합니다. Spring Boot 4.2.0과 합성 루프백 서버를 사용해 공개 SOURCE → 현재 TARGET, 현재 SOURCE → 공개 TARGET을 별도 JVM으로 실행합니다. 각 전송 형식에서 원본 반환값과 HTTP 수신 내역, 재생 결과와 시간 비교 제외, 후보 HTTP 수신 0건을 확인합니다. JSON 버전·필드·제약이 다르면 동의 단계에서 비교를 거부하고 재생 POST를 보내지 않습니다.
+검증기는 Maven Central의 고정 버전 0.1.3에서 [Core JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.1.3/shadow-core-0.1.3.jar)와 [Starter JAR](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.1.3/shadow-spring-boot-starter-0.1.3.jar)를 받아 고정 SHA-256, 내장 Maven 좌표, JDK 21 바이트코드를 확인합니다. Spring Boot 4.2.0과 합성 루프백 서버를 사용해 공개 SOURCE → 현재 TARGET, 현재 SOURCE → 공개 TARGET을 별도 JVM으로 실행합니다. 각 전송 형식에서 원본 반환값과 HTTP 수신 내역, 재생 결과와 시간 비교 제외, 후보 HTTP 수신 0건을 확인합니다. JSON 버전·필드·제약이 다르면 동의 단계에서 비교를 거부하고 재생 POST를 보내지 않습니다.
 
 이 결과는 검증한 공통 계약과 한도를 유지하는 두 빌드 사이의 순차 업그레이드와 롤백에 적용됩니다. 버전이 섞여 있는 동안 작업과 응답 등록을 양쪽에서 맞추세요. 스키마 변경은 양쪽이 지원한 뒤 적용합니다. 비교가 거부되어도 원본 결과는 유지됩니다. 기록은 비교 단위로 메모리에 보관됩니다. 재시작 후 기록 복원, 다른 버전이나 JDK 조합, 등록한 HTTP 경계 밖의 부작용은 검증 범위 밖입니다.
 
