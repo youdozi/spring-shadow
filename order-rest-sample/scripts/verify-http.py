@@ -17,7 +17,7 @@ from urllib.error import HTTPError
 from urllib.request import ProxyHandler, Request, build_opener
 from zipfile import ZipFile
 
-JAR = Path(__file__).resolve().parents[1] / "target/order-rest-sample-0.2.0.jar"
+JAR = Path(__file__).resolve().parents[1] / "target/order-rest-sample-0.2.1.jar"
 MATCH = "status=COMPARED final=MATCH steps=[member-discount=MATCH, shipping=MATCH]"
 MISMATCH = "status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH]"
 TRANSPORT_FAILED = "status=REMOTE_TRANSPORT_FAILED final=- steps=[]"
