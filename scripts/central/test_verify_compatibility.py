@@ -1,7 +1,9 @@
 import importlib.util
 import io
+import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 from contextlib import redirect_stdout
 from unittest.mock import call, patch
@@ -82,3 +84,72 @@ class GradlePluginRetryTests(unittest.TestCase):
             compatibility.run_build(["gradle", "bootJar"], Path("."))
         self.run.assert_called_once()
         self.sleep.assert_not_called()
+
+
+class CentralDownloadTests(unittest.TestCase):
+    def setUp(self):
+        self.work = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.cache = self.work / "repository"
+        self.module = "shadow-core"
+        self.version = "0.2.0"
+        coordinate = f"io/github/youdozi/{self.module}/{self.version}"
+        self.reference = self.work / f"{self.module}-{self.version}.pom"
+        self.reference.write_bytes(b"<project/>")
+        self.url = f"{compatibility.CENTRAL}/{coordinate}/{self.reference.name}"
+        self.files = {(self.module, "pom"): (self.url, self.reference)}
+        self.cached = self.cache / coordinate / self.reference.name
+        self.cached.parent.mkdir(parents=True)
+        self.cached.write_bytes(self.reference.read_bytes())
+        self.download = f"[INFO] Downloaded from public-central: {self.url} (10 B at 1 kB/s)\n"
+        self.output = self.enterContext(redirect_stdout(io.StringIO()))
+
+    def test_install_keeps_transfer_logging_when_runner_sets_no_transfer_progress(self):
+        def maven(command, *, env, **kwargs):
+            output = "[INFO] BUILD SUCCESS\n"
+            if "-ntp" not in env.get("MAVEN_ARGS", ""):
+                output = self.download + output
+            self.assertIn(f"-Dmaven.repo.local={self.cache}", command)
+            self.assertIn("-C", command)
+            self.assertEqual(command[-1], "install")
+            self.assertEqual(env["JAVA_HOME"], "/jdk")
+            return subprocess.CompletedProcess(command, 0, output)
+
+        with patch.dict(os.environ, {"MAVEN_ARGS": "-ntp", "JAVA_HOME": "/jdk"}), \
+                patch.object(compatibility.subprocess, "run", side_effect=maven) as run:
+            output = compatibility.install_public_maven_app(
+                self.work, self.cache, self.work / "global.xml", self.work / "central.xml")
+            self.assertEqual(os.environ["MAVEN_ARGS"], "-ntp")
+        run.assert_called_once()
+        compatibility.verify_downloads(self.files, self.version, self.cache, output)
+        self.assertIn(f"Maven downloaded {self.url} (SHA-256 ", self.output.getvalue())
+
+    def test_matching_cache_requires_expected_central_transfer(self):
+        for output in ("[INFO] BUILD SUCCESS\n",
+                       self.download.replace("repo.maven.apache.org", "mirror.example"),
+                       self.download.replace("public-central", "other-repo")):
+            with self.subTest(output=output):
+                with self.assertRaisesRegex(AssertionError, "exists, but .* no Central transfer evidence"):
+                    compatibility.verify_downloads(self.files, self.version, self.cache, output)
+
+    def test_central_log_does_not_excuse_missing_or_modified_cache(self):
+        self.cached.write_bytes(b"<changed/>")
+        with self.assertRaisesRegex(AssertionError, "cached SHA-256 .* differs from"):
+            compatibility.verify_downloads(self.files, self.version, self.cache, self.download)
+        self.cached.unlink()
+        with self.assertRaisesRegex(AssertionError, "expected one cached file .* found"):
+            compatibility.verify_downloads(self.files, self.version, self.cache, self.download)
+
+    def test_gradle_requires_one_cached_file_and_central_transfer(self):
+        cache = self.work / "gradle"
+        root = cache / "caches/modules-2/files-2.1" / compatibility.GROUP / self.module / self.version
+        first = root / "hash1" / self.reference.name
+        first.parent.mkdir(parents=True)
+        first.write_bytes(self.reference.read_bytes())
+        output = f"Downloading {self.url} to {cache}/.tmp/download"
+        compatibility.verify_downloads(self.files, self.version, cache, output, gradle=True)
+        self.assertIn(f"Gradle downloaded {self.url} (SHA-256 ", self.output.getvalue())
+        second = root / "hash2" / self.reference.name
+        second.parent.mkdir()
+        second.write_bytes(self.reference.read_bytes())
+        with self.assertRaisesRegex(AssertionError, "expected one cached file .* found"):
+            compatibility.verify_downloads(self.files, self.version, cache, output, gradle=True)

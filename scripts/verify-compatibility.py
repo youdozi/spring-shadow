@@ -140,10 +140,11 @@ def portal_pom_rate_limited(output):
     return matches > 0
 
 
-def run_build(command, app, *, plugin_resolution=False):
+def run_build(command, app, *, plugin_resolution=False, env=None):
     delays = PLUGIN_RETRY_DELAYS if plugin_resolution else ()
     for attempt, delay in enumerate((*delays, None), 1):
-        result = subprocess.run(command, cwd=app, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        result = subprocess.run(command, cwd=app, env=env, text=True,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
         if result.returncode == 0:
             return result.stdout
         print(result.stdout, end="", flush=True)
@@ -155,6 +156,15 @@ def run_build(command, app, *, plugin_resolution=False):
         print(f"Plugin Portal → Maven Central POM HTTP 429: waiting {delay}s before "
               f"attempt {attempt + 1}/{len(delays) + 1}.", flush=True)
         time.sleep(delay)
+
+
+def install_public_maven_app(app, cache, global_settings, central_settings):
+    env = os.environ.copy()
+    # The runner's MAVEN_ARGS can include -ntp, which suppresses transfer evidence.
+    if env.pop("MAVEN_ARGS", None):
+        print("Using verifier Maven arguments so transfer evidence stays enabled.", flush=True)
+    return run_build(["mvn", "-B", "-C", "-gs", global_settings, "-s", central_settings,
+                      f"-Dmaven.repo.local={cache}", "install"], app, env=env)
 
 
 def published_artifacts(version, directory):
@@ -174,6 +184,7 @@ def published_artifacts(version, directory):
 
 
 def verify_downloads(files, version, cache, output, *, gradle=False):
+    tool = "Gradle" if gradle else "Maven"
     for (module, extension), (url, reference) in files.items():
         if gradle:
             root = cache / "caches/modules-2/files-2.1" / GROUP / module / version
@@ -181,14 +192,18 @@ def verify_downloads(files, version, cache, output, *, gradle=False):
             downloaded = f"Downloading {url} to "
         else:
             root = cache / GROUP.replace(".", "/") / module / version
-            candidates = [root / reference.name]
+            candidates = list(root.glob(reference.name))
             downloaded = f"Downloaded from public-central: {url} ("
-        if len(candidates) != 1 or not candidates[0].is_file() or downloaded not in output:
-            raise AssertionError(f"Expected a single download of {url} into the isolated cache")
+        if len(candidates) != 1 or not candidates[0].is_file():
+            raise AssertionError(f"{tool}: expected one cached file for {url} under {root}; found {candidates}")
+        if downloaded not in output:
+            raise AssertionError(f"{tool}: {candidates[0]} exists, but the build log has no Central transfer "
+                                 f"evidence for {url} (expected {downloaded!r})")
         digest = sha256(reference.read_bytes()).hexdigest()
-        if sha256(candidates[0].read_bytes()).hexdigest() != digest:
-            raise AssertionError(f"Cached bytes differ from {url} (SHA-256 {digest})")
-        print(f"{'Gradle' if gradle else 'Maven'} downloaded {url} (SHA-256 {digest})", flush=True)
+        actual = sha256(candidates[0].read_bytes()).hexdigest()
+        if actual != digest:
+            raise AssertionError(f"{tool}: cached SHA-256 {actual} differs from {url} (SHA-256 {digest})")
+        print(f"{tool} downloaded {url} (SHA-256 {digest})", flush=True)
 
 
 def check_libraries(jars):
@@ -299,8 +314,7 @@ def main():
                 settings = ["-s", args.maven_settings.resolve()] if args.maven_settings else []
                 if args.central:
                     cache = work / f"maven-{boot}"
-                    output = run_build(["mvn", "-B", "-C", "-gs", global_settings, "-s", central_settings,
-                                        f"-Dmaven.repo.local={cache}", "install"], app)
+                    output = install_public_maven_app(app, cache, global_settings, central_settings)
                     verify_downloads(references, shadow, cache, output)
                     jar = cache / "compatibility/shadow-consumer/1/shadow-consumer-1.jar"
                     verify_app(boot, jar, libraries, ["--boot", boot, *runtime_options])
