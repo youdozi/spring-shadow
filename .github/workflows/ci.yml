@@ -77,12 +77,34 @@ jobs:
           python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
             --shadow-version "$SHADOW_COMPAT_VERSION" --gradle-only --java-major 17 --boot 3.5.16 --boot 4.2.0
 
-      - name: Build the order REST sample on Spring Boot 3 and JDK 17
+      - name: Verify the order REST demo and JSON contract on Boot 3 and JDK 17
+        env:
+          MAVEN_ARGS: --strict-checksums --settings .github/maven-settings.xml
         run: |
           set -euo pipefail
           echo "ORDER_JAVA_17=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
+          python3 order-rest-sample/scripts/verify-http.py --demo --json > "$RUNNER_TEMP/shadow-demo.json"
+          code=0
+          JAVA_HOME="$RUNNER_TEMP/missing-jdk" python3 order-rest-sample/scripts/verify-http.py \
+            --demo --json > "$RUNNER_TEMP/shadow-demo-preflight.json" || code=$?
+          test "$code" = 3
+          python3 - "$RUNNER_TEMP/shadow-demo.json" "$RUNNER_TEMP/shadow-demo-preflight.json" <<'PY'
+          import json
+          from pathlib import Path
+          import sys
+
+          demo, failed = [json.loads(Path(path).read_text()) for path in sys.argv[1:]]
+          assert (demo["schema_version"], demo["status"], demo["stage"], demo["exit_code"]) == (1, "passed", "complete", 0)
+          assert demo["versions"]["java"].split(".")[0] == "17" and demo["versions"]["spring_boot"].startswith("3.")
+          assert demo["checks"] == {
+              "local": {"match": 3, "expected_shipping_mismatch": 1, "invalid_http_400": 10},
+              "disabled": {"original_without_report": 2},
+              "remote": {"match": 1, "expected_shipping_mismatch": 1,
+                         "expected_remote_transport_failed": 1, "invalid_http_400": 10},
+          }
+          assert (failed["status"], failed["stage"], failed["exit_code"]) == ("preflight_failed", "preflight", 3)
+          assert all(check is None for check in failed["checks"].values()) and failed["next_action"]
+          PY
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           cp "order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-boot3.jar"
 

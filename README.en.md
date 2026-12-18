@@ -63,6 +63,14 @@ To build a separate app from Central and send its first request, follow [Connect
 
 ### Build from a local checkout
 
+Run the following from the checkout root to verify LOCAL and REMOTE in one command. Use Linux, macOS or WSL with Python 3.9+, Maven 3.9+ and JDK 17. Set `JAVA_HOME` to JDK 17 if several JDKs are installed.
+
+```sh
+python3 order-rest-sample/scripts/verify-http.py --demo --json
+```
+
+`status=passed`, `stage=complete` and exit code 0 mean the demo observed the expected results, including a deliberate shipping mismatch and a transport failure after TARGET stops. An agent can invoke the [checkout skill](.agents/skills/spring-shadow/SKILL.md) with `$spring-shadow`. [Result fields and exit codes](docs/guide.en.md#verify-in-one-command)
+
 To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.2.1` in that app. The checkout uses the `local.shadow` Maven group ID.
 
 You can also build and run the bundled REST sample directly from the checkout root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)

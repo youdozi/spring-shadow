@@ -154,6 +154,25 @@ int payable = shadow.compare("price", price,
 
 ## 주문 REST 예제로 확인하기
 
+### 한 명령으로 검증하기
+
+저장소 루트에서 실행합니다. Linux·macOS·WSL에서 Python 3.9 이상과 Maven 3.9 이상, JDK 17이 필요합니다. `JAVA_HOME`이 설정되어 있으면 해당 JDK를 사용하고, 비어 있으면 `PATH`에서 Java를 찾습니다. 첫 빌드 때 Maven이 의존성을 내려받을 수 있습니다.
+
+```sh
+python3 order-rest-sample/scripts/verify-http.py --demo --check --json
+python3 order-rest-sample/scripts/verify-http.py --demo --json
+```
+
+첫 명령은 도구와 버전만 확인합니다. 둘째 명령은 Boot 3 주문 예제를 빌드하고 loopback에서 합성 주문을 검증한 뒤 실행한 JVM을 종료합니다. Maven 빌드는 300초, HTTP 검증 전체는 180초로 제한합니다. Maven이 사용하는 모듈의 `target/`이 다시 생성되므로 같은 체크아웃에서 빌드를 동시에 실행할 때는 별도 체크아웃을 사용하세요. 외부 AI 서비스와 키는 필요 없습니다.
+
+`--json`의 stdout은 단일 JSON 객체이며 진행 메시지는 stderr로 나갑니다. `schema_version`, `status`, `stage`, `exit_code`, `versions`, `checks`, `next_action`을 확인합니다. 완료되지 않은 검증 그룹은 `null`입니다. `checks`는 LOCAL 일치 3건, REMOTE 일치 1건, 각 모드에서 의도한 배송비 불일치 1건과 잘못된 요청의 HTTP 400 응답 10건을 확인합니다. REMOTE에서는 TARGET을 종료한 뒤에도 원래 주문 응답을 유지하며 `expected_remote_transport_failed`가 1건입니다.
+
+종료 코드 0은 성공이며 실행이 끝나면 `stage=complete`, 사전 확인만 했다면 `stage=preflight`입니다. 2는 인수 오류, 3은 실행 환경 오류, 4는 Maven 빌드 실패, 5는 예제 검증 실패, 6은 실행 실패입니다. 124는 시간 초과, 130과 143은 중단입니다. 오류가 나면 `stage`와 `next_action`으로 확인할 범위를 좁히세요.
+
+저장소 스킬을 지원하는 에이전트에서는 `$spring-shadow 주문 REST 예제를 검증해줘`처럼 호출하세요. 직접 불러올 때는 [스킬 파일](../.agents/skills/spring-shadow/SKILL.md)을 사용합니다.
+
+### 수동으로 요청 보내기
+
 소스 저장소 루트에서 로컬 모듈로 주문 REST 예제를 빌드한 뒤 LOCAL로 실행합니다. 기본 포트 18841을 이미 사용 중이면 `--server.port=<빈 포트>`로 바꾸고 curl URL도 맞춥니다.
 
 ```sh

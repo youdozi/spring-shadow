@@ -154,6 +154,25 @@ For a shared YAML policy, set `shadow.contract-location`. Relative `file:` paths
 
 ## Verify with the order REST sample
 
+### Verify in one command
+
+Run from the checkout root on Linux, macOS or WSL with Python 3.9+, Maven 3.9+ and JDK 17. The script uses `JAVA_HOME` when set and looks for Java on `PATH` otherwise. Maven may download dependencies on the first build.
+
+```sh
+python3 order-rest-sample/scripts/verify-http.py --demo --check --json
+python3 order-rest-sample/scripts/verify-http.py --demo --json
+```
+
+The first command checks tool versions. The second builds the Boot 3 order sample, verifies synthetic orders over loopback and stops the JVMs it started. The Maven build has a 300-second limit and HTTP verification has a 180-second limit. Maven recreates the participating modules' `target/` directories. Use a separate checkout for concurrent builds. No external AI service or key is required.
+
+With `--json`, stdout is a single JSON object and progress goes to stderr. Read `schema_version`, `status`, `stage`, `exit_code`, `versions`, `checks` and `next_action`. Unfinished check groups are `null`. The checks confirm three LOCAL matches, one REMOTE match, one deliberate shipping mismatch per mode and ten HTTP 400 responses per mode. REMOTE also confirms that the original order response survives TARGET shutdown and `expected_remote_transport_failed` is one.
+
+Exit code 0 means success with `stage=complete` after the demo or `stage=preflight` after the prerequisite check. Codes 2, 3, 4, 5 and 6 mean invalid arguments, failed prerequisites, Maven build failure, unexpected verification results and execution failure respectively. Code 124 means timeout and 130 or 143 means interruption. On failure, use `stage` and `next_action` to decide what to check.
+
+In an agent that supports checkout skills, try `$spring-shadow Verify the order REST demo`. To load the instructions directly, use the [checkout skill file](../.agents/skills/spring-shadow/SKILL.md).
+
+### Send requests manually
+
 From the source checkout root, build the bundled REST sample with the local modules and run it in LOCAL mode. If port 18841 is in use, pass `--server.port=<free port>` and update the curl URLs to match.
 
 ```sh
