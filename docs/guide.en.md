@@ -65,13 +65,32 @@ Spring Shadow 0.2.0 targets Java 17 in both `shadow-core` and `shadow-spring-boo
 
 The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI uses Gradle 8.14.6 for Boot 3.5.16 on JDK 17 and 21, and Gradle 9.9.4 for Boot 4.2.0 on JDK 17, 21, and 25. Boot 3.5 lists Gradle 7 and 8, and running Gradle on JDK 25 requires Gradle 9.1 or later. [Boot 3.5 requirements](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Boot 4.2 requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Gradle Java compatibility](https://docs.gradle.org/current/userguide/compatibility.html#java) · [Gradle distribution checksums](https://gradle.org/release-checksums/)
 
-Each Gradle run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
+Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
 Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.2.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
 Spring Boot 3.x has reached the end of OSS support. For production, use a Spring Boot line still receiving security fixes and a JDK supported by that line. Spring Boot 3.5 has commercial support options. [Spring Boot 3.0 requirements](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 requirements](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 requirements](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring support policy](https://spring.io/support-policy/)
+
+### JDK 25 release verification
+
+On December 18, 2026, the order REST app was built and run on macOS arm64 with OpenJDK 25.0.2 and Spring Boot 4.2.0. The app declared the same single Maven Central dependency as in [Install](#install), `io.github.youdozi:shadow-spring-boot-starter:0.2.0`. Maven 3.9.12 started with an empty local repository, and Gradle 9.9.4 started with a separate empty user home. Both resolved the Starter and its transitive Core 0.2.0 from Central. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.0/shadow-spring-boot-starter-0.2.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.0/shadow-core-0.2.0.pom)
+
+The SHA-256 hashes of the Starter and Core POMs and JARs matched between separate Central downloads and both build tools’ caches. The Starter and Core JARs embedded under `BOOT-INF/lib` in both executable JARs also matched the hashes below.
+
+| Maven Central JAR | SHA-256 |
+| --- | --- |
+| [Starter 0.2.0](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.0/shadow-spring-boot-starter-0.2.0.jar) | `4eef4f87f40b380f0348ea7bfe7f20f4bf846fd0d9b5b01f6d1a9b57007aeb5a` |
+| [Core 0.2.0](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.0/shadow-core-0.2.0.jar) | `6ef5e9a5fd6f07646ae66f66f4a4dc7048edeba51f1abad457147bb935683ca7` |
+
+Each app handled 29 requests to `POST /orders/quote`. All nine valid requests returned HTTP 200 and preserved the original order calculation’s JSON body byte for byte. All 20 invalid requests returned HTTP 400, with 10 requests each in LOCAL and REMOTE SOURCE.
+
+- LOCAL produced both matching and mismatching comparisons.
+- With Shadow disabled, LOCAL and REMOTE SOURCE returned the original response and produced zero comparison reports.
+- With REMOTE, SOURCE and TARGET ran in separate JVMs and produced a matching comparison. While TARGET was paused, SOURCE returned the original response before receiving a mismatch report after TARGET resumed. After TARGET stopped, SOURCE still returned the original response and logged `REMOTE_TRANSPORT_FAILED`.
+
+The local check covers the combination above and the order app on same-host loopback. The public CI JDK 25 step separately tests the Starter and Core from the CI build bundle using Boot 4.2.0 and Gradle 9.9.4. [CI job for the 0.2.0 source](https://github.com/youdozi/spring-shadow/actions/runs/49999488481/job/154122048601) · [Reproduce the Gradle CI checks](#reproduce-the-gradle-ci-checks)
 
 ### Reproduce the Gradle CI checks
 
