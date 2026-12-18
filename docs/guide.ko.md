@@ -65,13 +65,32 @@ Spring Shadow 0.2.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 표에는 Maven 3.9.12와 Gradle 8.14.3으로 이전에 실행한 로컬 검증도 포함됩니다. CI는 Boot 3.5.16에 Gradle 8.14.6과 JDK 17·21을, Boot 4.2.0에 Gradle 9.9.4와 JDK 17·21·25를 사용합니다. Boot 3.5가 지원하는 Gradle은 7·8 계열이며, JDK 25로 Gradle을 실행하려면 9.1 이상이 필요합니다. [Boot 3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [Boot 4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Gradle Java 호환표](https://docs.gradle.org/current/userguide/compatibility.html#java) · [Gradle 배포본 체크섬](https://gradle.org/release-checksums/)
 
-각 Gradle 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
+각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
 애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.2.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
 Boot 3.x의 OSS 지원은 종료됐습니다. 운영에서는 보안 패치가 제공되는 Boot 계열과 해당 계열이 지원하는 JDK를 사용하세요. Boot 3.5는 상용 지원을 선택할 수 있습니다. [Spring Boot 3.0 요구 사항](https://docs.spring.io/spring-boot/docs/3.0.13/reference/htmlsingle/#getting-started.system-requirements) · [3.5 요구 사항](https://docs.spring.io/spring-boot/3.5/system-requirements.html) · [4.2 요구 사항](https://docs.spring.io/spring-boot/4.2/system-requirements.html) · [Spring 지원 정책](https://spring.io/support-policy/)
+
+### JDK 25 공개본 검증
+
+2026년 12월 18일, macOS arm64에서 OpenJDK 25.0.2와 Spring Boot 4.2.0으로 주문 REST 앱을 빌드하고 실행했습니다. [설치](#설치) 예제와 같은 Maven Central 좌표 `io.github.youdozi:shadow-spring-boot-starter:0.2.0` 하나를 선언했습니다. Maven 3.9.12는 빈 로컬 저장소에서, Gradle 9.9.4는 별도의 빈 사용자 홈에서 시작해 각각 Central에서 Starter와 전이 의존성인 Core 0.2.0을 받았습니다. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.0/shadow-spring-boot-starter-0.2.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.0/shadow-core-0.2.0.pom)
+
+Starter와 Core의 POM 및 JAR는 Central에서 별도로 받은 파일과 두 도구의 캐시에서 SHA-256이 일치했습니다. 두 실행 JAR의 `BOOT-INF/lib`에 포함된 Starter와 Core JAR도 아래 해시와 각각 일치했습니다.
+
+| Maven Central JAR | SHA-256 |
+| --- | --- |
+| [Starter 0.2.0](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.0/shadow-spring-boot-starter-0.2.0.jar) | `4eef4f87f40b380f0348ea7bfe7f20f4bf846fd0d9b5b01f6d1a9b57007aeb5a` |
+| [Core 0.2.0](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.0/shadow-core-0.2.0.jar) | `6ef5e9a5fd6f07646ae66f66f4a4dc7048edeba51f1abad457147bb935683ca7` |
+
+각 앱에서 `POST /orders/quote`를 29회 검증했습니다. 유효 요청 9건은 HTTP 200과 원래 주문 계산의 JSON 본문을 바이트 단위로 보존했습니다. 잘못된 입력 20건은 LOCAL과 REMOTE SOURCE에서 각각 10건 모두 HTTP 400을 반환했습니다.
+
+- LOCAL에서는 일치·불일치 비교를 확인했습니다.
+- Shadow를 끈 LOCAL과 REMOTE SOURCE는 원래 응답을 반환했고 비교 보고는 0건이었습니다.
+- REMOTE에서는 SOURCE와 TARGET을 별도 JVM에 띄워 일치 결과를 확인했습니다. TARGET이 멈춘 동안에도 SOURCE는 원래 응답을 먼저 반환했고, TARGET 재개 후 불일치 보고를 받았습니다. TARGET 종료 후에도 원래 응답을 보존했고 `REMOTE_TRANSPORT_FAILED`를 기록했습니다.
+
+이 로컬 검증은 위 조합과 같은 호스트의 루프백 주문 앱에 한정됩니다. 공개 CI의 JDK 25 단계는 별도로 Boot 4.2.0과 Gradle 9.9.4를 사용해 CI 빌드 번들의 Starter와 Core를 검증합니다. [0.2.0 소스의 CI 작업 결과](https://github.com/youdozi/spring-shadow/actions/runs/49999488481/job/154122048601) · [Gradle CI 검증 재현](#gradle-ci-검증-재현)
 
 ### Gradle CI 검증 재현
 
