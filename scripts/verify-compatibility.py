@@ -1,5 +1,5 @@
 import argparse
-from hashlib import file_digest
+from hashlib import file_digest, sha256
 import os
 from pathlib import Path
 import re
@@ -7,11 +7,16 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
+import urllib.request
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "io.github.youdozi"
 MODULES = ("shadow-core", "shadow-spring-boot-starter")
+CENTRAL = "https://repo.maven.apache.org/maven2"
+PLUGIN_PORTAL = "https://plugins.gradle.org/m2"
+PLUGIN_RETRY_DELAYS = (5, 15)
 GRADLE = {
     "3": ("8.14.6", "7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24"),
     "4": ("9.9.4", "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"),
@@ -51,13 +56,14 @@ def maven_project(boot, shadow, web):
 
 
 def gradle_project(boot, shadow, web, repository):
+    shadow_repository = repository.as_uri() if repository else CENTRAL
     return f"""plugins {{
     id 'java'
     id 'org.springframework.boot' version '{boot}'
 }}
 repositories {{
     exclusiveContent {{
-        forRepository {{ maven {{ url = uri('{repository.as_uri()}') }} }}
+        forRepository {{ maven {{ url = uri('{shadow_repository}') }} }}
         filter {{ includeGroup('{GROUP}') }}
     }}
     mavenCentral()
@@ -97,6 +103,94 @@ def gradle_distribution(boot, work):
     return distribution / "bin/gradle"
 
 
+def portal_pom_rate_limited(output):
+    failures = output.split("* What went wrong:\n")
+    if len(failures) != 2 or output.count("FAILURE: Build failed with an exception.") != 1:
+        return False
+    section = failures[1].split("\n* Try:", 1)[0].strip()
+    header = ("A problem occurred configuring root project 'shadow-consumer'.\n"
+              "> Could not resolve all artifacts for configuration 'classpath'.\n")
+    if not section.startswith(header):
+        return False
+    causes = []
+    for line in section.splitlines()[2:]:
+        detail = line.lstrip()
+        if detail.startswith("> "):
+            causes.append(line)
+        elif detail and detail != "Required by:" and not detail.startswith("root project :"):
+            return False
+    parents = []
+    matches = 0
+    for index, line in enumerate(causes):
+        message = line.lstrip()[2:]
+        indent = len(line) - len(line.lstrip())
+        while parents and parents[-1][0] >= indent:
+            parents.pop()
+        is_parent = index + 1 < len(causes) and causes[index + 1].startswith(" " * (indent + 1))
+        if is_parent:
+            if not message.startswith(("Could not resolve ", "Could not get resource ")):
+                return False
+            parents.append((indent, message))
+            continue
+        match = re.fullmatch(rf"Could not GET '{re.escape(CENTRAL)}/([^'\s]+\.pom)'\. "
+                             r"Received status code 429 from server: Too Many Requests", message)
+        if not match or not parents or parents[-1][1] != f"Could not get resource '{PLUGIN_PORTAL}/{match[1]}'.":
+            return False
+        matches += 1
+    return matches > 0
+
+
+def run_build(command, app, *, plugin_resolution=False):
+    delays = PLUGIN_RETRY_DELAYS if plugin_resolution else ()
+    for attempt, delay in enumerate((*delays, None), 1):
+        result = subprocess.run(command, cwd=app, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+        if result.returncode == 0:
+            return result.stdout
+        print(result.stdout, end="", flush=True)
+        if not plugin_resolution or not portal_pom_rate_limited(result.stdout):
+            result.check_returncode()
+        if delay is None:
+            print(f"Plugin Portal → Maven Central POM HTTP 429: retry limit reached ({attempt} attempts).", flush=True)
+            result.check_returncode()
+        print(f"Plugin Portal → Maven Central POM HTTP 429: waiting {delay}s before "
+              f"attempt {attempt + 1}/{len(delays) + 1}.", flush=True)
+        time.sleep(delay)
+
+
+def published_artifacts(version, directory):
+    files = {}
+    directory.mkdir()
+    for module in MODULES:
+        for extension in ("pom", "jar"):
+            filename = f"{module}-{version}.{extension}"
+            url = f"{CENTRAL}/{GROUP.replace('.', '/')}/{module}/{version}/{filename}"
+            target = directory / filename
+            with urllib.request.urlopen(url, timeout=30) as response:
+                if response.geturl() != url or response.status != 200:
+                    raise AssertionError(f"Expected HTTP 200 directly from {url}")
+                target.write_bytes(response.read())
+            files[(module, extension)] = (url, target)
+    return files
+
+
+def verify_downloads(files, version, cache, output, *, gradle=False):
+    for (module, extension), (url, reference) in files.items():
+        if gradle:
+            root = cache / "caches/modules-2/files-2.1" / GROUP / module / version
+            candidates = list(root.glob(f"*/{reference.name}"))
+            downloaded = f"Downloading {url} to "
+        else:
+            root = cache / GROUP.replace(".", "/") / module / version
+            candidates = [root / reference.name]
+            downloaded = f"Downloaded from public-central: {url} ("
+        if len(candidates) != 1 or not candidates[0].is_file() or downloaded not in output:
+            raise AssertionError(f"Expected a single download of {url} into the isolated cache")
+        digest = sha256(reference.read_bytes()).hexdigest()
+        if sha256(candidates[0].read_bytes()).hexdigest() != digest:
+            raise AssertionError(f"Cached bytes differ from {url} (SHA-256 {digest})")
+        print(f"{'Gradle' if gradle else 'Maven'} downloaded {url} (SHA-256 {digest})", flush=True)
+
+
 def check_libraries(jars):
     for module, jar in jars.items():
         with ZipFile(jar) as archive:
@@ -118,14 +212,17 @@ def verify_app(boot, jar, libraries, runtime_options=()):
             raise AssertionError(f"Unexpected Spring Framework runtime: {framework}")
         for library in libraries.values():
             if archive.read(f"BOOT-INF/lib/{library.name}") != library.read_bytes():
-                raise AssertionError(f"Consumer did not package the staged {library.name}")
+                raise AssertionError(f"Consumer did not package the verified {library.name}")
     subprocess.run([sys.executable, ROOT / "order-rest-sample/scripts/verify-http.py",
                     "--jar", jar, *runtime_options], check=True)
+    print(f"{jar.name} passed HTTP verification with both verified Spring Shadow JARs", flush=True)
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Verify a standalone Central bundle in isolated Boot consumers.")
-    parser.add_argument("bundle", type=Path)
+    parser = argparse.ArgumentParser(description="Verify staged or published Central artifacts in isolated Boot consumers.")
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("bundle", type=Path, nargs="?")
+    source.add_argument("--central", action="store_true", help="Resolve both libraries from public Maven Central.")
     parser.add_argument("--shadow-version", required=True)
     parser.add_argument("--boot", required=True, action="append")
     parser.add_argument("--maven-settings", type=Path)
@@ -136,8 +233,11 @@ def main():
     parser.add_argument("--wrong-java", type=Path, help="Java executable of a different major for the negative check.")
     args = parser.parse_args()
     shadow = args.shadow_version
-    if any(not re.fullmatch(r"\d+\.\d+\.\d+", version) for version in [shadow, *args.boot]):
+    if any(not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version)
+           for version in [shadow, *args.boot]):
         parser.error("Expected stable X.Y.Z versions")
+    if args.central and (not args.gradle or not args.java_major or args.maven_settings):
+        parser.error("--central requires --gradle and --java-major and uses its own Maven settings")
     if args.gradle_only and args.java_major is None:
         parser.error("--gradle-only requires --java-major")
     if args.wrong_java and not args.java_major:
@@ -163,14 +263,24 @@ def main():
     with tempfile.TemporaryDirectory(prefix="shadow-consumer-") as temporary:
         work = Path(temporary)
         repository = work / "repository"
-        prefix = GROUP.replace(".", "/")
-        libraries = {}
-        with ZipFile(args.bundle) as staged:
-            for module in MODULES:
-                path = f"{prefix}/{module}/{shadow}/{module}-{shadow}"
-                for extension in (".pom", ".jar"):
-                    staged.extract(path + extension, repository)
-                libraries[module] = repository / (path + ".jar")
+        if args.central:
+            references = published_artifacts(shadow, work / "references")
+            libraries = {module: references[module, "jar"][1] for module in MODULES}
+            global_settings = work / "global-settings.xml"
+            global_settings.write_text("<settings/>", encoding="utf-8")
+            central_settings = work / "central-settings.xml"
+            central_settings.write_text(f"""<settings><mirrors><mirror>
+    <id>public-central</id><url>{CENTRAL}</url><mirrorOf>*</mirrorOf>
+</mirror></mirrors></settings>""", encoding="utf-8")
+        else:
+            prefix = GROUP.replace(".", "/")
+            libraries = {}
+            with ZipFile(args.bundle) as staged:
+                for module in MODULES:
+                    path = f"{prefix}/{module}/{shadow}/{module}-{shadow}"
+                    for extension in (".pom", ".jar"):
+                        staged.extract(path + extension, repository)
+                    libraries[module] = repository / (path + ".jar")
         check_libraries(libraries)
 
         for boot in args.boot:
@@ -187,16 +297,32 @@ def main():
                 (app / "pom.xml").write_text(maven_project(boot, shadow, web), encoding="utf-8")
                 print(f"Testing Maven consumer on Spring Boot {boot}", flush=True)
                 settings = ["-s", args.maven_settings.resolve()] if args.maven_settings else []
-                subprocess.run(["mvn", "-B", "-ntp", "-C", *settings,
-                                f"-Dmaven.repo.local={repository}", "package"], cwd=app, check=True)
-                verify_app(boot, app / "target/shadow-consumer-1.jar", libraries)
+                if args.central:
+                    cache = work / f"maven-{boot}"
+                    output = run_build(["mvn", "-B", "-C", "-gs", global_settings, "-s", central_settings,
+                                        f"-Dmaven.repo.local={cache}", "install"], app)
+                    verify_downloads(references, shadow, cache, output)
+                    jar = cache / "compatibility/shadow-consumer/1/shadow-consumer-1.jar"
+                    verify_app(boot, jar, libraries, ["--boot", boot, *runtime_options])
+                else:
+                    subprocess.run(["mvn", "-B", "-ntp", "-C", *settings,
+                                    f"-Dmaven.repo.local={repository}", "package"], cwd=app, check=True)
+                    verify_app(boot, app / "target/shadow-consumer-1.jar", libraries)
             if args.gradle or args.gradle_only:
                 gradle = gradle_distribution(boot, work)
                 print(f"Testing {gradle.parents[1].name} consumer on Spring Boot {boot}", flush=True)
                 (app / "settings.gradle").write_text("rootProject.name = 'shadow-consumer'\n", encoding="utf-8")
-                (app / "build.gradle").write_text(gradle_project(boot, shadow, web, repository), encoding="utf-8")
-                subprocess.run([gradle, "--no-daemon", "--console=plain", "-g", work / "gradle",
-                                "bootJar"], cwd=app, check=True)
+                (app / "build.gradle").write_text(
+                    gradle_project(boot, shadow, web, None if args.central else repository), encoding="utf-8")
+                cache = work / f"gradle-{boot}-home"
+                command = [gradle, "--no-daemon", "--console=plain", "-g", cache,
+                           f"-Dmaven.repo.local={work / 'unused-maven-local'}"]
+                run_build([*command, "help"], app, plugin_resolution=True)
+                output = run_build([*command, *(["--info"] if args.central else []), "bootJar"], app)
+                if args.central:
+                    verify_downloads(references, shadow, cache, output, gradle=True)
+                else:
+                    print(output, end="", flush=True)
                 verify_app(boot, app / "build/libs/shadow-consumer.jar", libraries,
                            ["--boot", boot, *runtime_options] if runtime_options else ())
 

@@ -1,0 +1,76 @@
+name: Verify published Maven Central consumers
+run-name: Verify published Spring Shadow ${{ inputs.version }}
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        type: string
+        required: true
+      expected_sha:
+        type: string
+        required: true
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Already published Spring Shadow version (X.Y.Z)
+        type: string
+        required: true
+      expected_sha:
+        description: Exact main commit containing the verification workflow
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  consumers:
+    name: JDK ${{ matrix.java }} / Boot ${{ matrix.boot }}
+    if: github.repository == 'youdozi/spring-shadow'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { java: '17', boot: '3.5.16' }
+          - { java: '21', boot: '4.2.0' }
+          - { java: '25', boot: '4.2.0' }
+    steps:
+      - name: Check the trusted ref, workflow, commit and version
+        env:
+          EXPECTED_SHA: ${{ inputs.expected_sha }}
+          SHADOW_VERSION: ${{ inputs.version }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main || "$GITHUB_SHA" != "$EXPECTED_SHA" ||
+                ! "$SHADOW_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Select main with the expected verifier commit and a stable X.Y.Z version."
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != workflow_dispatch &&
+                ( "$GITHUB_EVENT_NAME" != workflow_run ||
+                  "$WORKFLOW_REF" != "$GITHUB_REPOSITORY/.github/workflows/central-publish.yml@refs/heads/main" ) ]]; then
+            echo "::error::Expected a manual verification or the official Central publisher on main."
+            exit 1
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: ${{ matrix.java }}
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - name: Install, build and run from public Central with empty caches
+        env:
+          SHADOW_VERSION: ${{ inputs.version }}
+          JAVA_MAJOR: ${{ matrix.java }}
+          BOOT_VERSION: ${{ matrix.boot }}
+        run: |
+          python3 scripts/verify-compatibility.py --central --shadow-version "$SHADOW_VERSION" \
+            --gradle --java-major "$JAVA_MAJOR" --boot "$BOOT_VERSION"
