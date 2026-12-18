@@ -4,7 +4,7 @@
 
 ## 프로젝트에 적용하는 위치
 
-- [pom.xml](pom.xml)에서 `local.shadow:shadow-spring-boot-starter`, Spring MVC와 Bean Validation 스타터를 가져옵니다. 이 예제는 Maven 루트 프로젝트의 스타터와 같은 버전을 쓰며 Java 21과 Spring Boot 4.2.0으로 빌드합니다. 다른 프로젝트에서 적용할 때는 먼저 같은 소스의 Maven 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 의존성 버전 `0.2.0`을 지정합니다.
+- [pom.xml](pom.xml)에서 `local.shadow:shadow-spring-boot-starter`, Spring MVC와 Bean Validation 스타터를 가져옵니다. 이 예제는 Maven 루트 프로젝트의 스타터와 같은 버전을 쓰며 Java 21과 Spring Boot 4.2.0으로 빌드합니다. 다른 프로젝트에서 적용할 때는 먼저 같은 소스의 Maven 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 의존성 버전 `0.2.1`을 지정합니다.
 - [OrderQuoteController](src/main/java/local/shadow/orderrest/OrderQuoteController.java)는 `@Valid @RequestBody`로 가격(1~1,000,000원), 수량(1~100), 회원 구분(`STANDARD` 또는 `MEMBER`)을 검증합니다. 누락·범위 오류 등은 HTTP 400이고 계산에 진입하지 않습니다. 정상 요청 한 건당 컨트롤러에서 `quote-served`를 한 번 남깁니다.
 - [OrderPricing](src/main/java/local/shadow/orderrest/OrderPricing.java)은 원본과 후보의 할인 및 배송비를 `Trace.step`으로 측정합니다. 후보는 불변 DTO만 읽으며 데이터 저장, 외부 호출, 이벤트 발행 없이 금액을 계산합니다. 실제 서비스에 적용할 때도 기존 쓰기 작업은 원본 요청 경로에 두고 비교할 후보는 계산만 수행하도록 분리합니다.
 - [OrderRestApplication](src/main/java/local/shadow/orderrest/OrderRestApplication.java)은 LOCAL에서 `Shadow.compare`를 호출합니다. REMOTE SOURCE에서는 `RemoteSource.register`로 시작 시 원본을 등록하고 같은 HTTP 경로에서 반환된 계산의 `compare`를 호출합니다. TARGET은 `RemoteTargetOperation`으로 후보를 등록하고 수신 필드를 같은 입력 DTO로 변환해 다시 검증합니다.
@@ -24,7 +24,7 @@
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.2.1.jar
 ```
 
 다른 터미널에서 호출합니다. 비교 로그는 비동기 작업이 끝난 뒤 실행 터미널에 표시됩니다.
@@ -53,7 +53,7 @@ quote-shadow operation=order-quote status=COMPARED final=MISMATCH steps=[member-
 실행 터미널에서 Ctrl+C로 종료합니다. 비활성 상태는 아래 명령으로 새로 실행하고 회원 주문을 다시 호출합니다. `payable`은 45,000원이며 비교 보고는 생성되지 않습니다.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.2.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.2.1.jar --shadow.enabled=false
 ```
 
 ## 별도 JVM으로 REMOTE 실행하기
@@ -63,7 +63,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.2.0.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.2.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.2.1.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
 

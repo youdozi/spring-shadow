@@ -33,11 +33,11 @@ The bundle upload is attempted once. The Publisher API gives no guarantee that a
 
 The publisher skips a fully available version and stops if only part of it is public. A rerun with a recorded Portal deployment ID resumes status checks for the same upload. For an ambiguous upload with no recorded ID, check the workflow log and look for `spring-shadow-X.Y.Z` in [Central Portal Deployments](https://central.sonatype.com/publishing/deployments). The GitHub `maven-central-upload-record` prevents another automatic upload. If you recover the matching Portal ID, an administrator can append a GitHub deployment status with the description `Portal deployment <UUID>` to that record, then rerun the publisher to verify it. For a partial publication or an unresolved upload, keep the record and resolve the deployment with Sonatype before choosing how to proceed.
 
-### Verify published consumers (Unreleased)
+### Verify published consumers
 
 Once the publisher confirms a Portal deployment and both coordinates are public, it starts **Verify published Maven Central consumers** with the verified release version. A Central build dry run or a publisher that skips an already-public version without confirming a Portal deployment leaves the automatic check skipped.
 
-The read-only workflow runs Maven and Gradle separately with empty caches on JDK 17 and Boot 3.5.16, and on JDK 21 and 25 with Boot 4.2.0. Each app declares only the Starter from Spring Shadow and resolves Core transitively. The logs show the public Central URLs and SHA-256 hashes of each POM and JAR. The check compares the resolved files and both embedded JARs against direct Central downloads and runs the packaged app's LOCAL and REMOTE HTTP checks.
+The read-only workflow runs Maven and Gradle separately with empty caches on JDK 17 and Boot 3.5.16, and on JDK 21 and 25 with Boot 4.2.0. Each app declares only the Starter from Spring Shadow and resolves Core transitively. Both build tools must record the expected public Central transfer for each POM and JAR. The Maven consumer install clears inherited `MAVEN_ARGS` to keep transfer logging enabled and uses strict checksum validation. The verifier reports missing files, missing transfer evidence, and hash mismatches separately. The check compares the resolved files and both embedded JARs against direct Central downloads and runs the packaged app's LOCAL and REMOTE HTTP checks.
 
 To verify a public version independently of publication, select **Actions → Verify published Maven Central consumers → Run workflow** on `main` and enter the published version and the exact current `main` commit. The same workflow can recover a failed consumer check without rerunning the publisher.
 
@@ -59,11 +59,11 @@ Gradle checks plugin resolution before building the sample. If the Plugin Portal
 
 두 모듈이 이미 모두 공개됐다면 건너뜁니다. 일부만 공개됐거나 업로드 응답을 받지 못했다면 Central Portal의 `spring-shadow-X.Y.Z` 배포 기록을 먼저 확인하세요. 확인된 배포 ID가 GitHub 기록에 있으면 다시 실행할 때 그 배포의 상태를 확인합니다. ID를 찾았지만 GitHub에 기록되지 않았다면 관리자가 해당 `maven-central-upload-record`에 `Portal deployment <UUID>` 설명으로 배포 상태를 추가한 뒤 재실행할 수 있습니다. 일부만 공개됐거나 결과가 불분명한 경우에는 기록을 유지하고 Sonatype에서 배포 상태를 확인하세요.
 
-### 공개본 소비 앱 검증 (미출시)
+### 공개본 소비 앱 검증
 
 게시 워크플로가 Portal 배포 성공과 두 모듈의 공개 반영을 확인하면 검증된 릴리스 버전으로 **Verify published Maven Central consumers**를 실행합니다. Central 빌드 드라이런이나, 두 모듈이 이미 공개되어 Portal 배포를 확인하지 않고 게시를 생략한 경우에는 자동 검증도 생략됩니다.
 
-읽기 전용 워크플로는 JDK 17과 Boot 3.5.16, JDK 21·25와 Boot 4.2.0에서 Maven과 Gradle을 각각 빈 캐시로 실행합니다. 소비 앱은 Spring Shadow의 Starter만 선언하고 Core는 전이 의존성으로 받습니다. 각 POM과 JAR의 공개 Central 주소와 SHA-256을 로그에 남기고, 캐시 파일과 앱에 내장된 두 JAR을 Central에서 직접 받은 파일과 대조합니다. 패키징한 앱으로 LOCAL과 REMOTE HTTP 동작도 확인합니다.
+읽기 전용 워크플로는 JDK 17과 Boot 3.5.16, JDK 21·25와 Boot 4.2.0에서 Maven과 Gradle을 각각 빈 캐시로 실행합니다. 소비 앱은 Spring Shadow의 Starter만 선언하고 Core는 전이 의존성으로 받습니다. 두 빌드 도구의 로그에서 각 POM과 JAR을 공개 Central 주소에서 내려받았는지 확인합니다. Maven 소비 앱을 설치할 때는 상속된 `MAVEN_ARGS`를 제거해 전송 로그를 남기고 엄격한 체크섬 검사를 적용합니다. 파일 누락, 전송 증거 누락, 해시 불일치를 구분해 보고하고, 캐시 파일과 앱에 내장된 두 JAR을 Central에서 직접 받은 파일과 대조합니다. 패키징한 앱으로 LOCAL과 REMOTE HTTP 동작도 확인합니다.
 
 게시와 별개로 검증하려면 **Actions → Verify published Maven Central consumers → Run workflow**에서 `main`을 선택하고 이미 공개된 버전과 현재 `main`의 정확한 커밋 SHA를 입력하세요. 소비 앱 검증에 실패했을 때도 이 워크플로를 다시 실행하면 됩니다.
 

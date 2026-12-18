@@ -2,13 +2,20 @@
 
 ## Unreleased
 
+## 0.2.1 - 2026-12-18
+
 ### Added
 
-- Verify published Starter and transitive Core artifacts from Maven Central with independent Maven and Gradle consumers on JDK 17, 21, and 25. The read-only check can also run separately for an already published version.
+- Verify published Starter and transitive Core artifacts from Maven Central with independent Maven and Gradle consumers on JDK 17, 21, and 25. The read-only workflow runs after confirmed publication and can also run separately for an already published version. It verifies public Central transfers, compares cached and embedded artifacts with direct downloads, and exercises LOCAL and REMOTE HTTP behavior.
 
 ### Fixed
 
-- Retry Gradle Plugin Portal lookups of transitive plugin POMs that return HTTP 429 from Maven Central, with at most three attempts.
+- Keep Maven transfer evidence available when the runner supplies `MAVEN_ARGS=-ntp` and distinguish missing cached files, missing transfer logs, and hash mismatches.
+- Retry Gradle plugin resolution only when the Plugin Portal lookup of a transitive plugin POM returns HTTP 429 from Maven Central. Wait 5 and 15 seconds for up to three total attempts.
+
+### Upgrade
+
+- Use 0.2.1 for the Starter and any directly declared Core. The Java 17 baseline, Spring Boot compatibility and replay formats carry forward from 0.2.0. For rollback, restore 0.2.0 for both dependencies.
 
 ## 0.2.0 - 2026-12-17
 
