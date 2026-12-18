@@ -33,6 +33,16 @@ The bundle upload is attempted once. The Publisher API gives no guarantee that a
 
 The publisher skips a fully available version and stops if only part of it is public. A rerun with a recorded Portal deployment ID resumes status checks for the same upload. For an ambiguous upload with no recorded ID, check the workflow log and look for `spring-shadow-X.Y.Z` in [Central Portal Deployments](https://central.sonatype.com/publishing/deployments). The GitHub `maven-central-upload-record` prevents another automatic upload. If you recover the matching Portal ID, an administrator can append a GitHub deployment status with the description `Portal deployment <UUID>` to that record, then rerun the publisher to verify it. For a partial publication or an unresolved upload, keep the record and resolve the deployment with Sonatype before choosing how to proceed.
 
+### Verify published consumers (Unreleased)
+
+Once the publisher confirms a Portal deployment and both coordinates are public, it starts **Verify published Maven Central consumers** with the verified release version. A Central build dry run or a publisher that skips an already-public version without confirming a Portal deployment leaves the automatic check skipped.
+
+The read-only workflow runs Maven and Gradle separately with empty caches on JDK 17 and Boot 3.5.16, and on JDK 21 and 25 with Boot 4.2.0. Each app declares only the Starter from Spring Shadow and resolves Core transitively. The logs show the public Central URLs and SHA-256 hashes of each POM and JAR. The check compares the resolved files and both embedded JARs against direct Central downloads and runs the packaged app's LOCAL and REMOTE HTTP checks.
+
+To verify a public version independently of publication, select **Actions → Verify published Maven Central consumers → Run workflow** on `main` and enter the published version and the exact current `main` commit. The same workflow can recover a failed consumer check without rerunning the publisher.
+
+Gradle checks plugin resolution before building the sample. If the Plugin Portal's lookup of a transitive plugin POM receives HTTP 429 from Maven Central, the verifier waits 5 seconds and then 15 seconds before retrying, for three attempts total. The logs show the original error and each wait or final stop. Other plugin errors, app build errors and HTTP test failures stop immediately. Gradle ZIP download retries are separate.
+
 ## Maven Central 배포
 
 1. **Actions → Maven Central build → Run workflow**에서 `main`을 선택합니다. 루트 POM 버전으로 패키지를 만들고 임시 키로 ZIP, 체크섬과 서명 8개를 검사합니다. 이 실행에서는 업로드나 배포 자격 증명 사용이 발생하지 않습니다.
@@ -48,6 +58,16 @@ The publisher skips a fully available version and stops if only part of it is pu
 번들 업로드는 한 번만 시도합니다. Portal API는 업로드 응답이 429여도 배포가 생성되지 않았다고 보장하지 않으므로 아래 절차로 기존 기록을 확인하세요.
 
 두 모듈이 이미 모두 공개됐다면 건너뜁니다. 일부만 공개됐거나 업로드 응답을 받지 못했다면 Central Portal의 `spring-shadow-X.Y.Z` 배포 기록을 먼저 확인하세요. 확인된 배포 ID가 GitHub 기록에 있으면 다시 실행할 때 그 배포의 상태를 확인합니다. ID를 찾았지만 GitHub에 기록되지 않았다면 관리자가 해당 `maven-central-upload-record`에 `Portal deployment <UUID>` 설명으로 배포 상태를 추가한 뒤 재실행할 수 있습니다. 일부만 공개됐거나 결과가 불분명한 경우에는 기록을 유지하고 Sonatype에서 배포 상태를 확인하세요.
+
+### 공개본 소비 앱 검증 (미출시)
+
+게시 워크플로가 Portal 배포 성공과 두 모듈의 공개 반영을 확인하면 검증된 릴리스 버전으로 **Verify published Maven Central consumers**를 실행합니다. Central 빌드 드라이런이나, 두 모듈이 이미 공개되어 Portal 배포를 확인하지 않고 게시를 생략한 경우에는 자동 검증도 생략됩니다.
+
+읽기 전용 워크플로는 JDK 17과 Boot 3.5.16, JDK 21·25와 Boot 4.2.0에서 Maven과 Gradle을 각각 빈 캐시로 실행합니다. 소비 앱은 Spring Shadow의 Starter만 선언하고 Core는 전이 의존성으로 받습니다. 각 POM과 JAR의 공개 Central 주소와 SHA-256을 로그에 남기고, 캐시 파일과 앱에 내장된 두 JAR을 Central에서 직접 받은 파일과 대조합니다. 패키징한 앱으로 LOCAL과 REMOTE HTTP 동작도 확인합니다.
+
+게시와 별개로 검증하려면 **Actions → Verify published Maven Central consumers → Run workflow**에서 `main`을 선택하고 이미 공개된 버전과 현재 `main`의 정확한 커밋 SHA를 입력하세요. 소비 앱 검증에 실패했을 때도 이 워크플로를 다시 실행하면 됩니다.
+
+Gradle은 앱 빌드 전에 플러그인 의존성을 확인합니다. Plugin Portal을 경유한 Maven Central의 전이 플러그인 POM 조회가 HTTP 429를 받으면 5초와 15초를 차례로 기다려 총 세 번까지 시도합니다. 로그에는 원본 오류와 대기 시간 또는 중단 이유가 남습니다. 다른 플러그인 오류와 앱 빌드·HTTP 테스트 실패는 즉시 중단되며, Gradle ZIP 다운로드 재시도는 별도로 동작합니다.
 
 ## Prepare GitHub source publication
 

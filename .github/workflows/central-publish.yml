@@ -48,6 +48,8 @@ jobs:
       group: maven-central-publish
       queue: max
     environment: maven-central
+    outputs:
+      published_version: ${{ steps.central.outputs.published_version }}
     permissions:
       contents: read
       actions: read
@@ -81,8 +83,22 @@ jobs:
           ARTIFACT_NAME: ${{ needs.verify.outputs.artifact_name }}
         run: python3 scripts/central/bundle.py sign "$CENTRAL_VERSION" "$RUNNER_TEMP/central-input/$ARTIFACT_NAME" "$RUNNER_TEMP/central-bundle.zip"
       - name: Publish and verify both coordinates
+        id: central
         env:
           GH_TOKEN: ${{ github.token }}
           CENTRAL_PORTAL_USERNAME: ${{ secrets.CENTRAL_PORTAL_USERNAME }}
           CENTRAL_PORTAL_PASSWORD: ${{ secrets.CENTRAL_PORTAL_PASSWORD }}
         run: python3 scripts/central/publish.py "$RUNNER_TEMP/central-bundle.zip"
+
+  verify-consumers:
+    needs: [verify, publish]
+    if: >-
+      needs.publish.result == 'success' &&
+      needs.publish.outputs.published_version != '' &&
+      needs.publish.outputs.published_version == needs.verify.outputs.version
+    permissions:
+      contents: read
+    uses: ./.github/workflows/central-consumers.yml
+    with:
+      version: ${{ needs.publish.outputs.published_version }}
+      expected_sha: ${{ github.sha }}

@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Added
+
+- Verify published Starter and transitive Core artifacts from Maven Central with independent Maven and Gradle consumers on JDK 17, 21, and 25. The read-only check can also run separately for an already published version.
+
+### Fixed
+
+- Retry Gradle Plugin Portal lookups of transitive plugin POMs that return HTTP 429 from Maven Central, with at most three attempts.
+
 ## 0.2.0 - 2026-12-17
 
 ### Added

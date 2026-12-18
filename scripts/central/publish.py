@@ -132,7 +132,7 @@ def publish(bundle):
             deployment_id = str(uuid.UUID(statuses[0]["description"].removeprefix("Portal deployment ")))
             verify_published(version, deployment_id, credentials(), rate_limit)
             record_state(record_id, "success", f"Portal deployment {deployment_id}")
-            return
+            return version
 
     present, missing = published_files(version, rate_limit)
     if not missing:
@@ -155,7 +155,11 @@ def publish(bundle):
     record_state(record_id, "in_progress", f"Portal deployment {deployment_id}")
     verify_published(version, deployment_id, headers, rate_limit)
     record_state(record_id, "success", f"Portal deployment {deployment_id}")
+    return version
 
 
 if __name__ == "__main__":
-    publish(Path(sys.argv[1]))
+    published_version = publish(Path(sys.argv[1]))
+    if published_version and "GITHUB_OUTPUT" in os.environ:
+        with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+            output.write(f"published_version={published_version}\n")

@@ -129,7 +129,7 @@ class PublishTests(unittest.TestCase):
                 patch.object(publish, "find_upload_record", return_value=None), \
                 patch.object(publish, "published_files", side_effect=[(["present"], []), (["present"], ["missing"])]), \
                 patch.object(publish, "reserve_upload") as reserve:
-            publish.publish(Path("unused.zip"))
+            self.assertIsNone(publish.publish(Path("unused.zip")))
             with self.assertRaisesRegex(ValueError, "contains part"):
                 publish.publish(Path("unused.zip"))
         reserve.assert_not_called()
@@ -173,7 +173,7 @@ class PublishTests(unittest.TestCase):
                 patch.object(publish, "find_upload_record", return_value=record), \
                 patch.object(publish, "github", side_effect=[[{"description": description}], {}]) as github, \
                 patch.object(publish, "credentials", return_value=self.headers):
-            publish.publish(Path("unused.zip"))
+            self.assertEqual(publish.publish(Path("unused.zip")), VERSION)
         requests = [item.args[0] for item in self.open.call_args_list]
         self.assertTrue(all("/status?" in request.full_url for request in requests[:2]))
         self.assertTrue(all(request.get_method() == "HEAD" for request in requests[2:]))
