@@ -12,6 +12,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import static local.shadow.boot.HttpConnectionPreparation.Status.*;
 import static org.assertj.core.api.Assertions.assertThat;
@@ -115,8 +117,9 @@ class HttpConnectionPreparationTest {
         }
     }
 
-    @Test
-    void incompatibleOrTimedOutPreparationDoesNotGateOriginalRequests() throws Exception {
+    @ParameterizedTest
+    @ValueSource(ints = {307, 403})
+    void incompatibleOrTimedOutPreparationDoesNotGateOriginalRequests(int responseStatus) throws Exception {
         var delayed = new CountDownLatch(1);
         var calls = new AtomicInteger();
         HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -131,7 +134,7 @@ class HttpConnectionPreparationTest {
                     }
                 }
                 exchange.getResponseHeaders().set("Location", "/quote");
-                exchange.sendResponseHeaders(307, -1);
+                exchange.sendResponseHeaders(responseStatus, -1);
             }
         });
         var requests = new AtomicInteger();

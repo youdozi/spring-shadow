@@ -17,9 +17,9 @@ public final class HttpConnectionPreparation implements AutoCloseable {
     public static final String PATH = "/_shadow/v1/connection-ready";
     public static final String HEADER = "Shadow-Connection-Ready";
     static final int MAX_CONNECTIONS = 16;
-    private static final Duration MAX_TIMEOUT = Duration.ofSeconds(1);
+    private static final Duration DEFAULT_MAX_TIMEOUT = Duration.ofSeconds(1);
 
-    public enum Status { NOT_REQUESTED, RUNNING, SUCCEEDED, INCOMPATIBLE, TIMED_OUT, FAILED, CLOSED }
+    public enum Status { NOT_REQUESTED, RUNNING, SUCCEEDED, INCOMPATIBLE, TIMED_OUT, FAILED, CLOSED, AUTHENTICATION_FAILED }
 
     public record Result(Status status, int attempts, long elapsedNanos) {}
 
@@ -28,7 +28,11 @@ public final class HttpConnectionPreparation implements AutoCloseable {
 
     HttpConnectionPreparation() {}
 
-    synchronized boolean start(ManagedHttpClient client, URI origin, Duration timeout, int connections, String authorization) {
+    static Duration defaultBudget(Duration timeout) {
+        return timeout.compareTo(DEFAULT_MAX_TIMEOUT) < 0 ? timeout : DEFAULT_MAX_TIMEOUT;
+    }
+
+    synchronized boolean start(ManagedHttpClient client, URI origin, Duration timeout, int connections, RemoteCredential credential) {
         if (connections < 1 || connections > MAX_CONNECTIONS) {
             throw new IllegalArgumentException("Invalid connection preparation count");
         }
@@ -38,7 +42,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
         long start = System.nanoTime();
         result = new Result(Status.RUNNING, 0, 0);
         worker = RemoteThreads.daemon("shadow-http-prepare", () -> prepare(client, origin.resolve(PATH),
-                        timeout.compareTo(MAX_TIMEOUT) < 0 ? timeout : MAX_TIMEOUT, start, connections, authorization));
+                        timeout, start, connections, credential));
         worker.start();
         return true;
     }
@@ -48,7 +52,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
     }
 
     private void prepare(ManagedHttpClient client, URI endpoint, Duration budget, long start,
-                         int connections, String authorization) {
+                         int connections, RemoteCredential credential) {
         Status status = Status.FAILED;
         int attempts = 0;
         var batch = new ArrayList<CompletableFuture<HttpResponse<Void>>>(connections);
@@ -60,13 +64,13 @@ public final class HttpConnectionPreparation implements AutoCloseable {
             }
             var request = HttpRequest.newBuilder(endpoint).timeout(Duration.ofNanos(remaining))
                     .method("HEAD", HttpRequest.BodyPublishers.noBody());
-            if (authorization != null) {
-                request.header("Authorization", authorization);
+            if (credential != null) {
+                credential.apply(request);
             }
             HttpRequest head = request.build();
             if (connections == 1) {
                 attempts++;
-                status = compatible(client.send(head, HttpResponse.BodyHandlers.discarding()));
+                status = compatible(client.send(head, HttpResponse.BodyHandlers.discarding()), credential != null);
             } else {
                 for (int i = 0; i < connections; i++) {
                     if (Thread.currentThread().isInterrupted()) {
@@ -82,7 +86,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
                 status = Status.SUCCEEDED;
                 for (var response : batch) {
                     Status outcome = compatible(response.get(Math.max(0, budget.toNanos() - (System.nanoTime() - start)),
-                            TimeUnit.NANOSECONDS));
+                            TimeUnit.NANOSECONDS), credential != null);
                     if (outcome != Status.SUCCEEDED) {
                         status = outcome;
                         break;
@@ -111,7 +115,10 @@ public final class HttpConnectionPreparation implements AutoCloseable {
         }
     }
 
-    private static Status compatible(HttpResponse<?> response) {
+    private static Status compatible(HttpResponse<?> response, boolean authenticated) {
+        if (authenticated && (response.statusCode() == 401 || response.statusCode() == 403)) {
+            return Status.AUTHENTICATION_FAILED;
+        }
         return response.statusCode() == 204 && response.headers().allValues(HEADER).equals(List.of("1"))
                 ? Status.SUCCEEDED : Status.INCOMPATIBLE;
     }

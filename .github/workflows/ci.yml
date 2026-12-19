@@ -109,20 +109,23 @@ jobs:
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           cp "order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-boot3.jar"
 
-      - name: Build the released 0.3.0 order sample on Boot 3 and JDK 17
+      - name: Build the released 0.3.0 and 0.4.0 order samples on Boot 3 and JDK 17
         run: |
           set -euo pipefail
-          release=1bf472545cd051db46a985eb28d040e4caf60868
-          source="$RUNNER_TEMP/shadow-release-030"
-          git fetch --no-tags --depth=1 origin "$release"
-          mkdir "$source"
-          git archive "$release" | tar -xf - -C "$source"
-          (
-            cd "$source"
-            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-              -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
-          )
-          cp "$source/order-rest-sample/target/order-rest-sample-0.3.0.jar" "$RUNNER_TEMP/order-rest-030.jar"
+          build_release() {
+            local version=$1 release=$2 source="$RUNNER_TEMP/shadow-release-$1"
+            git fetch --no-tags --depth=1 origin "$release"
+            mkdir "$source"
+            git archive "$release" | tar -xf - -C "$source"
+            (
+              cd "$source"
+              mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+                -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
+            )
+            cp "$source/order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-$version.jar"
+          }
+          build_release 0.3.0 1bf472545cd051db46a985eb28d040e4caf60868
+          build_release 0.4.0 48be6cce9a29dd157eb89492fd10526de0dcb1a6
 
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -157,11 +160,13 @@ jobs:
             --boot3-jar "$RUNNER_TEMP/order-rest-boot3.jar" \
             --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
 
-      - name: Verify bidirectional REMOTE wire compatibility with Spring Shadow 0.3.0
+      - name: Verify bidirectional REMOTE wire compatibility with Spring Shadow 0.3.0 and 0.4.0
         run: |
-          python3 -u order-rest-sample/scripts/verify-http.py \
-            --boot3-jar "$RUNNER_TEMP/order-rest-030.jar" \
-            --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
+          for version in 0.3.0 0.4.0; do
+            python3 -u order-rest-sample/scripts/verify-http.py \
+              --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
+              --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
+          done
 
       - name: Verify LOCAL order contracts
         run: python3 scripts/verify-local-shadow.py
@@ -196,3 +201,12 @@ jobs:
         run: |
           python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
             --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 25 --boot 4.2.0
+
+      - name: Verify distributed Boot 3 example, TLS, and dashboard
+        run: |
+          trap 'docker compose -f distributed-sample/compose.yml down --volumes' EXIT
+          docker compose -f distributed-sample/compose.yml up --build -d
+          if ! python3 distributed-sample/verify.py --fault-demo; then
+            docker compose -f distributed-sample/compose.yml logs
+            exit 1
+          fi
