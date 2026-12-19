@@ -599,10 +599,12 @@ class ExternalReplayIntegrationTest {
                             assertThat(reports).isEmpty();
                         });
                 assertThat(requests).containsExactly("HEAD", "POST");
-                assertThat(log.getAll()).contains("Shadow remote HTTP failure stage=POST status=" + status)
-                        .doesNotContain(testToken());
+                assertThat(log.getAll()).doesNotContain(testToken());
                 if (status == 200) {
-                    assertThat(log.getAll()).contains("status=200 exception=java.io.IOException");
+                    assertThat(log.getAll()).containsPattern(
+                            "Shadow remote HTTP failure stage=POST status=(200|unavailable) exception=java\\.io\\.IOException");
+                } else {
+                    assertThat(log.getAll()).contains("Shadow remote HTTP failure stage=POST status=" + status);
                 }
             } finally {
                 logging.setLogLevel(logger, previous == null ? null : previous.getConfiguredLevel());

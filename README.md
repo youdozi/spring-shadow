@@ -6,7 +6,7 @@ Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE
 
 ## 5분 안에 첫 비교
 
-JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. [Maven Central에 0.3.0이 표시되면](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.3.0) Starter를 추가하세요. 게시 반영 전에는 [소스에서 빌드](#로컬-소스에서-빌드하기)하고 그룹 ID에 `local.shadow`를 사용합니다. 이전 버전 사용법은 [0.2.3 가이드](https://github.com/youdozi/spring-shadow/blob/v0.2.3/README.md)에 있습니다.
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. [Maven Central](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.3.0)에서 정식 Starter 0.3.0을 추가하세요. 현재 스냅샷은 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT`으로 사용합니다. 이전 버전 사용법은 [0.2.3 가이드](https://github.com/youdozi/spring-shadow/blob/v0.2.3/README.md)에 있습니다.
 
 ```xml
 <dependency>
@@ -106,13 +106,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.3.0` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar
 ```
 
 ## 주문 서비스 연결
