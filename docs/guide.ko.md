@@ -4,13 +4,13 @@
 
 ## 설치
 
-JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central의 Spring Shadow `0.2.2`을 추가합니다. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central의 Spring Shadow `0.2.3`을 추가합니다. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.2.2</version>
+    <version>0.2.3</version>
 </dependency>
 ```
 
@@ -24,7 +24,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.2.2")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.2.3")
 }
 ```
 
@@ -36,23 +36,23 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.2.2'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.2.3'
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.2.2`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.2/shadow-spring-boot-starter-0.2.2.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.2/shadow-core-0.2.2.pom)
+스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.2.3`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.3/shadow-spring-boot-starter-0.2.3.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.3/shadow-core-0.2.3.pom)
 
 Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 연결](../README.md#주문-서비스-연결)과 [LOCAL 실행](../README.md#local)을 따라가세요. 수정한 스타터를 사용하려면 [로컬 소스에서 빌드하기](../README.md#로컬-소스에서-빌드하기)를 참고하세요.
 
 ## 업그레이드와 롤백
 
-Maven 또는 Gradle의 Starter 의존성을 `0.2.2`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.2.2`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
+Maven 또는 Gradle의 Starter 의존성을 `0.2.3`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.2.3`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
-0.2.2에서 롤백할 때는 두 의존성을 0.2.1로 맞춘 뒤 LOCAL과 REMOTE를 다시 확인하세요. 0.1.3으로 롤백할 때는 이전 실행 환경과 설정도 함께 복원하세요. Central 0.1.3은 Java 21이 필요하며 Boot 4.2.0에서 검증했습니다. Java 17이나 Boot 3으로 옮겼다면 0.1.3을 실행하기 전에 이전 환경을 복원하세요. 외부 HTTP 재생을 쓰면서 순차 업그레이드 또는 롤백을 할 경우 [피어 호환성 검사](#기록재생-피어-업그레이드와-롤백)를 따르세요.
+0.2.3에서 롤백할 때는 두 의존성을 0.2.2로 맞춘 뒤 LOCAL과 REMOTE를 다시 확인하세요. 0.1.3으로 롤백할 때는 이전 실행 환경과 설정도 함께 복원하세요. Central 0.1.3은 Java 21이 필요하며 Boot 4.2.0에서 검증했습니다. Java 17이나 Boot 3으로 옮겼다면 0.1.3을 실행하기 전에 이전 환경을 복원하세요. 외부 HTTP 재생을 쓰면서 순차 업그레이드 또는 롤백을 할 경우 [피어 호환성 검사](#기록재생-피어-업그레이드와-롤백)를 따르세요.
 
 ## 지원 환경
 
-Spring Shadow 0.2.2의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
+Spring Shadow 0.2.3의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
 
 | Spring Boot | 검증한 JDK | 격리 소비 앱 |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ Spring Shadow 0.2.2의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.2.2`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.2.3`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -175,7 +175,7 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 Git 체크아웃이나 압축을 푼 소스 ZIP의 루트에서 `gemini skills list`를 실행하세요. Gemini CLI 0.74.1은 작업공간 신뢰 정책이 허용하고 스킬 기능이 활성화된 경우 `.agents/skills/`의 `spring-shadow`를 바로 찾습니다. 소스를 검토한 뒤 Gemini CLI에서 해당 폴더를 신뢰할지 결정하세요. [Gemini CLI 0.74.1](https://github.com/google-gemini/gemini-cli/releases/tag/v0.74.1) · [스킬 안내](https://geminicli.com/docs/cli/skills/) · [폴더 신뢰 설정](https://geminicli.com/docs/cli/trusted-folders/)
 
-Gemini CLI 0.26.0은 `.gemini/skills/`에서 프로젝트 스킬을 찾습니다. 위에서 검증한 버전으로 업데이트하면 바로 검색할 수 있습니다. 0.26.0을 계속 쓴다면 Linux·macOS·WSL에서 아래 명령으로 체크아웃이나 압축을 푼 ZIP 안의 기존 스킬을 연결할 수 있습니다. 해당 루트에서 실행하며 이미 같은 이름의 항목이 있으면 그대로 둡니다.
+Gemini CLI 0.26.0은 `.gemini/skills/`에서 프로젝트 스킬을 찾습니다. 스킬을 바로 검색하려면 0.74.1로 업데이트하세요. Spring Shadow 0.2.3에서는 Gemini 로그인과 예제 실행 검증을 보류했습니다. 0.26.0을 계속 쓴다면 Linux·macOS·WSL에서 아래 명령으로 체크아웃이나 압축을 푼 ZIP 안의 기존 스킬을 연결할 수 있습니다. 해당 루트에서 실행하며 이미 같은 이름의 항목이 있으면 그대로 둡니다.
 
 ```sh
 test ! -L .gemini && test ! -L .gemini/skills &&
@@ -193,7 +193,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.2.jar
+java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -219,7 +219,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.2.2.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -243,7 +243,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.2.2.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.2.2.jar
+  jar=order-rest-sample/target/order-rest-sample-0.2.3.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -328,7 +328,7 @@ mvn -pl shadow-spring-boot-starter -am \
 
 ### 기록·재생 피어 업그레이드와 롤백
 
-Spring Shadow 0.2.2은 0.1.3에서 사용한 재생 형식을 유지합니다. 기록된 응답에 따라 전송 형식은 v1(정수), v2(평면 JSON 객체), v3(중첩 JSON과 배열), v4(문자열·소수·null 허용 규칙이 있는 확장 JSON)로 달라집니다. 공개 `0.1.3`은 이미 v4를 지원합니다.
+Spring Shadow 0.2.3은 0.1.3에서 사용한 재생 형식을 유지합니다. 기록된 응답에 따라 전송 형식은 v1(정수), v2(평면 JSON 객체), v3(중첩 JSON과 배열), v4(문자열·소수·null 허용 규칙이 있는 확장 JSON)로 달라집니다. 공개 `0.1.3`은 이미 v4를 지원합니다.
 
 JDK 21, Maven 3.9 이상, Python 3, curl을 준비하고 소스 저장소 루트에서 실행합니다.
 
