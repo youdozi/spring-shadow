@@ -1,12 +1,20 @@
 # Changelog
 
-## Unreleased · 0.4.0-SNAPSHOT
+## Unreleased
+
+## 0.4.0 - 2026-12-19
 
 - Add opt-in LOCAL circuit breakers per operation and hold asynchronous slots for exchanges that ignore cancellation. Withhold sensitive field previews even when a value path is allowlisted.
 - Add an in-process runtime control for activation and sampling. Keep Micrometer optional and bound operation and step tag counts.
 - Export aggregate JSON with coverage, outcomes, mismatch rates, timing p95 and top field paths. Add field summaries to HTML and extend the report review workflow.
 - Verify the order sample with the 0.3.0 wire format in both directions and run the core and starter suites on Java 17, 21 and 25 in CI.
 - Add the isolated core soak harness with loopback transport, candidate faults, latency and resource samples.
+
+### Upgrade
+
+- Keep the Starter and any direct Core dependency on `0.4.0`. JDK 17 remains the library minimum and the Starter supports Spring Boot 3 and 4 in the tested combinations.
+- Use the application's own administrative authorization when wiring runtime control. New requests observe the new settings, and previously admitted work can settle. Review configured record previews and operation or step tag counts when upgrading.
+- For a rollback to 0.3.0, remove calls to the new APIs, align both library versions and rerun LOCAL and REMOTE checks.
 
 ## 0.3.0 - 2026-12-19
 
