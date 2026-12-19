@@ -36,12 +36,28 @@ public record ShadowSettings(boolean enabled, double sampleRate, Duration timeou
         Objects.requireNonNull(finalPolicy, "finalPolicy");
         steps = Map.copyOf(steps);
         Objects.requireNonNull(reportDrainTimeout, "reportDrainTimeout");
-        if (!(sampleRate >= 0 && sampleRate <= 1) || timeout.toNanos() <= 0
-                || workers < 1 || queueCapacity < 1 || maxMeasuredSteps < 1
-                || reportCapacity < 1 || reportCaptureCapacity < 0
-                || dynamicReportAllocation && reportCaptureCapacity == 0
-                || reportCaptureCapacity > Integer.MAX_VALUE - reportCapacity || reportDrainTimeout.toNanos() < 0) {
-            throw new IllegalArgumentException("Invalid shadow execution limits or sample rate");
+        if (!(sampleRate >= 0 && sampleRate <= 1)) {
+            throw new IllegalArgumentException("Set shadow.sample-rate between 0 and 1");
+        }
+        if (timeout.isZero() || timeout.isNegative() || reportDrainTimeout.isNegative()) {
+            throw new IllegalArgumentException("Set shadow.timeout above zero and shadow.report-drain-timeout "
+                    + "at or above zero, using a duration such as 250ms");
+        }
+        if (workers < 1 || queueCapacity < 1 || maxMeasuredSteps < 1 || reportCapacity < 1) {
+            throw new IllegalArgumentException("Set shadow.workers, shadow.queue-capacity, shadow.max-measured-steps "
+                    + "and shadow.report-capacity to positive integers");
+        }
+        if (reportCaptureCapacity < 0 || dynamicReportAllocation && reportCaptureCapacity == 0
+                || reportCaptureCapacity > Integer.MAX_VALUE - reportCapacity) {
+            throw new IllegalArgumentException("Set shadow.report-capture-capacity to a nonnegative integer "
+                    + "(positive with shadow.dynamic-report-allocation) and keep total report capacity within int range");
+        }
+        try {
+            timeout.toNanos();
+            reportDrainTimeout.toNanos();
+        } catch (ArithmeticException failure) {
+            throw new IllegalArgumentException("Reduce shadow.timeout or shadow.report-drain-timeout to a duration "
+                    + "that fits in nanoseconds", failure);
         }
     }
 }

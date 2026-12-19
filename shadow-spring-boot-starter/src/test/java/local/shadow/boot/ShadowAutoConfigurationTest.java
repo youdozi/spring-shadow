@@ -168,8 +168,10 @@ class ShadowAutoConfigurationTest {
             assertThat(context.getBean(PricingSteps.class)).isSameAs(steps);
             assertThat(context.getBean(PricingConsumer.class).steps()).isSameAs(steps);
             assertThat(AopUtils.isAopProxy(steps)).isFalse();
-            assertThat(context).doesNotHaveBean(ShadowStepAdvisor.class)
-                    .doesNotHaveBean(AopConfigUtils.AUTO_PROXY_CREATOR_BEAN_NAME);
+            assertThat(context).doesNotHaveBean(ShadowStepAdvisor.class);
+            if (enabled != null) {
+                assertThat(context).doesNotHaveBean(AopConfigUtils.AUTO_PROXY_CREATOR_BEAN_NAME);
+            }
             Shadow shadow = context.getBean(Shadow.class);
             AtomicInteger baselineCalls = new AtomicInteger();
             int price = shadow.compare("order", 0, (input, trace) -> trace.step("price", "order", () -> {

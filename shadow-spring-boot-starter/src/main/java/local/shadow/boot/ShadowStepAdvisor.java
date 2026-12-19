@@ -98,7 +98,7 @@ final class ShadowStepAdvisor extends StaticMethodMatcherPointcutAdvisor {
         }
     }
 
-    private static class ProxyRegistrar implements ImportBeanDefinitionRegistrar {
+    static class ProxyRegistrar implements ImportBeanDefinitionRegistrar {
         @Override
         public void registerBeanDefinitions(AnnotationMetadata metadata, BeanDefinitionRegistry registry) {
             AopConfigUtils.registerAutoProxyCreatorIfNecessary(registry);

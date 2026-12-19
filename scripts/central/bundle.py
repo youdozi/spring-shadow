@@ -18,6 +18,10 @@ LICENSE = "META-INF/LICENSE"
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 
+def source_ref(version):
+    return ("main", "refs/heads/main") if version.endswith("-SNAPSHOT") else (f"v{version}", f"v{version}")
+
+
 def candidates(version):
     for module in MODULES:
         for suffix in SUFFIXES:
@@ -30,6 +34,7 @@ def pom_text(model, field):
 
 def validate_pom(content, module, version):
     model = ET.fromstring(content)
+    tree, tag = source_ref(version)
     fields = {
         "groupId": GROUP,
         "artifactId": module,
@@ -42,8 +47,8 @@ def validate_pom(content, module, version):
         "developers/m:developer/m:id": "youdozi",
         "scm/m:connection": "scm:git:https://github.com/youdozi/spring-shadow.git",
         "scm/m:developerConnection": "scm:git:ssh://git@github.com/youdozi/spring-shadow.git",
-        "scm/m:url": f"https://github.com/youdozi/spring-shadow/tree/v{version}",
-        "scm/m:tag": f"v{version}",
+        "scm/m:url": f"https://github.com/youdozi/spring-shadow/tree/{tree}",
+        "scm/m:tag": tag,
     }
     for field, expected in fields.items():
         value = pom_text(model, field)
@@ -75,10 +80,11 @@ def prepare(version):
         content,
         count=1,
     )
+    tree, tag = source_ref(version)
     content = content.replace(
         "        <url>https://github.com/youdozi/spring-shadow</url>\n    </scm>",
-        f"        <url>https://github.com/youdozi/spring-shadow/tree/v{version}</url>\n"
-        f"        <tag>v{version}</tag>\n    </scm>",
+        f"        <url>https://github.com/youdozi/spring-shadow/tree/{tree}</url>\n"
+        f"        <tag>{tag}</tag>\n    </scm>",
     )
     root.write_text(content)
     for pom in (root, *(Path(module) / "pom.xml" for module in MODULES)):
@@ -200,8 +206,10 @@ def main():
     sign_command.add_argument("output", type=Path)
     sign_command.add_argument("--dry-run", action="store_true")
     args = parser.parse_args()
-    if not VERSION.fullmatch(args.version):
-        parser.error("Expected a stable Maven version in X.Y.Z format")
+    allow_snapshot = args.command != "sign" or args.dry_run
+    version = args.version.removesuffix("-SNAPSHOT") if allow_snapshot else args.version
+    if not VERSION.fullmatch(version):
+        parser.error("Expected a Maven X.Y.Z version (SNAPSHOT allowed for staging and dry runs)")
     if args.command == "prepare":
         prepare(args.version)
     elif args.command == "stage":

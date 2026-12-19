@@ -21,7 +21,6 @@ import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 SAMPLE = Path(__file__).resolve().parents[1]
-JAR = SAMPLE / "target/order-rest-sample-0.2.3.jar"
 MATCH = "status=COMPARED final=MATCH steps=[member-discount=MATCH, shipping=MATCH]"
 MISMATCH = "status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH]"
 TRANSPORT_FAILED = "status=REMOTE_TRANSPORT_FAILED final=- steps=[]"
@@ -472,7 +471,7 @@ def demo(argv):
 def main():
     signal.signal(signal.SIGTERM, handle_termination)
     parser = argparse.ArgumentParser(description="Verify the order quote sample using loopback HTTP and separate JVMs.")
-    parser.add_argument("--jar", type=Path, default=JAR)
+    parser.add_argument("--jar", type=Path, default=None)
     parser.add_argument("--java", type=Path)
     parser.add_argument("--java-major", type=int)
     parser.add_argument("--boot")
@@ -490,7 +489,8 @@ def main():
         parser.error("Single-runtime validation requires --java, --java-major and --boot together")
     if args.wrong_java and not all(runtime_options):
         parser.error("--wrong-java requires single-runtime validation")
-    jar = args.jar.resolve()
+    version = ET.parse(SAMPLE / "pom.xml").findtext("./{*}parent/{*}version")
+    jar = args.jar.resolve() if args.jar else SAMPLE / "target" / f"order-rest-sample-{version}.jar"
     for artifact in (jar, args.boot3_jar) if all(mixed_options) else (jar,):
         if not artifact.is_file():
             parser.error(f"Build the sample jar first: {artifact}")

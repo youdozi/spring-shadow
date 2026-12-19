@@ -4,12 +4,51 @@
 
 Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-BE) using the same input. The caller receives the existing implementation’s result or exception. After an existing call succeeds and is sampled, Shadow runs the candidate and delivers a comparison report asynchronously. The example below returns an order quote of **45,000 KRW** while reporting a shipping discrepancy that would have raised the candidate’s quote to **48,000 KRW**.
 
+## First comparison in five minutes
+
+Use a Boot 3 application with JDK 17 or later and Maven 3.9+. For the new annotation, build the 0.3.0 development checkout locally and add the Starter to your application's Maven dependencies. Maven Central currently has 0.2.3, which uses the [programmatic setup](#connect-the-order-services).
+
+```sh
+mvn -pl shadow-spring-boot-starter -am install
+```
+
+```xml
+<dependency>
+    <groupId>local.shadow</groupId>
+    <artifactId>shadow-spring-boot-starter</artifactId>
+    <version>0.3.0-SNAPSHOT</version>
+</dependency>
+```
+
+Add this Bean in a package scanned by your application and call `calculate(450)` from another Bean. You can copy the [complete independent app setup](docs/guide.en.md#try-the-annotation-in-a-separate-app) to run the same calculation.
+
+```java
+import local.shadow.boot.Shadow;
+import org.springframework.stereotype.Service;
+
+@Service
+public class Pricing {
+    @Shadow(target = "newCalculate")
+    public Quote calculate(int cents) {
+        return new Quote(cents);
+    }
+
+    public Quote newCalculate(int cents) {
+        return new Quote(cents + 30);
+    }
+
+    public record Quote(int totalCents) {}
+}
+```
+
+The caller gets `Quote[totalCents=450]`. The default log reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` field with values withheld. To show `450` and `480`, set `shadow.differences.value-paths[0]=totalCents` for this synthetic example. Set `shadow.enabled=false` to pause comparisons. [Field differences and troubleshooting](docs/guide.en.md#field-differences-and-troubleshooting)
+
 ## Choose a setup
 
 | Goal | Setup |
 | --- | --- |
 | Try the bundled REST sample | Run it from a [local checkout](#build-from-a-local-checkout). |
-| Compare two Java implementations in one app | Use **LOCAL** and pass both calculations to `Shadow.compare`. |
+| Compare two Java implementations in one app | Use `@Shadow` in the 0.3.0 development checkout or pass both calculations to `Shadow.compare`. |
 | Compare in a separate JVM | Use **REMOTE SOURCE** for the existing request path and **REMOTE TARGET** for the candidate. The built-in transport uses loopback. |
 | Measure a method or an item in a loop | Use `@ShadowStep` for a Spring-proxied method called once per side, or `Trace.step` with a repeat key for each item. |
 
@@ -71,13 +110,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete` and exit code 0 mean the demo observed the expected results, including a deliberate shipping mismatch and a transport failure after TARGET stops. An agent can invoke the [checkout skill](.agents/skills/spring-shadow/SKILL.md) with `$spring-shadow`. [Result fields and exit codes](docs/guide.en.md#verify-in-one-command)
 
-To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.2.3` in that app. The checkout uses the `local.shadow` Maven group ID.
+To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.3.0-SNAPSHOT` in that app. The checkout uses the `local.shadow` Maven group ID.
 
 You can also build and run the bundled REST sample directly from the checkout root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar
+java -jar order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar
 ```
 
 ## Connect the order services

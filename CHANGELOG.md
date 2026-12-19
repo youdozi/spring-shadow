@@ -1,6 +1,21 @@
 # Changelog
 
-## Unreleased
+## Unreleased (0.3.0)
+
+### Added
+
+- Compare synchronous Spring Bean methods in LOCAL mode with `@Shadow(target = "newCalculate")`. The default starter handles annotation calls without settings or a user-defined Bean. Explicit settings and user Beans take precedence. The existing programmatic and REMOTE entry points retain their activation rules.
+- Report changed Java record field paths for final mismatches. Values are withheld by default. Exact-path opt-in exposes bounded scalar previews in the default log and `ReportCollector.Detailed`.
+- Extend the order demo skill to review a host Spring project, recommend a side-effect-free comparison, and verify approved changes.
+
+### Fixed
+
+- Retry only HTTP 429 from the read-only Central reference POM and JAR downloads, with waits of 5 and 15 seconds. Other download errors, transfer evidence and SHA-256 comparisons retain their verification behavior.
+- Include the affected setting and a valid range or format in execution-limit and annotation configuration errors.
+
+### Upgrade
+
+- The development checkout uses `local.shadow:0.3.0-SNAPSHOT`. The published Central version remains `0.2.3`. The Java 17 and Boot 3 baseline carries over. For rollback, remove the new annotations and difference settings, restore both 0.2.3 libraries and rerun the original LOCAL and REMOTE checks.
 
 ## 0.2.3 - 2026-12-19
 

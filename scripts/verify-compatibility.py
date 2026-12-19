@@ -228,7 +228,7 @@ def check_libraries(jars):
                 raise AssertionError(f"{module} must contain Java 17 bytecode")
 
 
-def verify_app(boot, jar, libraries, runtime_options=()):
+def verify_app_libraries(boot, jar, libraries):
     with ZipFile(jar) as archive:
         names = [Path(entry).name for entry in archive.namelist() if entry.startswith("BOOT-INF/lib/")]
         boot_jars = [name for name in names if name.startswith("spring-boot-")]
@@ -242,9 +242,44 @@ def verify_app(boot, jar, libraries, runtime_options=()):
         for library in libraries.values():
             if archive.read(f"BOOT-INF/lib/{library.name}") != library.read_bytes():
                 raise AssertionError(f"Consumer did not package the verified {library.name}")
+
+
+def verify_app(boot, jar, libraries, runtime_options=()):
+    verify_app_libraries(boot, jar, libraries)
     subprocess.run([sys.executable, ROOT / "order-rest-sample/scripts/verify-http.py",
                     "--jar", jar, *runtime_options], check=True)
     print(f"{jar.name} passed HTTP verification with both verified Spring Shadow JARs", flush=True)
+
+
+def annotation_project(app):
+    target = app / "src/main/java/example"
+    target.mkdir(parents=True)
+    shutil.copy2(ROOT / "scripts/fixtures/annotated-consumer/AnnotationConsumer.java", target)
+
+
+def verify_annotation_app(boot, jar, libraries):
+    verify_app_libraries(boot, jar, libraries)
+    java_home = os.environ.get("JAVA_HOME")
+    java = Path(java_home) / "bin/java" if java_home else "java"
+    for options, differences in (
+        ([], "FieldChange[path=totalCents, before=<withheld>, after=<withheld>]"),
+        (["--shadow.differences.value-paths[0]=totalCents"], "FieldChange[path=totalCents, before=450, after=480]"),
+        (["--shadow.enabled=false"], None),
+    ):
+        command = [java, "-jar", jar, "--spring.main.web-application-type=none", *options]
+        result = subprocess.run(command, check=True, timeout=30, text=True, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT)
+        output = result.stdout
+        if "quote=450" not in output or "fixture-original-private" in output or "fixture-candidate-private" in output:
+            raise AssertionError(f"Expected the original quote and private comparison values:\n{output}")
+        if differences:
+            if ("status=COMPARED" not in output or "mismatches=1" not in output or differences not in output
+                    or "FieldChange[path=account, before=<withheld>, after=<withheld>]" not in output):
+                raise AssertionError(f"Expected the configured field differences:\n{output}")
+        elif "shadow status=" in output:
+            raise AssertionError(f"Expected comparison to be disabled:\n{output}")
+    print(f"Annotation consumer on Boot {boot} preserved the result, bounded value output and respected opt-out",
+          flush=True)
 
 
 def main():
@@ -253,6 +288,7 @@ def main():
     source.add_argument("bundle", type=Path, nargs="?")
     source.add_argument("--central", action="store_true", help="Resolve both libraries from public Maven Central.")
     parser.add_argument("--shadow-version", required=True)
+    parser.add_argument("--annotations", action="store_true", help="Also verify a staged annotation consumer.")
     parser.add_argument("--boot", required=True, action="append")
     parser.add_argument("--maven-settings", type=Path)
     mode = parser.add_mutually_exclusive_group()
@@ -262,9 +298,12 @@ def main():
     parser.add_argument("--wrong-java", type=Path, help="Java executable of a different major for the negative check.")
     args = parser.parse_args()
     shadow = args.shadow_version
+    library_version = shadow if args.central else shadow.removesuffix("-SNAPSHOT")
     if any(not re.fullmatch(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)", version)
-           for version in [shadow, *args.boot]):
-        parser.error("Expected stable X.Y.Z versions")
+           for version in [library_version, *args.boot]):
+        parser.error("Expected X.Y.Z versions (Spring Shadow SNAPSHOT allowed only in staged bundles)")
+    if args.central and args.annotations:
+        parser.error("--annotations requires a staged bundle")
     if args.central and (not args.gradle or not args.java_major or args.maven_settings):
         parser.error("--central requires --gradle and --java-major and uses its own Maven settings")
     if args.gradle_only and args.java_major is None:
@@ -322,6 +361,9 @@ def main():
                 config = config.replace("    datatype:\n      enum:\n        fail-on-numbers-for-enums: true",
                                         "      fail-on-numbers-for-enums: true")
                 settings.write_text(config, encoding="utf-8")
+            quickstart = work / f"annotated-{boot}"
+            if args.annotations:
+                annotation_project(quickstart)
             if not args.gradle_only:
                 (app / "pom.xml").write_text(maven_project(boot, shadow, web), encoding="utf-8")
                 print(f"Testing Maven consumer on Spring Boot {boot}", flush=True)
@@ -333,9 +375,13 @@ def main():
                     jar = cache / "compatibility/shadow-consumer/1/shadow-consumer-1.jar"
                     verify_app(boot, jar, libraries, ["--boot", boot, *runtime_options])
                 else:
-                    subprocess.run(["mvn", "-B", "-ntp", "-C", *settings,
-                                    f"-Dmaven.repo.local={repository}", "package"], cwd=app, check=True)
+                    command = ["mvn", "-B", "-ntp", "-C", *settings, f"-Dmaven.repo.local={repository}", "package"]
+                    subprocess.run(command, cwd=app, check=True)
                     verify_app(boot, app / "target/shadow-consumer-1.jar", libraries)
+                    if args.annotations:
+                        shutil.copy2(app / "pom.xml", quickstart)
+                        subprocess.run(command, cwd=quickstart, check=True)
+                        verify_annotation_app(boot, quickstart / "target/shadow-consumer-1.jar", libraries)
             if args.gradle or args.gradle_only:
                 gradle = gradle_distribution(boot, work)
                 print(f"Testing {gradle.parents[1].name} consumer on Spring Boot {boot}", flush=True)
@@ -353,6 +399,12 @@ def main():
                     print(output, end="", flush=True)
                 verify_app(boot, app / "build/libs/shadow-consumer.jar", libraries,
                            ["--boot", boot, *runtime_options] if runtime_options else ())
+
+                if args.annotations:
+                    shutil.copy2(app / "settings.gradle", quickstart)
+                    shutil.copy2(app / "build.gradle", quickstart)
+                    print(run_build([*command, "bootJar"], quickstart), end="", flush=True)
+                    verify_annotation_app(boot, quickstart / "build/libs/shadow-consumer.jar", libraries)
 
 
 if __name__ == "__main__":

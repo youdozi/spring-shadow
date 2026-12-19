@@ -113,6 +113,22 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn("CENTRAL_VERSION=1.2.3\n", output.getvalue())
         api.assert_not_called()
 
+    def test_snapshot_is_allowed_only_in_manual_dry_run(self):
+        pom = release.ET.ElementTree(release.ET.fromstring(POM.replace("1.2.3", "1.2.3-SNAPSHOT")))
+        output = io.StringIO()
+        settings = {"GITHUB_SHA": SHA, "GITHUB_EVENT_NAME": "workflow_dispatch", "GITHUB_REF": "refs/heads/main",
+                    "RELEASE_ID": "", "GITHUB_ENV": "unused"}
+        with patch.object(release.ET, "parse", return_value=pom), patch.object(release.Path, "open") as env, \
+                patch.object(release, "github") as api:
+            env.return_value.__enter__.return_value = output
+            with patch.dict(os.environ, settings):
+                release.build()
+            with patch.dict(os.environ, settings | {"GITHUB_EVENT_NAME": "release", "RELEASE_ID": "123"}):
+                with self.assertRaisesRegex(ValueError, "stable X.Y.Z"):
+                    release.build()
+        self.assertIn("CENTRAL_VERSION=1.2.3-SNAPSHOT\n", output.getvalue())
+        api.assert_not_called()
+
     def test_main_ci_requires_the_official_workflow_and_exact_successful_attempt(self):
         repository = {"full_name": release.REPOSITORY}
         recovery = {
