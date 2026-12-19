@@ -459,8 +459,8 @@ def main():
                         row.update(repeat=repeat, profile=profile, adaptive_enabled=profile != "adaptive-off",
                                    breaker_enabled=profile == "adaptive-breaker")
                 results.extend(stage)
-                args.out.write_text(json.dumps({"settings": settings, "phases": results}, indent=2) + "\n",
-                                    encoding="utf-8")
+                args.out.write_text(json.dumps({"status": "incomplete", "settings": settings, "phases": results},
+                                              indent=2) + "\n", encoding="utf-8")
                 expected = 5 if args.adaptive else 6 if args.breaker else (2 if args.quick else 6) if profile == "normal" else 4
                 if status or len(stage) != expected:
                     print(stdout)
@@ -472,13 +472,13 @@ def main():
                     if len(pair) == 2:
                         validate_breaker(pair)
                         pair.clear()
+    problems = validate_adaptive(results, args.repeats) if args.adaptive else []
+    output = {"status": "failed" if problems else "passed", "settings": settings, "phases": results}
     if args.adaptive:
-        problems = validate_adaptive(results, args.repeats)
-        args.out.write_text(json.dumps({"settings": settings, "phases": results, "validation_problems": problems,
-                                       "stress_comparison": stress_comparison(results)},
-                                       indent=2) + "\n", encoding="utf-8")
-        if problems:
-            raise RuntimeError("; ".join(problems))
+        output.update(validation_problems=problems, stress_comparison=stress_comparison(results))
+    args.out.write_text(json.dumps(output, indent=2) + "\n", encoding="utf-8")
+    if problems:
+        raise RuntimeError("; ".join(problems))
     print(f"Wrote {len(results)} phases to {args.out}", flush=True)
 
 
