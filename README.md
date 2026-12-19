@@ -23,7 +23,7 @@ mvn -pl shadow-spring-boot-starter -am install
 컴포넌트 스캔 대상 패키지에 빈을 추가하고 다른 빈에서 `calculate(450)`을 호출합니다. 같은 계산을 바로 실행하려면 [독립 앱 예제](docs/guide.ko.md#독립-앱에서-애너테이션-실행)를 복사하세요.
 
 ```java
-import local.shadow.boot.Shadow;
+import local.shadow.boot.annotation.Shadow;
 import org.springframework.stereotype.Service;
 
 @Service

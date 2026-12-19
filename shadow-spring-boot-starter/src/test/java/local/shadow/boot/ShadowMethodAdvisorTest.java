@@ -15,6 +15,7 @@ import local.shadow.Report;
 import local.shadow.ReportCollector;
 import local.shadow.ShadowSettings;
 import local.shadow.ValueComparator;
+import local.shadow.boot.annotation.Shadow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.boot.autoconfigure.AutoConfigurations;

@@ -107,7 +107,7 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 ## 업그레이드와 롤백
 
-0.3.0 개발 체크아웃에서는 로컬 Starter와 Core를 모두 `0.3.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 함께 쓰면 애너테이션은 `local.shadow.boot.Shadow`를 import하고 기존 엔진은 `local.shadow.Shadow`로 표기하세요. Central 0.2.3으로 돌아가려면 새 애너테이션과 차이 표시 설정을 제거하고 두 모듈의 그룹을 `io.github.youdozi`, 버전을 `0.2.3`으로 복원한 뒤 기존 비교를 다시 실행합니다.
+0.3.0 개발 체크아웃에서는 로컬 Starter와 Core를 모두 `0.3.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 함께 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 기존 엔진은 `local.shadow.Shadow`로 표기하세요. Central 0.2.3으로 돌아가려면 새 애너테이션과 차이 표시 설정을 제거하고 두 모듈의 그룹을 `io.github.youdozi`, 버전을 `0.2.3`으로 복원한 뒤 기존 비교를 다시 실행합니다.
 
 Maven 또는 Gradle의 Starter 의존성을 `0.2.3`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.2.3`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 

@@ -23,7 +23,7 @@ mvn -pl shadow-spring-boot-starter -am install
 Add this Bean in a package scanned by your application and call `calculate(450)` from another Bean. You can copy the [complete independent app setup](docs/guide.en.md#try-the-annotation-in-a-separate-app) to run the same calculation.
 
 ```java
-import local.shadow.boot.Shadow;
+import local.shadow.boot.annotation.Shadow;
 import org.springframework.stereotype.Service;
 
 @Service

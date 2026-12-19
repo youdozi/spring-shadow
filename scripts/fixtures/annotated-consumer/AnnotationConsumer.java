@@ -1,6 +1,6 @@
 package example;
 
-import local.shadow.boot.Shadow;
+import local.shadow.boot.annotation.Shadow;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.stereotype.Service;

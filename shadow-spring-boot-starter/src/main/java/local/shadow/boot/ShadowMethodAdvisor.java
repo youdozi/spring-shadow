@@ -54,9 +54,9 @@ final class ShadowMethodAdvisor extends StaticMethodMatcherPointcutAdvisor {
     private static Binding binding(Method invoked, Class<?> type) {
         return BINDINGS.get(type).computeIfAbsent(invoked, method -> {
             Method baseline = AopUtils.getMostSpecificMethod(method, type);
-            var annotation = AnnotatedElementUtils.findMergedAnnotation(baseline, local.shadow.boot.Shadow.class);
+            var annotation = AnnotatedElementUtils.findMergedAnnotation(baseline, local.shadow.boot.annotation.Shadow.class);
             if (annotation == null && !baseline.equals(method)) {
-                annotation = AnnotatedElementUtils.findMergedAnnotation(method, local.shadow.boot.Shadow.class);
+                annotation = AnnotatedElementUtils.findMergedAnnotation(method, local.shadow.boot.annotation.Shadow.class);
             }
             if (annotation == null) {
                 return new Binding(null, null);
@@ -72,7 +72,7 @@ final class ShadowMethodAdvisor extends StaticMethodMatcherPointcutAdvisor {
             }
             requireProxyable(candidate);
             if (!ClassUtils.isAssignable(baseline.getReturnType(), candidate.getReturnType())
-                    || AnnotatedElementUtils.hasAnnotation(candidate, local.shadow.boot.Shadow.class)) {
+                    || AnnotatedElementUtils.hasAnnotation(candidate, local.shadow.boot.annotation.Shadow.class)) {
                 throw invalid(baseline, "use a compatible target return type and remove @Shadow from the target");
             }
             String operation = annotation.operation().isBlank()

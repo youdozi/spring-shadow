@@ -107,7 +107,7 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
-For the 0.3.0 development checkout, align the local Starter and Core at `0.3.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. To return to Central 0.2.3, remove the new annotations and difference settings and switch both modules back to group `io.github.youdozi` and version `0.2.3`. Rebuild and rerun the original comparison checks.
+For the 0.3.0 development checkout, align the local Starter and Core at `0.3.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. To return to Central 0.2.3, remove the new annotations and difference settings and switch both modules back to group `io.github.youdozi` and version `0.2.3`. Rebuild and rerun the original comparison checks.
 
 Update the Maven or Gradle Starter dependency to `0.2.3`. If you also declare Core explicitly, use `0.2.3` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
