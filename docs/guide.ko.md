@@ -448,6 +448,20 @@ shadow:
 
 후보 실행 실패와 시작한 후보의 시간초과를 LOCAL 차단기 실패로 집계합니다. 차단 시간이 지나면 후보 한 건으로 회복을 확인합니다. 차단 중에도 원본을 실행하고 `LOCAL_CIRCUIT_OPEN`을 기록합니다. 값 불일치는 비교 결과로 집계합니다. 비교 기한에는 대기열 시간이 포함됩니다. 후보나 REMOTE 전송이 취소를 무시하면 실제로 끝날 때까지 스레드나 비동기 실행 슬롯을 유지합니다. SOURCE가 대기를 중단한 뒤에도 이미 시작된 후보는 TARGET의 제한된 워커를 점유할 수 있습니다. 비교에 사용하는 입력과 결과 데이터는 내부 요소까지 불변이어야 합니다. 이후 바뀔 수 있는 컬렉션이나 배열은 앱 경계에서 복사하세요.
 
+## 격리 부하 시험
+
+Maven과 Java 17 이상을 사용하는 개발 머신에서 체크아웃 루트를 기준으로 실행합니다. 직접 실행하는 합성 계산을 기준선으로 두고 Shadow 비활성, LOCAL 비동기, 루프백 HTTP를 사용하는 REMOTE 비동기를 비교합니다. 모든 원본 반환값을 확인하고 비교 경로는 101건마다 후보 예외나 HTTP 503을 주입합니다. 30초 예열 후 네 경로를 번갈아 부르며 1시간 동안 경로별 초당 최대 100건을 목표로 합니다.
+
+```sh
+soak_work=$(mktemp -d)
+mvn -pl shadow-core -am -DskipTests package dependency:build-classpath \
+  -DincludeScope=runtime -Dmdep.outputFile="$soak_work/classpath"
+java -Xms64m -Xmx128m -cp "shadow-core/target/classes:$(cat "$soak_work/classpath")" \
+  scripts/ShadowSoak.java 3600 100 > "$soak_work/results.jsonl"
+```
+
+JSON Lines 결과와 함께 커밋, JDK, 실행 머신과 동시 작업을 기록합니다. 실제 표본 수, 각 경로의 p95, 직접 실행 기준선과의 p95 차이를 확인합니다. 추가 지연 목표는 비활성 상태 1ms, 두 비동기 경로 5ms입니다. 힙 사용량은 JVM 전체를 집계하며 GC 시점의 영향을 받습니다. 분 단위 스레드 수에는 HTTP 서버와 클라이언트도 포함되며, 별도 집계하는 Shadow 스레드는 종료 후 0이어야 합니다. 이 부하는 코어 호출 경로와 합성 전송을 측정합니다. 실제 주문 앱의 동작은 주문 REST 검증기를 사용해 확인하고, 운영 적용 여부는 해당 앱의 부하로 별도 평가하세요.
+
 ## 문제 해결
 
 | 증상 | 확인할 곳 |

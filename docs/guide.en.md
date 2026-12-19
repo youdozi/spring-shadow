@@ -448,6 +448,20 @@ shadow:
 
 Candidate execution failures and started timeouts count toward LOCAL opening. After the open interval, one candidate can probe recovery. While open, the original still runs and the report records `LOCAL_CIRCUIT_OPEN`. Value mismatches remain comparison results. For all modes, the deadline includes queue time. If an exchange or candidate ignores a cancellation, its worker or async slot stays occupied until completion. When SOURCE stops waiting, already started work on TARGET can still occupy one of TARGET's bounded workers. The application must supply deeply immutable inputs and result data used by the comparison. Make defensive copies at the application boundary for collections or arrays that can later change.
 
+## Isolated soak test
+
+Run from the checkout root on a development machine with Maven and Java 17 or later. The harness compares a direct synthetic calculation with disabled Shadow, LOCAL async and REMOTE async using a loopback HTTP fixture. It checks every original return value and injects a candidate failure or HTTP 503 every 101 requests in the comparison variants. The default load is four interleaved variants at up to 100 calls per variant per second for one hour, following a 30-second warmup.
+
+```sh
+soak_work=$(mktemp -d)
+mvn -pl shadow-core -am -DskipTests package dependency:build-classpath \
+  -DincludeScope=runtime -Dmdep.outputFile="$soak_work/classpath"
+java -Xms64m -Xmx128m -cp "shadow-core/target/classes:$(cat "$soak_work/classpath")" \
+  scripts/ShadowSoak.java 3600 100 > "$soak_work/results.jsonl"
+```
+
+Record the commit, JDK, machine and concurrent activity with the JSON Lines output. Report the realized sample counts, each variant's p95 and the difference from the direct baseline's p95. The target overheads are 1 ms for disabled Shadow and 5 ms for both background paths. Heap usage is JVM-wide and depends on GC timing. The per-minute thread counts include activity from the fixture and client, and the separate Shadow thread count must reach zero after close. The measurement covers the core method call and a synthetic transport, while the order REST verifier covers behavior through the application. Run an application-specific load separately when evaluating rollout.
+
 ## Troubleshooting
 
 | Symptom | What to check |
