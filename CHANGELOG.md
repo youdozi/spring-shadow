@@ -2,9 +2,17 @@
 
 ## Unreleased
 
+## 0.6.0
+
 - Add exact-path comparison rules for ignored fields, inclusive numeric and time tolerances, and duplicate-preserving unordered arrays and lists. Report applied rule identities without result values.
 - Add an opt-in quality gate for settled reports with explicit comparison coverage. Export versioned JSON and CI exit codes for PASS, FAIL and INCONCLUSIVE.
 - Reconcile generator drops and late original completions separately, support sustained isolated application load, and verify REMOTE with 0.5.0 peers in both directions.
+
+### Upgrade
+
+- Align the Starter and any directly declared Core dependency at `0.6.0`. The libraries target JDK 17 and retain Spring Boot 3 and 4 support.
+- Existing comparison settings remain valid. Verify LOCAL behavior first, then verify SOURCE and TARGET with the deployed contract, credentials and replay registration. The 0.5.0 and 0.6.0 candidate exchanged REMOTE comparisons in both directions.
+- Enable comparison rules and the quality gate explicitly. Before rolling back to 0.5.0, remove the new configuration and any application calls to the new APIs, then align both libraries and recheck LOCAL and REMOTE.
 
 ## 0.5.0 - 2026-12-19
 
