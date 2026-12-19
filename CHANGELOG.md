@@ -2,12 +2,17 @@
 
 ## Unreleased
 
-### 0.5.0-SNAPSHOT
+## 0.5.0 - 2026-12-19
 
 - Allow one dedicated REMOTE API key or the existing Bearer token. Classify rejected credentials in comparison reports and connection preparation. Enable distributed HTTPS targets using JSSE and retain loopback HTTP and the existing REMOTE wire format.
 - Verify optional OpenTelemetry trace propagation on LOCAL workers and across REMOTE asynchronous HTTP workers. Exercise candidate database, payment HTTP and message guards with synthetic resources and preserve the AS-IS response and exception.
 - Add a Boot 3 Docker Compose sample with an authenticated HTTPS target, connection preflight, Prometheus and a provisioned Grafana dashboard. Extend the report review skill with mismatch classification, coverage checks and transition gates.
 - Add isolated load verification from public Maven Central artifacts. Measure the published 0.4.0 separately from the 0.5.0 source candidate. Run the public 0.5.0 verification after publication.
+
+### Upgrade
+
+- Align the Starter and any direct Core dependency at `0.5.0`. The libraries still target JDK 17, and the Starter supports the tested Spring Boot 3 and 4 combinations.
+- Keep loopback HTTP and Bearer credentials during a rolling upgrade with a 0.4.0 peer. Enable HTTPS or change the credential type after both peers run 0.5.0. Restore the loopback Bearer configuration on both peers before rolling back.
 
 ## 0.4.0 - 2026-12-19
 
