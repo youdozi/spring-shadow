@@ -53,8 +53,8 @@ own app. Demo and preflight requests keep the one-command workflow above.
    request context. When candidate behavior is uncertain, propose extracting
    a pure calculation and preserving the existing caller and side-effect path.
 3. Identify the approved files and behavior before editing. Keep the established
-   Boot and Java versions when supported. Use `local.shadow:0.3.0-SNAPSHOT`
-   after building this checkout locally for annotation-based changes. Projects
+   Boot and Java versions when supported. Use version `0.3.0` from group `io.github.youdozi` once it appears on
+   Maven Central, or use group `local.shadow` after building this checkout. Projects
    pinned to Maven Central 0.2.3 can use `Shadow.compare` with the existing
    configuration. Preserve user comparators, collectors and explicit settings.
 4. Run the project's existing focused tests and a local synthetic call through
