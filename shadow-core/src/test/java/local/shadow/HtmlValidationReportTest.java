@@ -42,6 +42,31 @@ class HtmlValidationReportTest {
     }
 
     @Test
+    void reportsAggregateFieldsWithoutPublishingPreviewValues() throws Exception {
+        var report = report(new Criteria(1, 100, 0, 0), 2, Mode.BOTH, Map.of());
+        var end = new Report.Check(null, Report.Structure.MATCHED, 1, 1, Report.Verdict.MISMATCH,
+                Report.Verdict.WITHIN_TOLERANCE, new Report.Timing(100, 80));
+        var mismatch = new Report("private-operation", Report.Status.COMPARED, 0L, true, end, List.of());
+        report.collect(mismatch, List.of(new Report.FieldChange("totals.shipping", "private-before", "private-after")));
+        report.collect(mismatch);
+        report.collect(mismatch, List.of(new Report.FieldChange("<invalid>", null, null)));
+        try (var shadow = shadow(report, Mode.BOTH, Map.of())) {
+            var json = output.resolve("report.json");
+            assertEquals(Decision.HOLD, report.writeJson(json, shadow));
+            var text = Files.readString(json);
+            assertTrue(text.contains("\"totals.shipping\""));
+            assertTrue(text.contains("\"final_mismatches_without_fields\":1"));
+            assertTrue(text.contains("\"omitted_field_occurrences\":1"));
+            assertTrue(text.contains("\"baseline_p95_ns\":100"));
+            assertTrue(text.contains("\"candidate_p95_ns\":80"));
+            assertTrue(text.contains("\"mismatch_percent\":100.0"));
+            assertFalse(text.contains("private-") || text.contains("<invalid>"));
+            write(report, shadow);
+            assertTrue(Files.readString(output.resolve("report.html")).contains("totals.shipping"));
+        }
+    }
+
+    @Test
     void improvementBoundaryAndZeroBaseline() throws Exception {
         var end = report(new Criteria(1, 100, 0, 20), 2, Mode.BOTH, Map.of());
         try (var shadow = shadow(end, Mode.BOTH, Map.of())) {

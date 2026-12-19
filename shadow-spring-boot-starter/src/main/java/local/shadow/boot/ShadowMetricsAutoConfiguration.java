@@ -1,5 +1,7 @@
 package local.shadow.boot;
 
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
@@ -22,11 +24,16 @@ import local.shadow.boot.RemoteCircuitBreaker.State;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnSingleCandidate;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.beans.factory.annotation.Value;
 
 @AutoConfiguration(
         afterName = {
+                "org.springframework.boot.actuate.autoconfigure.metrics.MetricsAutoConfiguration",
+                "org.springframework.boot.actuate.autoconfigure.metrics.CompositeMeterRegistryAutoConfiguration",
+                "org.springframework.boot.actuate.autoconfigure.metrics.export.prometheus.PrometheusMetricsExportAutoConfiguration",
+                "org.springframework.boot.actuate.autoconfigure.metrics.export.simple.SimpleMetricsExportAutoConfiguration",
                 "org.springframework.boot.micrometer.metrics.autoconfigure.MetricsAutoConfiguration",
                 "org.springframework.boot.micrometer.metrics.autoconfigure.CompositeMeterRegistryAutoConfiguration",
                 "org.springframework.boot.micrometer.metrics.autoconfigure.export.prometheus.PrometheusMetricsExportAutoConfiguration",
@@ -35,14 +42,34 @@ import org.springframework.beans.factory.annotation.Value;
         before = ShadowAutoConfiguration.class)
 @ConditionalOnClass(MeterRegistry.class)
 @ConditionalOnSingleCandidate(MeterRegistry.class)
+@ConditionalOnProperty(prefix = "shadow.metrics", name = "enabled", havingValue = "true", matchIfMissing = true)
 public class ShadowMetricsAutoConfiguration {
     @Bean
     ShadowMetrics shadowMetrics(MeterRegistry registry,
-                                @Value("${shadow.metrics.execution-histogram:false}") boolean executionHistogram) {
-        return new MicrometerMetrics(registry, executionHistogram);
+                                @Value("${shadow.metrics.execution-histogram:false}") boolean executionHistogram,
+                                @Value("${shadow.metrics.max-operation-tags:64}") int maxOperationTags,
+                                @Value("${shadow.metrics.max-step-tags:64}") int maxStepTags) {
+        if (maxOperationTags < 0 || maxOperationTags > 256 || maxStepTags < 0 || maxStepTags > 256) {
+            throw new IllegalArgumentException("Set shadow.metrics.max-operation-tags and max-step-tags between 0 and 256");
+        }
+        return new MicrometerMetrics(registry, executionHistogram, maxOperationTags, maxStepTags,
+                new HashSet<>(), new HashSet<>());
     }
 
-    private record MicrometerMetrics(MeterRegistry registry, boolean executionHistogram) implements ShadowMetrics {
+    private record MicrometerMetrics(MeterRegistry registry, boolean executionHistogram, int maxOperationTags,
+                                     int maxStepTags, Set<String> operations, Set<String> stepIds) implements ShadowMetrics {
+        private synchronized boolean allowOperation(String operation) {
+            return operation.length() <= 256
+                    && (operations.contains(operation) || operations.size() < maxOperationTags && operations.add(operation));
+        }
+
+        private synchronized String stepScope(String stepId) {
+            if (stepId.length() <= 128 && (stepIds.contains(stepId) || stepIds.size() < maxStepTags && stepIds.add(stepId))) {
+                return "step." + stepId;
+            }
+            return "other";
+        }
+
         @Override
         public void candidateBlocked(CandidateExecution.Boundary boundary) {
             registry.counter("shadow.remote.target.candidate.blocked", "boundary", boundary.name()).increment();
@@ -63,24 +90,39 @@ public class ShadowMetricsAutoConfiguration {
 
         @Override
         public void bindRemoteAttempts(String operation, LongAdder attempts) {
+            if (!allowOperation(operation)) {
+                return;
+            }
             FunctionCounter.builder("shadow.remote.http.attempts", attempts, LongAdder::sum)
                     .tag("operation", operation).register(registry);
         }
 
         @Override
         public void bindRemoteCircuit(String operation, RemoteCircuitBreaker circuit) {
-            Gauge.builder("shadow.remote.circuit.state", circuit, value -> value.state().ordinal())
-                    .tag("operation", operation).register(registry);
-            FunctionCounter.builder("shadow.remote.circuit.blocked", circuit, RemoteCircuitBreaker::blocked)
-                    .tag("operation", operation).register(registry);
-            bindTransition(operation, circuit, State.CLOSED, State.OPEN);
-            bindTransition(operation, circuit, State.OPEN, State.HALF_OPEN);
-            bindTransition(operation, circuit, State.HALF_OPEN, State.OPEN);
-            bindTransition(operation, circuit, State.HALF_OPEN, State.CLOSED);
+            bindCircuit("shadow.remote.circuit.", operation, circuit);
         }
 
-        private void bindTransition(String operation, RemoteCircuitBreaker circuit, State from, State to) {
-            FunctionCounter.builder("shadow.remote.circuit.transitions", circuit, value -> value.transitions(from, to))
+        @Override
+        public void bindLocalCircuit(String operation, RemoteCircuitBreaker circuit) {
+            bindCircuit("shadow.local.circuit.", operation, circuit);
+        }
+
+        private void bindCircuit(String prefix, String operation, RemoteCircuitBreaker circuit) {
+            if (!allowOperation(operation)) {
+                return;
+            }
+            Gauge.builder(prefix + "state", circuit, value -> value.state().ordinal())
+                    .tag("operation", operation).register(registry);
+            FunctionCounter.builder(prefix + "blocked", circuit, RemoteCircuitBreaker::blocked)
+                    .tag("operation", operation).register(registry);
+            bindTransition(prefix, operation, circuit, State.CLOSED, State.OPEN);
+            bindTransition(prefix, operation, circuit, State.OPEN, State.HALF_OPEN);
+            bindTransition(prefix, operation, circuit, State.HALF_OPEN, State.OPEN);
+            bindTransition(prefix, operation, circuit, State.HALF_OPEN, State.CLOSED);
+        }
+
+        private void bindTransition(String prefix, String operation, RemoteCircuitBreaker circuit, State from, State to) {
+            FunctionCounter.builder(prefix + "transitions", circuit, value -> value.transitions(from, to))
                     .tags("operation", operation, "from", from.name(), "to", to.name()).register(registry);
         }
 
@@ -174,23 +216,23 @@ public class ShadowMetricsAutoConfiguration {
                 recordCheck("final", report.finalCheck());
             }
             for (Check check : report.steps()) {
-                recordCheck("step." + check.key().stepId(), check);
+                recordCheck(stepScope(check.key().stepId()), check);
             }
             for (var gap : report.requiredStepGaps()) {
-                String scope = "step." + gap.stepId();
+                String scope = stepScope(gap.stepId());
                 registry.counter("shadow.required.missing", "scope", scope, "side", gap.missingSide().name())
                         .increment();
             }
             for (var mismatch : report.stepBindingMismatches()) {
-                String scope = "step." + mismatch.stepId();
+                String scope = stepScope(mismatch.stepId());
                 registry.counter("shadow.binding.mismatch", "scope", scope, "side", mismatch.side().name())
                         .increment();
                 mismatch.sourceReasons().forEach(reason -> recordBindingReason(scope, "SOURCE", reason));
                 mismatch.targetReasons().forEach(reason -> recordBindingReason(scope, "TARGET", reason));
             }
             report.forEachStructuralExclusion((step, check) -> {
-                recordAxis("step." + step, "value", check.value());
-                recordAxis("step." + step, "time", check.time());
+                recordAxis(stepScope(step), "value", check.value());
+                recordAxis(stepScope(step), "time", check.time());
             });
         }
 
@@ -206,7 +248,7 @@ public class ShadowMetricsAutoConfiguration {
             }
             registry.counter("shadow.remote.target.captures").increment();
             recordCapture("final", trace.result());
-            trace.steps().forEach((key, sample) -> recordCapture("step." + key.stepId(), sample));
+            trace.steps().forEach((key, sample) -> recordCapture(stepScope(key.stepId()), sample));
         }
 
         @Override

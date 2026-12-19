@@ -471,6 +471,21 @@ def pipeline(args, scratch, processes):
             html = (args.out / mode / f"{phase}.html").read_text()
             require("synthetic-repeat" not in html and "validation-order" not in html, "Runtime input leaked")
             reports[mode][phase] = parse_report(html, SCOPE_LABELS)
+            snapshot = json.loads((args.out / mode / f"{phase}.json").read_text())
+            require(snapshot["schema_version"] == 1
+                    and metric_key("decision", state=snapshot["decision"]) in reports[mode][phase],
+                    "JSON snapshot schema or decision differs from HTML")
+            for status, count in snapshot["outcomes"].items():
+                verify_rendered(reports[mode][phase], metric_key("outcomes", status=status), count)
+            require(snapshot["timed_out"] == snapshot["outcomes"]["TIMED_OUT"], "JSON timeout tally differs")
+            for scope in snapshot["scopes"]:
+                samples = scope["matches"] + scope["mismatches"]
+                expected_rate = scope["mismatches"] * 100 / samples if samples else None
+                require(scope["mismatch_percent"] == expected_rate, "JSON mismatch denominator differs")
+                for field, side in (("baseline_p95_ns", "as-is"), ("candidate_p95_ns", "to-be")):
+                    if scope[field] is not None:
+                        key = metric_key("execution_milliseconds", scope=scope["scope"], side=side, statistic="p95")
+                        verify_rendered(reports[mode][phase], key, scope[field] / 1_000_000)
             if phase == "hold":
                 mutation_tests[mode] = run_mutation_tests(html, SCOPE_LABELS, batches)
         phase_checks(prom, reports[mode], job, end if prom else None)

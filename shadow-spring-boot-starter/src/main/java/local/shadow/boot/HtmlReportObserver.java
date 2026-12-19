@@ -2,6 +2,7 @@ package local.shadow.boot;
 
 import java.io.IOException;
 import java.nio.file.Path;
+import java.util.List;
 
 import local.shadow.HtmlValidationReport;
 import local.shadow.Report;
@@ -14,14 +15,19 @@ public final class HtmlReportObserver {
         this.collector = collector;
     }
 
-    void collect(Report report) {
-        collector.collect(report);
+    void collect(Report report, List<Report.FieldChange> differences) {
+        collector.collect(report, differences);
     }
 
     /** Call on an administrative or batch thread after the comparison workload has settled. */
     public HtmlValidationReport.Decision write(Path output, Shadow shadow) throws IOException {
         return collector.write(output, shadow);
     }
+    /** Writes aggregate JSON on an administrative or batch thread after the workload has settled. */
+    public HtmlValidationReport.Decision writeJson(Path output, Shadow shadow) throws IOException {
+        return collector.writeJson(output, shadow);
+    }
+
     /** Serve this complete text as one Prometheus scrape response on an administrative endpoint. */
     public String prometheusSnapshot() {
         return collector.prometheusSnapshot();

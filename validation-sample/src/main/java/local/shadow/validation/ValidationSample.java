@@ -262,6 +262,9 @@ public class ValidationSample {
             if (decision != expected) {
                 throw new AssertionError(name + " expected " + expected + " but got " + decision);
             }
+            if (report.writeJson(output.resolve(name + ".json"), shadow) != decision) {
+                throw new AssertionError("HTML and JSON decisions differ for " + name);
+            }
             Map<String, Map<String, List<Double>>> independentlyMeasured = new TreeMap<>();
             Map<String, Long> independentlyCounted = new TreeMap<>();
             timings.forEach((scope, pairs) -> {

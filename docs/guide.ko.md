@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 이 체크아웃에서 0.3.0을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.3.0`을 사용할 수 있습니다. Central에 0.3.0이 표시되면 같은 버전에 그룹 ID `io.github.youdozi`를 사용하세요. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 이 체크아웃에서 0.4.0-SNAPSHOT을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT`을 사용할 수 있습니다. 정식 버전은 Central의 `io.github.youdozi:shadow-spring-boot-starter:0.3.0`을 사용하세요. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -35,7 +35,7 @@ cd "$app"
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.3.0</version>
+            <version>0.4.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -107,7 +107,7 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 ## 업그레이드와 롤백
 
-0.3.0 소스 체크아웃에서는 로컬 Starter와 Core를 모두 `0.3.0`으로 맞춥니다. 한 Java 파일에서 두 API를 함께 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 기존 엔진은 `local.shadow.Shadow`로 표기하세요. Central 0.2.3으로 돌아가려면 새 애너테이션과 차이 표시 설정을 제거하고 두 모듈의 그룹을 `io.github.youdozi`, 버전을 `0.2.3`으로 복원한 뒤 기존 비교를 다시 실행합니다.
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.4.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 함께 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 기존 엔진은 `local.shadow.Shadow`로 표기하세요. Central 0.2.3으로 돌아가려면 새 애너테이션과 차이 표시 설정을 제거하고 두 모듈의 그룹을 `io.github.youdozi`, 버전을 `0.2.3`으로 복원한 뒤 기존 비교를 다시 실행합니다.
 
 Maven 또는 Gradle의 Starter 의존성을 `0.3.0`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.3.0`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
@@ -130,7 +130,7 @@ Spring Shadow 0.3.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.3.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -256,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.3.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -360,6 +360,10 @@ python3 scripts/verify-validation-report.py --out ./validation-results
 
 - **HTML과 같은 스냅샷**은 발행 후 `observer.prometheusSnapshot()`이 반환하는 텍스트 전체를 관리 엔드포인트에서 `text/plain; version=0.0.4; charset=utf-8`로 제공합니다. 검증 샘플의 경로는 `/sample/snapshot`입니다. Prometheus에 이 경로를 스크레이프하도록 설정하고 [스냅샷 대시보드](../config/grafana/shadow-validation-snapshot.json)를 가져옵니다. 시간 선택의 종료 시점에 수집된 최신 스냅샷을 조회하며, 실제 수집 기간은 대시보드의 UTC 리포트 기간입니다.
 - **실시간 지표**는 앱에 Spring Boot Actuator와 Micrometer Prometheus 레지스트리를 연결하고 허용된 `/actuator/prometheus`를 스크레이프합니다. [실시간 대시보드](../config/grafana/shadow-validation.json)를 가져와 데이터 소스, 서비스, 인스턴스, 구간, 기간을 고릅니다. 구간은 `final` 또는 `step.<id>`입니다. p50/p95/p99 패널에는 `shadow.metrics.execution-histogram=true`가 필요합니다. 실시간 조회창과 버킷 보간 때문에 HTML 누계와 값이 달라질 수 있습니다.
+
+HTML을 내보내는 관리 스레드에서 `observer.writeJson(output.resolve("comparison.json"), shadow)`로 JSON도 저장할 수 있습니다. 두 형식은 종료 상태, 시간 측정 쌍, 최종 값 차이와 제외 표본을 집계합니다. JSON의 p95 단위는 나노초이고, 계산할 분모나 시간이 없으면 `null`입니다. 유효한 경로 중 먼저 관측한 128개를 집계하고 그중 상위 10개를 표시합니다. 집계 한도를 넘은 필드 관측과 상세 필드가 없는 최종 불일치를 따로 셉니다. HTML과 JSON에는 경로와 건수만 담습니다. 상세 로그와 수집기에서 `shadow.differences.masked-paths`로 지정한 경로와 하위 경로는 허용 목록에 있어도 값을 가립니다. 자격 증명에 흔히 쓰이는 필드명도 값을 가립니다.
+
+Micrometer는 선택 사항입니다. `shadow.metrics.enabled=false`로 자동 연동을 끌 수 있습니다. 업무 ID와 구간 ID는 각각 먼저 등록되거나 관측된 64개까지 태그로 사용하며, `shadow.metrics.max-operation-tags`와 `shadow.metrics.max-step-tags`(0–256)로 한도를 지정합니다. 한도를 넘는 업무별 메트릭은 생략하고 구간은 `scope=other`로 집계합니다. ID에는 고정된 업무 이름을 사용하고 요청 식별자나 실제 값을 넣지 마세요.
 
 ## Record & Replay와 쓰기 보호
 
@@ -417,6 +421,32 @@ python3 scripts/verify-replay-compatibility.py
 | `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE에서 기본 false, 3회, 1s. 연속 전송 실패로 열리면 `REMOTE_CIRCUIT_OPEN`으로 보고하고, 개방 시간이 지나면 실제 다음 표집 송신의 한 건으로 탐색합니다. 값 불일치는 전송 실패가 아닙니다. |
 | `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | 모두 기본 false. `remote-head-optimization`을 켜면 SOURCE는 HEAD 요청 객체만 재사용합니다. 재생 계약 확인이 필요한 비교마다 HEAD를 보내고, 응답이 `204`이며 계약 헤더가 일치할 때만 비교 POST를 보냅니다. `remote-async-http`는 SOURCE에 전용 HTTP I/O 실행기를 둡니다. `remote-connection-preparation`은 양쪽에서 켰을 때 인증된 연결 준비를 수행합니다. `shadow.remote-preparation-connections` 기본값은 1이고 범위는 1~16입니다. |
 | `shadow.tracing.enabled` | `true`로 켜고 앱에 단일 또는 우선 `OpenTelemetry` 빈을 제공하면 요청과 비교 스팬을 생성하며 REMOTE에서 W3C `traceparent`를 전달합니다. SDK·샘플러·내보내기는 앱에서 관리합니다. |
+
+## 런타임 제어
+
+`Shadow` 빈에 접근할 수 있는 앱 내부의 신뢰된 관리 컴포넌트에서 두 설정을 한 번에 바꿉니다.
+
+```java
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 0.10));
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 0.10));
+```
+
+첫 호출은 이후 요청을 최대 10%까지 비교 대상으로 선택합니다. 요청별 비율이 더 낮으면 그 비율을 적용합니다. 둘째 호출은 신규 비교 선택을 중단하며, 이미 선택된 작업은 정상적으로 결과를 수집합니다. 비율은 0부터 1까지입니다. 변경은 현재 인스턴스의 메모리에 적용됩니다. 앱에서 관리 기능을 노출한다면 기존 접근 제어와 감사를 적용하세요. 라이브러리는 네트워크 관리 엔드포인트를 제공하지 않습니다.
+
+`shadow.enabled=false`로 시작하면서 LOCAL advisor와 계약 또는 REMOTE SOURCE를 미리 구성하려면 `shadow.runtime-control.enabled=true`를 함께 설정하세요. REMOTE TARGET은 기존 시작 설정에 따라 활성화합니다. 비교와 리포트의 판정은 운영 경로를 바꾸지 않습니다.
+
+LOCAL 업무별 차단기를 사용하려면 아래와 같이 비교 호출이나 애너테이션에 지정한 업무 ID를 정확히 적습니다.
+
+```yaml
+shadow:
+  circuit-breaker:
+    enabled: true
+    failure-threshold: 3
+    open-duration: 1s
+    local-operations: [quote]
+```
+
+후보 실행 실패와 시작한 후보의 시간초과를 LOCAL 차단기 실패로 집계합니다. 차단 시간이 지나면 후보 한 건으로 회복을 확인합니다. 차단 중에도 원본을 실행하고 `LOCAL_CIRCUIT_OPEN`을 기록합니다. 값 불일치는 비교 결과로 집계합니다. 비교 기한에는 대기열 시간이 포함됩니다. 후보나 REMOTE 전송이 취소를 무시하면 실제로 끝날 때까지 스레드나 비동기 실행 슬롯을 유지합니다. SOURCE가 대기를 중단한 뒤에도 이미 시작된 후보는 TARGET의 제한된 워커를 점유할 수 있습니다. 비교에 사용하는 입력과 결과 데이터는 내부 요소까지 불변이어야 합니다. 이후 바뀔 수 있는 컬렉션이나 배열은 앱 경계에서 복사하세요.
 
 ## 문제 해결
 

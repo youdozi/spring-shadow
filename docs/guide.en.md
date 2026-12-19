@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build 0.3.0 from this checkout to use `local.shadow:shadow-spring-boot-starter:0.3.0`. After 0.3.0 appears on Central, you can use the same version with group `io.github.youdozi`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build 0.4.0-SNAPSHOT from this checkout to use `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT`. For the published release, use `io.github.youdozi:shadow-spring-boot-starter:0.3.0`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -35,7 +35,7 @@ Save this as `pom.xml` in the temporary app.
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.3.0</version>
+            <version>0.4.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -107,7 +107,7 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
-For the 0.3.0 source checkout, align the local Starter and Core at `0.3.0`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. To return to Central 0.2.3, remove the new annotations and difference settings and switch both modules back to group `io.github.youdozi` and version `0.2.3`. Rebuild and rerun the original comparison checks.
+For this source checkout, align the local Starter and Core at `0.4.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. To return to Central 0.2.3, remove the new annotations and difference settings and switch both modules back to group `io.github.youdozi` and version `0.2.3`. Rebuild and rerun the original comparison checks.
 
 Update the Maven or Gradle Starter dependency to `0.3.0`. If you also declare Core explicitly, use `0.3.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.3.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.3.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -360,6 +360,10 @@ python3 scripts/verify-validation-report.py --out ./validation-results
 
 - **The HTML snapshot in Grafana.** After publication, expose the complete `observer.prometheusSnapshot()` response at a management endpoint with `text/plain; version=0.0.4; charset=utf-8`. The validation sample uses `/sample/snapshot`. Configure Prometheus to scrape it and import the [snapshot dashboard](../config/grafana/shadow-validation-snapshot.json). The end of the selected time range selects the latest scraped snapshot at that time. Use the report’s UTC collection interval shown on the dashboard for the actual observation period.
 - **Live metrics.** Add Spring Boot Actuator and the Micrometer Prometheus registry, then scrape an authorized `/actuator/prometheus` endpoint. Import the [live dashboard](../config/grafana/shadow-validation.json) and select the data source, service, instance, step, and time range. Select `final` or `step.<id>` for the comparison scope. The p50/p95/p99 panels require `shadow.metrics.execution-histogram=true`. Live windows and bucket interpolation can produce different values from the cumulative HTML report.
+
+Write JSON with `observer.writeJson(output.resolve("comparison.json"), shadow)` on the same administrative thread used for HTML. Both formats summarize status counts, timing pairs, final-value differences and exclusions. JSON uses nanoseconds for p95 values and `null` when a rate or timing cannot be computed. Field counts track the first 128 valid paths and show the ten most frequent among those tracked. The report counts field observations it could not track and final mismatches without field details. HTML and JSON contain field paths and counts only. For detailed logs or collectors, `shadow.differences.masked-paths` masks an exact path and its descendants even if allowed, and common credential component names always have their previews withheld.
+
+Micrometer remains optional. Set `shadow.metrics.enabled=false` to disable automatic binding. The first 64 distinct statically named operations and step IDs are tagged by default, each controlled by `shadow.metrics.max-operation-tags` and `shadow.metrics.max-step-tags` (0–256). Extra operation meters are omitted and extra step meters are aggregated under `scope=other`. Use domain names for these IDs and keep request identifiers and business values out of them.
 
 ## Record & Replay and write protection
 
@@ -417,6 +421,32 @@ Three additional tests require the historical `spring-shadow-nested-json-source.
 | `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE defaults to disabled, 3 failures, and 1s. Consecutive transport failures open the circuit and blocked candidates report `REMOTE_CIRCUIT_OPEN`. Once the interval elapses, one subsequent sampled send probes the target. Value mismatches do not count as transport failures. |
 | `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | All default to false. With `remote-head-optimization`, SOURCE reuses only the HEAD request object. It sends a HEAD for each comparison that requires a replay contract check and sends the comparison POST only after receiving `204` with matching contract headers. `remote-async-http` gives SOURCE a dedicated HTTP I/O executor. `remote-connection-preparation` enables authenticated connection preparation when set on both peers. `shadow.remote-preparation-connections` defaults to 1 and allows 1–16. |
 | `shadow.tracing.enabled` | Set to true and provide a unique or primary `OpenTelemetry` bean to record request and comparison spans and propagate W3C `traceparent` in REMOTE. The application manages the SDK, sampler, and exporter. |
+
+## Runtime controls
+
+From a trusted application component that already has access to the `Shadow` bean, set both values in one update:
+
+```java
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 0.10));
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 0.10));
+```
+
+The first call allows up to 10% of future requests to be selected. An individual request rate can further lower that probability. The second call stops new admissions, while already admitted jobs continue to their normal outcome. The rate range is 0–1 inclusive. The update is in memory on this instance. If you expose a management action, apply the application's existing access control and auditing. The library provides no network administration endpoint.
+
+To prepare LOCAL advisors, LOCAL contracts, or a REMOTE SOURCE when starting with `shadow.enabled=false`, also set `shadow.runtime-control.enabled=true`. A REMOTE TARGET is enabled at startup through its existing settings. Comparison decisions and report exports are advisory and leave production routing under the application's control.
+
+Enable failure isolation for named LOCAL operations as follows. The name is the exact programmatic or annotation operation ID.
+
+```yaml
+shadow:
+  circuit-breaker:
+    enabled: true
+    failure-threshold: 3
+    open-duration: 1s
+    local-operations: [quote]
+```
+
+Candidate execution failures and started timeouts count toward LOCAL opening. After the open interval, one candidate can probe recovery. While open, the original still runs and the report records `LOCAL_CIRCUIT_OPEN`. Value mismatches remain comparison results. For all modes, the deadline includes queue time. If an exchange or candidate ignores a cancellation, its worker or async slot stays occupied until completion. When SOURCE stops waiting, already started work on TARGET can still occupy one of TARGET's bounded workers. The application must supply deeply immutable inputs and result data used by the comparison. Make defensive copies at the application boundary for collections or arrays that can later change.
 
 ## Troubleshooting
 

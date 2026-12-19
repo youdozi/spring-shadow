@@ -91,6 +91,27 @@ class ShadowAutoConfigurationTest {
     }
 
     @Test
+    void limitsPerStepAndPerOperationMetricTags() {
+        runner.withBean(SimpleMeterRegistry.class)
+                .withPropertyValues("shadow.metrics.max-step-tags=1", "shadow.metrics.max-operation-tags=1")
+                .run(context -> {
+                    var metrics = context.getBean(ShadowAutoConfiguration.ShadowMetrics.class);
+                    var registry = context.getBean(SimpleMeterRegistry.class);
+                    var first = new Report.Check(new Report.Key("first", "private-repeat"), Report.Structure.MATCHED,
+                            1, 1, Report.Verdict.MATCH, Report.Verdict.DISABLED, null);
+                    var second = new Report.Check(new Report.Key("second", "private-repeat"), Report.Structure.MATCHED,
+                            1, 1, Report.Verdict.MATCH, Report.Verdict.DISABLED, null);
+                    metrics.collect(new Report("private-operation", COMPARED, null, true, null, List.of(first, second)));
+                    metrics.bindRemoteAttempts("one", new java.util.concurrent.atomic.LongAdder());
+                    metrics.bindRemoteAttempts("two", new java.util.concurrent.atomic.LongAdder());
+                    assertThat(registry.find("shadow.checks").counters()).extracting(meter -> meter.getId().getTag("scope"))
+                            .containsOnly("step.first", "other");
+                    assertThat(registry.find("shadow.remote.http.attempts").functionCounters())
+                            .extracting(meter -> meter.getId().getTag("operation")).containsExactly("one");
+                });
+    }
+
+    @Test
     void localCallbacksUseTheDefaultPolicyAndPreserveTheOriginalException() {
         var reports = new LinkedBlockingQueue<Report>();
         runner.withPropertyValues("shadow.enabled=true")

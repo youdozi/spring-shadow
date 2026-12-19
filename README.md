@@ -6,7 +6,7 @@ Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE
 
 ## 5분 안에 첫 비교
 
-JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. [Maven Central에 0.3.0이 표시되면](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.3.0) Starter를 추가하세요. 게시 반영 전에는 [소스에서 빌드](#로컬-소스에서-빌드하기)하고 그룹 ID에 `local.shadow`를 사용합니다. 이전 버전 사용법은 [0.2.3 가이드](https://github.com/youdozi/spring-shadow/blob/v0.2.3/README.md)에 있습니다.
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. [Maven Central](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.3.0)에서 정식 Starter 0.3.0을 추가하세요. 현재 스냅샷은 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT`으로 사용합니다. 이전 버전 사용법은 [0.2.3 가이드](https://github.com/youdozi/spring-shadow/blob/v0.2.3/README.md)에 있습니다.
 
 ```xml
 <dependency>
@@ -106,13 +106,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.3.0` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.4.0-SNAPSHOT` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.3.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.4.0-SNAPSHOT.jar
 ```
 
 ## 주문 서비스 연결
@@ -555,6 +555,14 @@ RemoteContract quoteContract() {
 예제의 `quoteReports` 빈은 스타터의 기본 로그 수집기를 대체합니다. `ReportCollector.collect(Report)`는 보고 워커에서 업무, 상태, 최종 판정(없을 수 있음), 구간 판정을 받습니다. 처리 시간을 제한하고 원본 페이로드, 인증값, 사용자 데이터를 기록하지 않습니다. 수집이 지연되면 보고 용량에 도달해 표집을 건너뛸 수 있습니다. 수집기 예외는 보고 전달 실패로 집계되며 기존 응답은 유지됩니다.
 
 </details>
+
+## 0.4.0 스냅샷
+
+소스 체크아웃에서 Java 17을 라이브러리 기준으로 `0.4.0-SNAPSHOT`을 빌드할 수 있습니다. 위 설치 안내는 정식 버전 0.3.0을 기준으로 합니다.
+
+- 기존 `shadow.sample-rate`, `shadow.timeout`, `shadow.workers`, `shadow.queue-capacity`로 샘플링과 백그라운드 실행 한도를 설정합니다. LOCAL 업무별 차단기는 `shadow.circuit-breaker.local-operations`에 등록합니다.
+- 앱 내부의 `Shadow.configureRuntime` API로 비교 활성화와 샘플 비율을 바꿀 수 있습니다. [런타임 제어](docs/guide.ko.md#런타임-제어)
+- HTML과 JSON에 누적 결과를 내보냅니다. 비율 분모, 값 비공개, 시간 측정 범위는 [리포트 가이드](docs/guide.ko.md#html과-grafana)를 참고하세요.
 
 ## 문제 해결
 
