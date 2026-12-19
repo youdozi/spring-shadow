@@ -55,7 +55,8 @@ public final class ShadowLoad {
             Set.of("discount", "points", "shipping"));
     private static final int[] PRICES = {1, 4_999, 5_000, 9_999, 10_000, 20_000};
     private static final int[] EXPECTED = {1_251, 6_249, 6_000, 10_999, 8_500, 18_500};
-    private static final int GENERATOR_LIMIT = 32;
+    private static final int BURST_CALLERS = 32;
+    private static final int GENERATOR_LIMIT = 128;
     private static final long MILLIS = 1_000_000;
     private static final OperatingSystemMXBean OS = ManagementFactory.getPlatformMXBean(OperatingSystemMXBean.class);
     private static final IllegalArgumentException INVALID_ORDER = new IllegalArgumentException("Invalid synthetic price");
@@ -283,6 +284,10 @@ public final class ShadowLoad {
             return;
         }
         boolean quick = args.length == 4 && args[3].equals("quick");
+        int soakSeconds = args.length == 4 && !quick ? Integer.parseInt(args[3]) : 0;
+        if (soakSeconds != 0 && (soakSeconds < 30 || soakSeconds > 300)) {
+            throw new IllegalArgumentException("Use 30–300 seconds for a sustained phase");
+        }
         try (TargetProcess target = "remote".equals(mode) ? new TargetProcess(profile, args[2]) : null;
              var context = start(mode, profile, contract, target == null ? null : target.token,
                      target == null ? 0 : target.port)) {
@@ -335,7 +340,9 @@ public final class ShadowLoad {
                 phase(context, null, mode, "connection_refused", 1, 25, 2, false);
             } else if ("normal".equals(profile)) {
                 phase(context, target, mode, "warmup", 1, quick ? 25 : 120, quick ? 2 : 5, false);
-                if (quick) {
+                if (soakSeconds > 0) {
+                    phase(context, target, mode, "steady", 1, 120, soakSeconds, false);
+                } else if (quick) {
                     phase(context, target, mode, "medium", 1, 50, seconds, false);
                 } else {
                     phase(context, target, mode, "low", 1, 50, seconds, false);
@@ -531,7 +538,8 @@ public final class ShadowLoad {
         var calls = new ConcurrentLinkedQueue<Call>();
         long[] burstStartOffsets = burst ? new long[33] : null;
         long[] burstElapsed = burst ? new long[33] : null;
-        var permits = new Semaphore(GENERATOR_LIMIT);
+        int generatorLimit = burst ? BURST_CALLERS : GENERATOR_LIMIT;
+        var permits = new Semaphore(generatorLimit);
         var errors = new AtomicInteger();
         int dropped = 0;
         int missedWindow = 0;
@@ -545,14 +553,16 @@ public final class ShadowLoad {
         long barrierReleased = 0;
         long[] burstSetup = burst && BURST_DIAGNOSTICS ? new long[3] : null;
         Instant wall;
-        var burstReady = new CountDownLatch(GENERATOR_LIMIT);
+        var burstReady = new CountDownLatch(BURST_CALLERS);
         var burstStart = DIRECT_BURST_RELEASE ? null : new CountDownLatch(1);
         var burstReleased = burst && DIRECT_BURST_RELEASE ? new AtomicBoolean() : null;
-        Thread[] burstWaiters = burst && DIRECT_BURST_RELEASE ? new Thread[GENERATOR_LIMIT] : null;
-        try (var executor = Executors.newFixedThreadPool(GENERATOR_LIMIT, Thread.ofPlatform().daemon().factory())) {
+        Thread[] burstWaiters = burst && DIRECT_BURST_RELEASE ? new Thread[BURST_CALLERS] : null;
+        try (var executor = burst ? Executors.newFixedThreadPool(BURST_CALLERS, Thread.ofPlatform().daemon().factory())
+                : Executors.newVirtualThreadPerTaskExecutor()) {
             try {
-                var ready = new java.util.concurrent.CountDownLatch(GENERATOR_LIMIT);
-                for (int i = 0; i < GENERATOR_LIMIT; i++) {
+                int startupTasks = burst ? BURST_CALLERS : 1;
+                var ready = new CountDownLatch(startupTasks);
+                for (int i = 0; i < startupTasks; i++) {
                     executor.execute(ready::countDown);
                 }
                 if (!ready.await(2, TimeUnit.SECONDS)) {
@@ -613,7 +623,7 @@ public final class ShadowLoad {
                         dropped++;
                         continue;
                     }
-                    maxInFlight = Math.max(maxInFlight, GENERATOR_LIMIT - permits.availablePermits());
+                    maxInFlight = Math.max(maxInFlight, generatorLimit - permits.availablePermits());
                     if (now >= nextHeap) {
                         peakHeap = Math.max(peakHeap, heap());
                         nextHeap = now + 100 * MILLIS;
@@ -719,6 +729,7 @@ public final class ShadowLoad {
         long drainStart = System.nanoTime();
         long drainDeadline = drainStart + 5_000 * MILLIS;
         long previousCollectionFailures = before.getOrDefault("shadow.collection.failures", 0L);
+        long previousBaselineFailures = before.getOrDefault("shadow.sampling.baseline.failures", 0L);
         while (System.nanoTime() < drainDeadline) {
             backlog.observe();
             timeline.observe(System.nanoTime());
@@ -728,7 +739,10 @@ public final class ShadowLoad {
             }
             long selected = shadow.samplingDecisionCount(Shadow.SamplingDecision.SELECTED)
                     - before.getOrDefault("shadow.sampling.decisions.SELECTED", 0L);
-            if (outcomes >= selected && reports.size() + shadow.collectionFailureCount() - previousCollectionFailures >= outcomes) {
+            long baselineFailures = shadow.sampledBaselineFailureCount() - previousBaselineFailures;
+            if (outcomes + baselineFailures >= selected
+                    && shadow.outstandingReportCount() == 0
+                    && reports.size() + shadow.collectionFailureCount() - previousCollectionFailures >= outcomes) {
                 break;
             }
             Thread.sleep(10);
@@ -758,13 +772,14 @@ public final class ShadowLoad {
         row.put("repeat", repeat);
         row.put("requested_rps", rate);
         row.put("scheduled", rate * seconds);
-        row.put("generator_limit", GENERATOR_LIMIT);
+        row.put("generator_limit", generatorLimit);
         row.put("generator_max_in_flight", maxInFlight);
         row.put("generator_dropped", dropped);
         row.put("generator_missed_window", missedWindow);
         row.put("started", calls.size());
         row.put("started_in_window", calls.stream().filter(call -> call.start() < scheduledEnd).count());
         row.put("completed_in_window", calls.stream().filter(call -> call.end() <= scheduledEnd).count());
+        row.put("completed_after_window", calls.stream().filter(call -> call.end() > scheduledEnd).count());
         row.put("completed", calls.size());
         row.put("failed", calls.stream().filter(Call::failed).count());
         row.put("wrong", calls.stream().filter(Call::wrong).count());
@@ -854,9 +869,9 @@ public final class ShadowLoad {
         }
         row.put("duplicates_detected", duplicates);
         row.put("remote_unique_ids", ids.size());
-        long selected = after.getOrDefault("shadow.sampling.decisions.SELECTED", 0L)
-                - before.getOrDefault("shadow.sampling.decisions.SELECTED", 0L);
-        row.put("uncollected", selected - (collected.size() - duplicates));
+        long emitted = after.entrySet().stream().filter(entry -> entry.getKey().startsWith("shadow.outcomes."))
+                .mapToLong(entry -> entry.getValue() - before.getOrDefault(entry.getKey(), 0L)).sum();
+        row.put("uncollected", emitted - (collected.size() - duplicates));
         times.forEach((key, values) -> stats(row, key, values));
         after.forEach((key, value) -> row.put("meter." + key, value - before.getOrDefault(key, 0L)));
         targetAfter.forEach((key, value) -> row.put("target." + key,

@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.5.0`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.5.0`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.6.0-SNAPSHOT`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.5.0`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -107,7 +107,7 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.5.0`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.6.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
 Update the Maven or Gradle Starter dependency to `0.5.0`. If you also declare Core explicitly, use `0.5.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.5.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.6.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.5.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.6.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.5.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.6.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.5.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.6.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -342,6 +342,60 @@ To check the behavior automatically, run `python3 order-rest-sample/scripts/veri
 - Shadow compares a `(step ID, repeat key)` pair when it appears exactly once on each side. One-sided and duplicate entries produce structural verdicts such as `MISSING`, `EXTRA`, and `DUPLICATE` and are excluded from the relevant value and time checks. If either side omits a required contract step, the status is `REQUIRED_STEPS_MISSING`. Other valid steps and the final result can still be compared. An optional step omitted by both sides adds neither a sample nor an exclusion. `STEP_BINDING_MISMATCH` skips value and duration aggregation for that comparison.
 - Durations come from each JVM’s monotonic clock. A regression occurs when `TO-BE − AS-IS` **exceeds both** the absolute tolerance and `AS-IS × relative tolerance`. Equality falls within tolerance. LOCAL policies default to 1ms and 20%. Whole callbacks, individual steps, queue wait, and REMOTE HTTP round-trip time are distinct measurements. The candidate deadline starts at submission. Candidates that expire while queued never start. Cancellation requests interruption for running candidates, and TARGET work that already started can continue after a SOURCE timeout.
 - The denominator for the value match rate is `MATCH + MISMATCH`. The denominator for the timing regression rate is `WITHIN_TOLERANCE + REGRESSION`. Excluded, erroneous, and disabled checks have their own counts, and rates with empty denominators are blank. Comparator errors, excluded steps, and replay durations contribute no valid sample for the affected axis. Track sampling skips and comparisons that could not finish separately.
+
+## Comparison rules
+
+Declare rules on immutable result records, Java arrays, or lists. A dotted path names exact record components, `[]` addresses every element, and `$` addresses the entire result (`$[]` for its elements). The same paths are evaluated relative to each final or step result. Rules are opt-in. Use at most 64 distinct paths.
+
+```yaml
+shadow:
+  comparison:
+    rules:
+      - {path: requestId, kind: IGNORE}
+      - {path: totals.shippingCents, kind: NUMERIC_TOLERANCE, numeric-tolerance: 1}
+      - {path: calculatedAt, kind: TIME_TOLERANCE, time-tolerance: 20ms}
+      - {path: items, kind: UNORDERED}
+```
+
+For Core, pass `new ComparisonRules(List.of(Rule.ignore("requestId"), Rule.numeric("totals.shippingCents", BigDecimal.ONE), Rule.time("calculatedAt", Duration.ofMillis(20)), Rule.unordered("items")))` as the `ValueComparator` to `Shadow`. Import `local.shadow.ComparisonRules.Rule` for the declarations. A custom starter `ValueComparator` bean takes precedence over the YAML rules.
+
+Numeric and time tolerances are absolute and inclusive. Numeric rules handle the standard finite Java numeric types. Time rules compare the represented instants of `Instant`, `OffsetDateTime`, and `ZonedDateTime`, or two `Duration` values. Unordered comparison pairs each element with one counterpart, preserving duplicate counts even with overlapping tolerances. It supports up to 128 elements per unordered comparison. An exceeded comparison limit or inaccessible record component produces `COMPARATOR_FAILED`. Unsupported operands fall back to normal equality. REMOTE evaluates rules on SOURCE after numeric projection. Use `$` for a numeric projection and keep the same existing projection contract on both peers.
+
+The log and aggregate reports record the evaluated rule kind and declared path even when the final verdict is a match. JSON counts each rule at most once per report in `applied_rules`. These entries contain no result values, repeat keys or tolerance amounts. Check the expected rules appear in a synthetic run before relying on them.
+
+## Quality gate for CI
+
+Enable the existing report observer and opt into its quality gate. Choose thresholds for a single workload. The percentages use 0–100 units, except that a p95 increase ceiling can exceed 100 or be negative down to −100 to require improvement.
+
+```yaml
+shadow:
+  html-report:
+    enabled: true
+    quality-gate:
+      enabled: true
+      minimum-valid-comparisons: 30
+      minimum-match-percent: 99
+      maximum-error-percent: 1
+      maximum-p95-increase-percent: 5
+      maximum-missing-percent: 2
+```
+
+| Metric | Population and calculation |
+| --- | --- |
+| Valid samples and match rate | A report with status `COMPARED`, a final `MATCH` or `MISMATCH`, and no one-sided or duplicate measured steps contributes one valid comparison. Match percent is final matches divided by valid comparisons. |
+| Error rate | Sampled original failures and comparison error outcomes, including timeout, candidate failures and REMOTE transport or protocol failures, divided by comparison opportunities. Saturation, open circuits, and closed engine reports are blocked outcomes and count toward missing coverage. Collector failures are separately reported and make the window unreconciled. |
+| Missing rate | Opportunities minus valid comparisons, divided by opportunities. Opportunities include selected requests and adaptive or report-capacity skips after fixed sampling. They exclude fixed sample skips, disabled calls, and requests the load generator never offered. Errors contribute to missing coverage. `missing_without_error` separates the remaining loss. |
+| p95 increase | `100 × (candidate p95 − baseline p95) / baseline p95` over valid final comparisons with paired execution durations. At least the configured minimum and a pair for every valid comparison are required. Replay omits duration pairs. A zero baseline, absent pairs, or histogram bounds spanning the threshold leave the metric inconclusive. Queue wait and HTTP round-trip latency are reported separately. |
+
+Stop the workload, let the originals settle, then wait for zero outstanding reports before calling `observer.writeJson(path, shadow)` from the administrative thread. Each collector measures its own lifetime. The gate uses inclusive limits and emits `FAIL` for a confirmed violation, `INCONCLUSIVE` for insufficient or unavailable evidence in the absence of a confirmed violation, and `PASS` when all criteria are met. A high match rate can still fail the missing rate. The existing HTML decision and API continue to use their original criteria. Gate results do not change runtime settings or route traffic.
+
+```sh
+mvn clean verify
+python3 scripts/verify-validation-report.py --out ./validation-results
+python3 scripts/check-quality-gate.py ./validation-results/local/pass.json
+```
+
+CI reads a trusted report from its own completed run. The command emits schema version 1 JSON on stdout and exits with 0 for PASS, 1 for FAIL, 2 for INCONCLUSIVE, or 3 for an unavailable, malformed or unsupported report. The sample produces `empty.json`, `pass.json`, and `hold.json` to exercise the three decisions. A rollout decision also needs representative inputs, candidate isolation and verified rollback behavior.
 
 ## HTML and Grafana
 
@@ -492,7 +546,9 @@ Use Python 3, Maven 3.9+, and JDK 21 for this harness. The libraries and the dis
 python3 scripts/run-shadow-load.py --central 0.4.0 --quick --out /tmp/spring-shadow-central-0.4.0.json
 ```
 
-The runner resolves the Starter and its transitive Core directly from public Maven Central in a fresh temporary Maven repository. It records both JAR hashes, Boot 3.5.16, Java, OS, and per-phase counts and latency. Only synthetic inputs exercise the libraries. REMOTE traffic is confined to the harness's own loopback TARGET. The public 0.4.0 result uses those artifacts. Running without `--central` uses the local reactor and labels the output accordingly. Repeat the Central command with `0.5.0` after that version is publicly available. Treat short local runs as correctness and load-shape evidence for that machine.
+The runner resolves the Starter and its transitive Core directly from public Maven Central in a fresh temporary Maven repository. It records both JAR hashes, Boot 3.5.16, Java, OS, and per-phase counts and latency. Only synthetic inputs exercise the libraries. REMOTE traffic is confined to the harness's own loopback TARGET. Without `--central` the runner uses the built reactor sample. Use `--jar path/to/order-sample.jar` to run the same generator against an independently built baseline. Use `--soak-seconds 60` for a 120 calls/s steady phase per mode followed by the separate stress and recovery workload. Run artifacts sequentially on the same idle host. The caller generator bounds in-flight calls and reports unoffered requests and post-window completions separately.
+
+The public 0.5.0 quick run offered 2,100 original calls. It completed 2,090 with zero unexpected original errors, 2,076 within the offer window. Ten generator drops and 14 after-window completions occurred in LOCAL stress. The 995 lost comparison opportunities were 420 saturations and 70 timeouts in LOCAL stress, 207 saturations, 16 timeouts and 277 transport failures in REMOTE stress, and five REMOTE stress warmup timeouts. These are comparison-side outcomes. SOURCE or TARGET per-request traces would be needed to determine individual transport failure causes. The separate deliberately invalid original probe verified exception propagation before each phase.
 
 On macOS arm64 with Boot 3.5.16 and Zulu JDK 21.0.1, the public 0.4.0 quick run completed 2,090 of 2,100 offered AS-IS calls across 18 phases. All completed calls returned the expected result. The generator declined 4 offers and missed the window on 6. In the normal 50 calls/s phase, LOCAL and REMOTE each compared 50 of 50 calls. Under the injected-delay phase at 500 offers/s, LOCAL recorded 429 saturations and 62 timeouts. REMOTE recorded 415 saturations, 54 timeouts and 30 transport failures. The one-second recovery phases compared 25 of 25 and 17 of 25 calls respectively. This run shared a development machine with other activity and exercised synthetic loopback traffic.
 

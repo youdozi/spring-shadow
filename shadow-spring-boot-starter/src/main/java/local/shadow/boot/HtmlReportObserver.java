@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.file.Path;
 import java.util.List;
 
+import local.shadow.ComparisonRules;
 import local.shadow.HtmlValidationReport;
 import local.shadow.Report;
 import local.shadow.Shadow;
@@ -15,8 +16,8 @@ public final class HtmlReportObserver {
         this.collector = collector;
     }
 
-    void collect(Report report, List<Report.FieldChange> differences) {
-        collector.collect(report, differences);
+    void collect(Report report, List<Report.FieldChange> differences, List<ComparisonRules.Applied> appliedRules) {
+        collector.collect(report, differences, appliedRules);
     }
 
     /** Call on an administrative or batch thread after the comparison workload has settled. */

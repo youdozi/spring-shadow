@@ -5,7 +5,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Consumer;
 
+import local.shadow.ComparisonRules;
 import local.shadow.Report.FieldChange;
 import local.shadow.Report.Key;
 import local.shadow.ValueComparator;
@@ -24,15 +26,27 @@ final class RecordValueComparator implements ValueComparator {
 
     private final Set<String> valuePaths;
     private final Set<String> maskedPaths;
+    private final ComparisonRules rules;
 
     RecordValueComparator(DifferenceProperties properties) {
+        this(properties, ComparisonRules.NONE);
+    }
+
+    RecordValueComparator(DifferenceProperties properties, ComparisonRules rules) {
         valuePaths = Set.copyOf(properties.valuePaths());
         maskedPaths = Set.copyOf(properties.maskedPaths());
+        this.rules = rules;
     }
 
     @Override
     public boolean matches(String operation, Key key, Object baseline, Object candidate) throws Exception {
-        return DEEP_EQUALS.matches(operation, key, baseline, candidate);
+        return rules.matches(operation, key, baseline, candidate);
+    }
+
+    @Override
+    public boolean matches(String operation, Key key, Object baseline, Object candidate,
+                           Consumer<ComparisonRules.Applied> applied) throws Exception {
+        return rules.matches(operation, key, baseline, candidate, applied);
     }
 
     @Override
@@ -67,6 +81,9 @@ final class RecordValueComparator implements ValueComparator {
                 }
                 before = field.get(baseline);
                 after = field.get(candidate);
+                if (rules != ComparisonRules.NONE && rules.matchesAt(path, before, after)) {
+                    continue;
+                }
             } catch (ReflectiveOperationException | SecurityException ignored) {
                 continue;
             }

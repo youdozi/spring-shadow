@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add exact-path comparison rules for ignored fields, inclusive numeric and time tolerances, and duplicate-preserving unordered arrays and lists. Report applied rule identities without result values.
+- Add an opt-in quality gate for settled reports with explicit comparison coverage. Export versioned JSON and CI exit codes for PASS, FAIL and INCONCLUSIVE.
+- Reconcile generator drops and late original completions separately, support sustained isolated application load, and verify REMOTE with 0.5.0 peers in both directions.
+
 ## 0.5.0 - 2026-12-19
 
 - Allow one dedicated REMOTE API key or the existing Bearer token. Classify rejected credentials in comparison reports and connection preparation. Enable distributed HTTPS targets using JSSE and retain loopback HTTP and the existing REMOTE wire format.

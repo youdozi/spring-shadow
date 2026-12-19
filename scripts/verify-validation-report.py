@@ -11,6 +11,7 @@ import re
 import secrets
 import socket
 import subprocess
+import sys
 import tempfile
 import time
 from urllib.error import URLError
@@ -418,6 +419,10 @@ def pipeline(args, scratch, processes):
     ):
         if name != "target":
             options.extend(["--shadow.html-report.enabled=true",
+                            "--shadow.html-report.quality-gate.enabled=true",
+                            "--shadow.comparison.rules[0].path=$",
+                            "--shadow.comparison.rules[0].kind=NUMERIC_TOLERANCE",
+                            "--shadow.comparison.rules[0].numeric-tolerance=0",
                             f"--sample.output={args.out / ('local' if name == 'local' else 'remote')}"])
             if args.prometheus:
                 options.append("--sample.snapshot-pause-millis=1800")
@@ -481,6 +486,28 @@ def pipeline(args, scratch, processes):
             for status, count in snapshot["outcomes"].items():
                 verify_rendered(reports[mode][phase], metric_key("outcomes", status=status), count)
             require(snapshot["timed_out"] == snapshot["outcomes"]["TIMED_OUT"], "JSON timeout tally differs")
+            if phase in ("empty", "pass", "hold"):
+                verdict, code = {"empty": ("INCONCLUSIVE", 2), "pass": ("PASS", 0), "hold": ("FAIL", 1)}[phase]
+                report_file = args.out / mode / f"{phase}.json"
+                checked = subprocess.run([sys.executable, ROOT / "scripts/check-quality-gate.py", report_file],
+                                         capture_output=True, text=True, check=False)
+                result = json.loads(checked.stdout)
+                require((result["schema_version"], result["decision"], result["exit_code"], checked.returncode)
+                        == (1, verdict, code, code), f"{mode} {phase}: quality gate exit contract differs")
+                gate = snapshot["quality_gate"]
+                if phase == "empty":
+                    require(gate["metrics"]["opportunities"] == 0 and "applied_rules" not in snapshot,
+                            "Empty quality gate reports opportunities or applied rules")
+                else:
+                    require(snapshot["applied_rules"] == [{"kind": "NUMERIC_TOLERANCE", "path": "$",
+                                                           "reports": 8 if phase == "pass" else 19 * batches}],
+                            "Rule application count differs")
+                if phase == "hold":
+                    counts = gate["metrics"]
+                    require((counts["opportunities"], counts["valid_comparisons"], counts["comparison_errors"],
+                             counts["fixed_sample_exclusions"], counts["missing_comparisons"])
+                            == (20 * batches, 15 * batches, 3 * batches, batches, 5 * batches),
+                            "Quality gate opportunity accounting differs")
             for scope in snapshot["scopes"]:
                 samples = scope["matches"] + scope["mismatches"]
                 expected_rate = scope["mismatches"] * 100 / samples if samples else None
@@ -492,6 +519,11 @@ def pipeline(args, scratch, processes):
             if phase == "hold":
                 mutation_tests[mode] = run_mutation_tests(html, SCOPE_LABELS, batches)
         phase_checks(prom, reports[mode], job, end if prom else None)
+    invalid = subprocess.run([sys.executable, ROOT / "scripts/check-quality-gate.py", args.out / "missing.json"],
+                             capture_output=True, text=True, check=False)
+    require(invalid.returncode == 3 and json.loads(invalid.stdout) == {
+        "schema_version": 1, "decision": None, "exit_code": 3, "error": "invalid_or_unavailable_gate_report",
+    }, "Quality gate input failure exit contract differs")
     metrics = {"batches": batches, "local": verify_html_and_scrape(reports["local"]["hold"], text[0], batches, False, regressions[SERVICES[0]]),
                "remote": verify_html_and_scrape(reports["remote"]["hold"], text[1], batches, True, regressions[SERVICES[1]]),
                "remote_target_captures": 19 * batches, "html_mutation_tests": mutation_tests}

@@ -1208,10 +1208,11 @@ public final class Shadow implements AutoCloseable {
     }
 
     private void finish(Job job, Report report, boolean cancel) {
-        finish(job, report, cancel, List.of());
+        finish(job, new Delivery(report), cancel);
     }
 
-    private void finish(Job job, Report report, boolean cancel, List<Report.FieldChange> differences) {
+    private void finish(Job job, Delivery delivery, boolean cancel) {
+        Report report = delivery.report();
         if (!pending.remove(job)) {
             return;
         }
@@ -1236,7 +1237,7 @@ public final class Shadow implements AutoCloseable {
                 job.releaseAsyncWorker();
             }
         }
-        job.publish(report, differences);
+        job.publish(delivery);
         if (cancel) {
             job.task.cancel(true);
             candidates.remove(job.task);
@@ -1267,7 +1268,8 @@ public final class Shadow implements AutoCloseable {
     }
 
     private void enqueueReport(Report report, AtomicReference<UUID> id, Long httpNanos,
-                               List<StepBindingMismatch> sourceMismatches, List<Report.FieldChange> differences) {
+                               List<StepBindingMismatch> sourceMismatches, List<Report.FieldChange> differences,
+                               List<ComparisonRules.Applied> appliedRules) {
         outcomes.get(report.status()).increment();
         // Each producer holds a slot, so the bounded report queue always has room here.
         long enqueued = System.nanoTime();
@@ -1279,7 +1281,7 @@ public final class Shadow implements AutoCloseable {
                 try {
                     collector.collect(id == null && sourceMismatches.isEmpty() ? report
                             : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos,
-                                    sourceMismatches), differences);
+                                    sourceMismatches), differences, appliedRules);
                     deliveredReports.increment();
                 } catch (Throwable failure) {
                     collectorFailures.increment();
@@ -1356,7 +1358,7 @@ public final class Shadow implements AutoCloseable {
         void publish(Report report, AtomicReference<UUID> id) {
             synchronized (gate) {
                 handedOff = true;
-                enqueueReport(report, id, null, List.of(), List.of());
+                enqueueReport(report, id, null, List.of(), List.of(), List.of());
             }
         }
 
@@ -1385,7 +1387,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     private Report compareExecutions(String operation, Snapshot baseline, Snapshot candidate, long queueNanos,
-                                     RemoteTrace.Definition definition, boolean replayed) {
+                                     RemoteTrace.Definition definition, boolean replayed, Set<ComparisonRules.Applied> applied) {
         Map<Key, Observation> baselineSteps = baseline.steps();
         Map<Key, Observation> candidateSteps = candidate.steps();
         Set<Key> keys = new LinkedHashSet<>(baselineSteps.keySet());
@@ -1398,10 +1400,10 @@ public final class Shadow implements AutoCloseable {
                 return failure(operation, Status.COLLECTION_FAILED, queueNanos, true);
             }
         }
-        Check finalCheck = check(operation, null, baseline.result(), candidate.result(), replayed);
+        Check finalCheck = check(operation, null, baseline.result(), candidate.result(), replayed, applied);
         List<Check> steps = new ArrayList<>(keys.size());
         for (Key key : keys) {
-            steps.add(check(operation, key, baselineSteps.get(key), candidateSteps.get(key), replayed));
+            steps.add(check(operation, key, baselineSteps.get(key), candidateSteps.get(key), replayed, applied));
         }
         boolean failed = finalCheck.value() == Verdict.ERROR || steps.stream().anyMatch(step -> step.value() == Verdict.ERROR);
         List<RequiredStepGap> gaps = definition == null ? List.of() : requiredGaps(definition, keys,
@@ -1446,7 +1448,8 @@ public final class Shadow implements AutoCloseable {
         return gaps;
     }
 
-    private Check check(String operation, Key key, Observation baseline, Observation candidate, boolean replayed) {
+    private Check check(String operation, Key key, Observation baseline, Observation candidate, boolean replayed,
+                        Set<ComparisonRules.Applied> applied) {
         Policy policy = (baseline == null ? candidate : baseline).policy();
         int baselineCount = baseline == null ? 0 : baseline.count();
         int candidateCount = candidate == null ? 0 : candidate.count();
@@ -1464,7 +1467,7 @@ public final class Shadow implements AutoCloseable {
         if (structure == Structure.MATCHED && baseline.succeeded() && candidate.succeeded()) {
             if (policy.mode().valueEnabled()) {
                 try {
-                    value = comparator.matches(operation, key, baseline.value(), candidate.value())
+                    value = comparator.matches(operation, key, baseline.value(), candidate.value(), applied::add)
                             ? Verdict.MATCH : Verdict.MISMATCH;
                 } catch (Throwable failure) {
                     value = Verdict.ERROR;
@@ -1616,9 +1619,10 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
-    private record Delivery(Report report, List<Report.FieldChange> differences) {
+    private record Delivery(Report report, List<Report.FieldChange> differences,
+                            List<ComparisonRules.Applied> appliedRules) {
         Delivery(Report report) {
-            this(report, List.of());
+            this(report, List.of(), List.of());
         }
     }
 
@@ -1662,27 +1666,29 @@ public final class Shadow implements AutoCloseable {
         }
 
         void publish(Report report) {
-            publish(report, List.of());
+            publish(new Delivery(report));
         }
 
-        void publish(Report report, List<Report.FieldChange> differences) {
+        void publish(Delivery delivery) {
             if (tape != null) {
                 tape.close();
             }
-            enqueueReport(report, id, httpNanos, sourceMismatches, differences);
+            enqueueReport(delivery.report(), id, httpNanos, sourceMismatches, delivery.differences(), delivery.appliedRules());
         }
 
         final Delivery compareResult(Snapshot baseline, Snapshot candidate, RemoteTrace.Definition definition, boolean replayed) {
-            Report report = compareExecutions(operation, baseline, candidate, queueNanos, definition, replayed);
+            Set<ComparisonRules.Applied> applied = new LinkedHashSet<>();
+            Report report = compareExecutions(operation, baseline, candidate, queueNanos, definition, replayed, applied);
+            List<ComparisonRules.Applied> rules = List.copyOf(applied);
             if (report.finalCheck() != null && report.finalCheck().value() == Verdict.MISMATCH) {
                 try {
                     return new Delivery(report, List.copyOf(comparator.differences(operation, baseline.result().value(),
-                            candidate.result().value())));
+                            candidate.result().value())), rules);
                 } catch (RuntimeException | LinkageError | AssertionError ignored) {
                     // Diagnostic collection must not affect the comparison verdict.
                 }
             }
-            return new Delivery(report);
+            return new Delivery(report, List.of(), rules);
         }
 
         abstract Delivery runCandidate();
@@ -1735,7 +1741,7 @@ public final class Shadow implements AutoCloseable {
                     if (clock.getAsLong() - submittedAt >= timeoutNanos) {
                         finish(this, timeout(this), false);
                     } else {
-                        finish(this, delivery.report(), false, delivery.differences());
+                        finish(this, delivery, false);
                     }
                 } else if (async && activeAsync) {
                     releaseAsyncWorker();

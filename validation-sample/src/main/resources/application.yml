@@ -25,6 +25,13 @@ shadow:
     minimum-match-percent: 99
     maximum-regression-percent: 5
     minimum-final-p95-improvement-percent: 20
+    quality-gate:
+      enabled: false
+      minimum-valid-comparisons: 6
+      minimum-match-percent: 100
+      maximum-error-percent: 0
+      maximum-p95-increase-percent: 0
+      maximum-missing-percent: 0
     steps:
       discount: BOTH
       shipping: BOTH
