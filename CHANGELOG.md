@@ -1,6 +1,8 @@
 # Changelog
 
-## Unreleased (0.3.0)
+## Unreleased
+
+## 0.3.0 - 2026-12-19
 
 ### Added
 
@@ -15,7 +17,7 @@
 
 ### Upgrade
 
-- The development checkout uses `local.shadow:0.3.0-SNAPSHOT`. The published Central version remains `0.2.3`. The Java 17 and Boot 3 baseline carries over. For rollback, remove the new annotations and difference settings, restore both 0.2.3 libraries and rerun the original LOCAL and REMOTE checks.
+- Use 0.3.0 for the Starter and any explicitly declared Core. The source checkout uses group `local.shadow` and Maven Central uses `io.github.youdozi`. The Java 17 and Boot 3 baseline carries over. For rollback, remove the new annotations and difference settings, restore both 0.2.3 libraries and rerun the original LOCAL and REMOTE checks.
 
 ## 0.2.3 - 2026-12-19
 
