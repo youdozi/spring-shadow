@@ -171,6 +171,22 @@ Exit code 0 means success with `stage=complete` after the demo or `stage=preflig
 
 The skill is included in the source checkout and release source ZIP. From the source root, in an agent that supports checkout skills, try `$spring-shadow Verify the order REST demo`. To load the instructions directly, use the [checkout skill file](../.agents/skills/spring-shadow/SKILL.md).
 
+#### Find the skill in Gemini CLI
+
+From the Git checkout or extracted source ZIP root, run `gemini skills list`. Gemini CLI 0.74.1 discovers `spring-shadow` directly from `.agents/skills/` when workspace trust allows it and skills are enabled. Trust the folder through Gemini CLI only after reviewing the source. [Gemini CLI 0.74.1](https://github.com/google-gemini/gemini-cli/releases/tag/v0.74.1) · [Agent Skills](https://geminicli.com/docs/cli/skills/) · [Trusted folders](https://geminicli.com/docs/cli/trusted-folders/)
+
+Gemini CLI 0.26.0 looks for project skills in `.gemini/skills/`. Upgrading to the verified release enables direct discovery. To keep 0.26.0, optionally link the existing skill within this checkout or extracted ZIP on Linux, macOS or WSL. Run the following from its root. The command leaves an existing entry in place.
+
+```sh
+test ! -L .gemini && test ! -L .gemini/skills &&
+mkdir -p .gemini/skills &&
+test ! -e .gemini/skills/spring-shadow &&
+test ! -L .gemini/skills/spring-shadow &&
+ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
+```
+
+Rerun `gemini skills list` and check for `spring-shadow [Enabled]`. Listing is a local check. Running the example through Gemini still requires a valid Gemini CLI sign-in and approval of any skill or tool prompts. [Gemini CLI sign-in](https://geminicli.com/docs/get-started/authentication/)
+
 ### Send requests manually
 
 From the source checkout root, build the bundled REST sample with the local modules and run it in LOCAL mode. If port 18841 is in use, pass `--server.port=<free port>` and update the curl URLs to match.
