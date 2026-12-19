@@ -103,6 +103,9 @@ def exact(text, name, expect, **labels):
 
 def verify_html_and_scrape(display, text, batches, remote, regressions):
     counts = {label: int(display[metric_key("flow", kind=kind)]) // batches for kind, label in FLOW.items()}
+    status = "REMOTE_AUTHENTICATION_FAILED"
+    require(exactly_one(exposed_values(text, "shadow_outcomes_total", status=status), status) == 0,
+            f"{status} should be present and zero in the normal sample")
     for name, expected, labels in (
         ("shadow_outcomes_total", 17, {"status": "COMPARED"}),
         ("shadow_outcomes_total", 1, {"status": "CANDIDATE_FAILED"}),

@@ -1,9 +1,7 @@
 package local.shadow.boot;
 
 import java.io.IOException;
-import java.net.InetSocketAddress;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -11,9 +9,12 @@ import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import javax.net.ssl.SSLContext;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
+import com.sun.net.httpserver.HttpsConfigurator;
+import com.sun.net.httpserver.HttpsServer;
 import local.shadow.CandidateExecution;
 import local.shadow.ExternalReplay;
 import local.shadow.RemoteTrace;
@@ -24,7 +25,7 @@ import local.shadow.boot.ShadowAutoConfiguration.ShadowMetrics;
 final class RemoteTarget implements AutoCloseable {
     private final HttpServer server;
     private final ThreadPoolExecutor executor;
-    private final byte[] authorization;
+    private final RemoteCredential credential;
     private final int limit;
     private final Map<String, RemoteTargetOperation<?, ?>> operations;
     private final Shadow shadow;
@@ -45,7 +46,7 @@ final class RemoteTarget implements AutoCloseable {
                  ClassLoader loader, HierarchicalBeanFactory beans, Shadow.StepRecorder recorder, ExternalHttp externalHttp)
             throws IOException {
         var target = properties.requiredTarget();
-        authorization = target.authorization().getBytes(StandardCharsets.US_ASCII);
+        credential = target.credential();
         this.shadow = shadow;
         this.metrics = metrics;
         this.definition = definition;
@@ -81,7 +82,7 @@ final class RemoteTarget implements AutoCloseable {
             metrics.bindTargetReplays(replays);
         }
         limit = properties.maxPayloadBytes();
-        server = HttpServer.create(new InetSocketAddress("127.0.0.1", target.port()), settings.queueCapacity());
+        server = listener(target, settings.queueCapacity());
         executor = new ThreadPoolExecutor(settings.workers(), settings.workers(), 0, TimeUnit.NANOSECONDS,
                 new ArrayBlockingQueue<>(settings.queueCapacity()),
                 RemoteThreads.factory("shadow-target-"));
@@ -101,10 +102,24 @@ final class RemoteTarget implements AutoCloseable {
         return server.getAddress().getPort();
     }
 
+    private static HttpServer listener(RemoteProperties.Target target, int backlog) throws IOException {
+        var address = target.listener();
+        if (!target.tls()) {
+            return HttpServer.create(address, backlog);
+        }
+        try {
+            var tls = new HttpsConfigurator(SSLContext.getDefault());
+            var server = HttpsServer.create(address, backlog);
+            server.setHttpsConfigurator(tls);
+            return server;
+        } catch (NoSuchAlgorithmException unavailable) {
+            throw new IllegalStateException("Could not initialize REMOTE TARGET TLS");
+        }
+    }
+
     private void prepareConnection(HttpExchange exchange) throws IOException {
         try (exchange) {
-            if (!exchange.getRemoteAddress().getAddress().isLoopbackAddress()
-                    || !HttpConnectionPreparation.PATH.equals(exchange.getRequestURI().getRawPath())
+            if (!HttpConnectionPreparation.PATH.equals(exchange.getRequestURI().getRawPath())
                     || exchange.getRequestURI().getRawQuery() != null) {
                 reject(exchange, 404);
                 return;
@@ -114,12 +129,12 @@ final class RemoteTarget implements AutoCloseable {
                 reject(exchange, 405);
                 return;
             }
-            if (!readEmptyHead(exchange)) {
-                reject(exchange, 400);
-                return;
-            }
             if (!authorized(exchange)) {
                 reject(exchange, 403);
+                return;
+            }
+            if (!readEmptyHead(exchange)) {
+                reject(exchange, 400);
                 return;
             }
             exchange.getResponseHeaders().set(HttpConnectionPreparation.HEADER, "1");
@@ -128,9 +143,7 @@ final class RemoteTarget implements AutoCloseable {
     }
 
     private boolean authorized(HttpExchange exchange) {
-        var credentials = exchange.getRequestHeaders().get("Authorization");
-        return credentials != null && credentials.size() == 1
-                && MessageDigest.isEqual(authorization, credentials.get(0).getBytes(StandardCharsets.UTF_8));
+        return credential.matches(exchange.getRequestHeaders());
     }
 
     private void handle(HttpExchange exchange) throws IOException {
@@ -149,7 +162,7 @@ final class RemoteTarget implements AutoCloseable {
                 return;
             }
             var headers = exchange.getRequestHeaders();
-            if (!exchange.getRemoteAddress().getAddress().isLoopbackAddress() || !authorized(exchange)) {
+            if (!authorized(exchange)) {
                 reject(exchange, 403);
                 return;
             }

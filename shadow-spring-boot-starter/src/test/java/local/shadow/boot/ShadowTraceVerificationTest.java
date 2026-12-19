@@ -75,7 +75,7 @@ class ShadowTraceVerificationTest {
     }
 
     @Test
-    void remoteExportsAndVerifiesAcrossSeparateJvmAndLoopbackHttp() throws Exception {
+    void asyncRemoteExportsAndVerifiesAcrossSeparateJvmAndLoopbackHttp() throws Exception {
         String token = UUID.randomUUID().toString().replace("-", "");
         Path ready = temporary.resolve("ready");
         Path targetOutput = temporary.resolve("target.tsv");
@@ -193,7 +193,7 @@ class ShadowTraceVerificationTest {
             var runner = withSdk(runner(), sdk)
                     .withBean(ReportCollector.class, () -> reports::add);
             if (remote) {
-                runner = runner.withPropertyValues("shadow.mode=REMOTE", "shadow.role=SOURCE",
+                runner = runner.withPropertyValues("shadow.mode=REMOTE", "shadow.role=SOURCE", "shadow.remote-async-http=true",
                         "shadow.target.token=" + token[0],
                         "shadow.target.url=http://127.0.0.1:" + port + RemoteWire.PATH);
             }

@@ -136,7 +136,8 @@ public final class ExternalHttp implements AutoCloseable {
                 CandidateExecution.check(CandidateExecution.Boundary.HTTP);
                 return false;
             }
-            return preparation.start(client, registration.origin(), registration.timeout(), connections, null);
+            return preparation.start(client, registration.origin(),
+                    HttpConnectionPreparation.defaultBudget(registration.timeout()), connections, null);
         }
 
         public HttpResponse<byte[]> send(String businessKey, String repeatKey, String method, String pathAndQuery,

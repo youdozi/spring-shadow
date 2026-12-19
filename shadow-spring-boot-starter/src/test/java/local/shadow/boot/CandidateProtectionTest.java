@@ -43,7 +43,7 @@ class CandidateProtectionTest {
     private static final String TOKEN = UUID.randomUUID().toString().replace("-", "");
     private static final String PROTECTION = "shadow.candidate-protection.blocked=DATABASE,HTTP,MESSAGE";
     private static final int DATABASE = 1;
-    private static final int HTTP = 2;
+    private static final int PAYMENT = 2;
     private static final int MESSAGE = 3;
     private static final int NO_EFFECT = 4;
     private static final int AS_IS_FAILURE = 5;
@@ -212,7 +212,7 @@ class CandidateProtectionTest {
             statement.execute("CREATE TABLE writes (actor VARCHAR(10))");
         }
         var server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext("/write", exchange -> {
+        server.createContext("/charge", exchange -> {
             try (exchange) {
                 httpWrites.add(new String(exchange.getRequestBody().readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
                 exchange.sendResponseHeaders(204, -1);
@@ -223,7 +223,7 @@ class CandidateProtectionTest {
             var http = new RestTemplate();
             http.setInterceptors(List.of(new CandidateHttpInterceptor()));
             var resources = new Resources(new CandidateDataSource(database), http,
-                    "http://127.0.0.1:" + server.getAddress().getPort() + "/write",
+                    "http://127.0.0.1:" + server.getAddress().getPort() + "/charge",
                     new CandidateMessagePublisher<>(messages::add));
             assertions.run(resources);
             if (candidateCalls.get() == 4) {
@@ -284,7 +284,7 @@ class CandidateProtectionTest {
                         statement.executeUpdate();
                     }
                 }
-                case HTTP -> http.postForEntity(url, actor, Void.class);
+                case PAYMENT -> http.postForEntity(url, actor, Void.class);
                 case MESSAGE -> publisher.accept(actor);
                 default -> { }
             }

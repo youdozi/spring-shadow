@@ -1,0 +1,9 @@
+**
+!pom.xml
+!LICENSE
+!*/pom.xml
+!shadow-core/src/**
+!shadow-spring-boot-starter/src/**
+!distributed-sample/src/**
+!distributed-sample/demo-start.sh
+!distributed-sample/demo-tls.sh

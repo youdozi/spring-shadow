@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 0.5.0-SNAPSHOT
+
+- Allow one dedicated REMOTE API key or the existing Bearer token. Classify rejected credentials in comparison reports and connection preparation. Enable distributed HTTPS targets using JSSE and retain loopback HTTP and the existing REMOTE wire format.
+- Verify optional OpenTelemetry trace propagation on LOCAL workers and across REMOTE asynchronous HTTP workers. Exercise candidate database, payment HTTP and message guards with synthetic resources and preserve the AS-IS response and exception.
+- Add a Boot 3 Docker Compose sample with an authenticated HTTPS target, connection preflight, Prometheus and a provisioned Grafana dashboard. Extend the report review skill with mismatch classification, coverage checks and transition gates.
+- Add isolated load verification from public Maven Central artifacts. Measure the published 0.4.0 separately from the 0.5.0 source candidate. Run the public 0.5.0 verification after publication.
+
 ## 0.4.0 - 2026-12-19
 
 - Add opt-in LOCAL circuit breakers per operation and hold asynchronous slots for exchanges that ignore cancellation. Withhold sensitive field previews even when a value path is allowlisted.
