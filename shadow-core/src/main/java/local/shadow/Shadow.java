@@ -85,6 +85,15 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
+    /** Comparison admission policy. A rate of zero selects no requests. */
+    public record RuntimeConfiguration(boolean enabled, double sampleRate) {
+        public RuntimeConfiguration {
+            if (!(sampleRate >= 0 && sampleRate <= 1)) {
+                throw new IllegalArgumentException("Set the Shadow sample rate between 0 and 1");
+            }
+        }
+    }
+
     public enum Admission { SELECTED, FIXED_SKIP, ADAPTIVE_SKIP, DISABLED, INVALID_RATE, REPORT_CAPACITY_SKIP }
 
     private enum Selection {
@@ -99,7 +108,9 @@ public final class Shadow implements AutoCloseable {
 
     private final ShadowSettings settings;
     private final boolean localComparisons;
-    private final boolean annotationEnabled;
+    private final RuntimeConfiguration startupConfiguration;
+    private final RuntimeConfiguration startupAnnotationConfiguration;
+    private volatile RuntimeConfiguration runtimeConfiguration;
     private final Map<String, RemoteTrace.Circuit> localCircuits;
     private final Supplier<LocalContract> localContract;
     private final ValueComparator comparator;
@@ -252,7 +263,9 @@ public final class Shadow implements AutoCloseable {
         this.localComparisons = localComparisons;
         this.localContract = localContract;
         this.settings = Objects.requireNonNull(settings);
-        annotationEnabled = settings.enabled() || annotationEnabledByDefault;
+        startupConfiguration = new RuntimeConfiguration(settings.enabled(), settings.sampleRate());
+        startupAnnotationConfiguration = annotationEnabledByDefault && !settings.enabled()
+                ? new RuntimeConfiguration(true, settings.sampleRate()) : startupConfiguration;
         this.comparator = Objects.requireNonNull(comparator);
         this.collector = Objects.requireNonNull(collector);
         this.clock = clock;
@@ -263,7 +276,7 @@ public final class Shadow implements AutoCloseable {
         unmeasured = telemetry == null ? Trace.DISABLED : new Trace(Map.of(), 0, clock, null, telemetry);
         timeoutNanos = settings.timeout().toNanos();
         Objects.requireNonNull(adaptiveSampling, "adaptiveSampling");
-        adaptive = annotationEnabled && settings.sampleRate() > 0 && adaptiveSampling.enabled()
+        adaptive = adaptiveSampling.enabled()
                 ? new AdaptiveSampler(settings, adaptiveSampling) : null;
         candidates = pool(settings.workers(), settings.queueCapacity(), "shadow-candidate-");
         totalReportCapacity = settings.reportCapacity() + settings.reportCaptureCapacity();
@@ -298,6 +311,21 @@ public final class Shadow implements AutoCloseable {
         reports.prestartCoreThread();
     }
 
+    /** Updates admission for future comparisons on this engine. Already admitted work can settle. */
+    public void configureRuntime(RuntimeConfiguration configuration) {
+        runtimeConfiguration = Objects.requireNonNull(configuration, "configuration");
+    }
+
+    /** Returns programmatic admission settings. Annotations can have a separate default until the first update. */
+    public RuntimeConfiguration runtimeConfiguration() {
+        return configuration(false);
+    }
+
+    private RuntimeConfiguration configuration(boolean annotated) {
+        RuntimeConfiguration current = runtimeConfiguration;
+        return current != null ? current : annotated ? startupAnnotationConfiguration : startupConfiguration;
+    }
+
     public ExternalReplay.Settings externalReplaySettings() {
         return externalReplay;
     }
@@ -316,7 +344,7 @@ public final class Shadow implements AutoCloseable {
     public <I, O, E extends Exception> O compare(String operation, I immutableInput, Sampling sampling,
                                                 Operation<I, O, E> baseline,
                                                 Operation<I, O, ? extends Exception> candidate) throws E {
-        return compareWithAdmission(operation, immutableInput, sampling, baseline, candidate, settings.enabled());
+        return compareWithAdmission(operation, immutableInput, sampling, baseline, candidate, false);
     }
 
     /** Compares a synchronous invocation selected by the starter's method advisor. */
@@ -326,23 +354,24 @@ public final class Shadow implements AutoCloseable {
         if (active != null) {
             return baseline.run(immutableInput, active);
         }
-        return compareWithAdmission(operation, immutableInput, null, baseline, candidate, annotationEnabled);
+        return compareWithAdmission(operation, immutableInput, null, baseline, candidate, true);
     }
 
     private <I, O, E extends Exception> O compareWithAdmission(String operation, I immutableInput, Sampling sampling,
-            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean enabled) throws E {
+            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean annotated) throws E {
         if (!telemetry.enabled()) {
-            return compareRequest(operation, immutableInput, sampling, baseline, candidate, enabled);
+            return compareRequest(operation, immutableInput, sampling, baseline, candidate, annotated);
         }
         return telemetry.run("shadow.request", () ->
-                compareRequest(operation, immutableInput, sampling, baseline, candidate, enabled));
+                compareRequest(operation, immutableInput, sampling, baseline, candidate, annotated));
     }
 
     private <I, O, E extends Exception> O compareRequest(String operation, I immutableInput, Sampling sampling,
-            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean enabled) throws E {
-        double probability = localComparisons ? probability(sampling) : 0;
+            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean annotated) throws E {
+        RuntimeConfiguration configuration = configuration(annotated);
+        double probability = localComparisons ? probability(sampling, configuration.sampleRate()) : 0;
         RemoteTrace.Circuit circuit = localCircuits.isEmpty() || operation == null ? null : localCircuits.get(operation);
-        Selection selection = localComparisons ? select(circuit, probability, false, enabled) : Selection.DISABLED;
+        Selection selection = localComparisons ? select(circuit, probability, false, configuration.enabled()) : Selection.DISABLED;
         try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
                 return executeUnmeasured(immutableInput, baseline);
@@ -479,8 +508,9 @@ public final class Shadow implements AutoCloseable {
     private <I, O, E extends Exception> O compareRemoteRequest(String operation, I immutableInput, Sampling sampling,
             Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange, RemoteTrace.AsyncDispatch<I> asyncExchange,
             RemoteTrace.Projection projection, RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
-        double probability = probability(sampling);
-        Selection selection = select(circuit, probability, asyncExchange != null);
+        RuntimeConfiguration configuration = configuration(false);
+        double probability = probability(sampling, configuration.sampleRate());
+        Selection selection = select(circuit, probability, asyncExchange != null, configuration.enabled());
         try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
                 return executeUnmeasured(immutableInput, baseline);
@@ -656,16 +686,12 @@ public final class Shadow implements AutoCloseable {
         return blockedCandidateBoundaries;
     }
 
-    private double probability(Sampling sampling) {
+    private static double probability(Sampling sampling, double rate) {
         Double requested = sampling == null ? null : sampling.requestedRate();
         if (requested == null) {
-            return settings.sampleRate();
+            return rate;
         }
-        return requested >= 0 && requested <= 1 ? Math.min(settings.sampleRate(), requested) : Double.NaN;
-    }
-
-    private Selection select(RemoteTrace.Circuit circuit, double probability, boolean asynchronous) {
-        return select(circuit, probability, asynchronous, settings.enabled());
+        return requested >= 0 && requested <= 1 ? Math.min(rate, requested) : Double.NaN;
     }
 
     private Selection select(RemoteTrace.Circuit circuit, double probability, boolean asynchronous, boolean enabled) {
@@ -960,7 +986,9 @@ public final class Shadow implements AutoCloseable {
     }
 
     public double currentSampleRate() {
-        return !settings.enabled() || closed ? 0 : adaptive == null ? settings.sampleRate() : adaptive.rate();
+        RuntimeConfiguration configuration = configuration(false);
+        return !configuration.enabled() || closed ? 0 : adaptive == null
+                ? configuration.sampleRate() : adaptive.rate(configuration.sampleRate());
     }
 
     public long samplingDecisionCount(SamplingDecision decision) {

@@ -361,6 +361,10 @@ python3 scripts/verify-validation-report.py --out ./validation-results
 - **HTML과 같은 스냅샷**은 발행 후 `observer.prometheusSnapshot()`이 반환하는 텍스트 전체를 관리 엔드포인트에서 `text/plain; version=0.0.4; charset=utf-8`로 제공합니다. 검증 샘플의 경로는 `/sample/snapshot`입니다. Prometheus에 이 경로를 스크레이프하도록 설정하고 [스냅샷 대시보드](../config/grafana/shadow-validation-snapshot.json)를 가져옵니다. 시간 선택의 종료 시점에 수집된 최신 스냅샷을 조회하며, 실제 수집 기간은 대시보드의 UTC 리포트 기간입니다.
 - **실시간 지표**는 앱에 Spring Boot Actuator와 Micrometer Prometheus 레지스트리를 연결하고 허용된 `/actuator/prometheus`를 스크레이프합니다. [실시간 대시보드](../config/grafana/shadow-validation.json)를 가져와 데이터 소스, 서비스, 인스턴스, 구간, 기간을 고릅니다. 구간은 `final` 또는 `step.<id>`입니다. p50/p95/p99 패널에는 `shadow.metrics.execution-histogram=true`가 필요합니다. 실시간 조회창과 버킷 보간 때문에 HTML 누계와 값이 달라질 수 있습니다.
 
+HTML을 내보내는 관리 스레드에서 `observer.writeJson(output.resolve("comparison.json"), shadow)`로 JSON도 저장할 수 있습니다. 두 형식은 종료 상태, 시간 측정 쌍, 최종 값 차이와 제외 표본을 집계합니다. JSON의 p95 단위는 나노초이고, 계산할 분모나 시간이 없으면 `null`입니다. 유효한 경로 중 먼저 관측한 128개를 집계하고 그중 상위 10개를 표시합니다. 집계 한도를 넘은 필드 관측과 상세 필드가 없는 최종 불일치를 따로 셉니다. HTML과 JSON에는 경로와 건수만 담습니다. 상세 로그와 수집기에서 `shadow.differences.masked-paths`로 지정한 경로와 하위 경로는 허용 목록에 있어도 값을 가립니다. 자격 증명에 흔히 쓰이는 필드명도 값을 가립니다.
+
+Micrometer는 선택 사항입니다. `shadow.metrics.enabled=false`로 자동 연동을 끌 수 있습니다. 업무 ID와 구간 ID는 각각 먼저 등록되거나 관측된 64개까지 태그로 사용하며, `shadow.metrics.max-operation-tags`와 `shadow.metrics.max-step-tags`(0–256)로 한도를 지정합니다. 한도를 넘는 업무별 메트릭은 생략하고 구간은 `scope=other`로 집계합니다. ID에는 고정된 업무 이름을 사용하고 요청 식별자나 실제 값을 넣지 마세요.
+
 ## Record & Replay와 쓰기 보호
 
 `shadow.external-replay.enabled=true`를 켜고 외부 HTTP를 `ExternalHttp.Registration`으로 등록한 뒤, 원본과 후보가 같은 `ExternalHttp.Endpoint`를 호출하게 구성합니다. 표집된 AS-IS의 허용 응답은 비교 단위로 메모리에 기록됩니다. 후보는 같은 등록 ID·업무 키·반복 키·메서드·URI·헤더·본문을 같은 순서로 요청해 각 응답을 한 번씩 소비합니다. 일치하지 않거나 응답이 지원 범위를 벗어나면 재생이 실패하고 등록 경계에서 실제 외부 호출은 일어나지 않습니다.
@@ -417,6 +421,32 @@ python3 scripts/verify-replay-compatibility.py
 | `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE에서 기본 false, 3회, 1s. 연속 전송 실패로 열리면 `REMOTE_CIRCUIT_OPEN`으로 보고하고, 개방 시간이 지나면 실제 다음 표집 송신의 한 건으로 탐색합니다. 값 불일치는 전송 실패가 아닙니다. |
 | `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | 모두 기본 false. `remote-head-optimization`을 켜면 SOURCE는 HEAD 요청 객체만 재사용합니다. 재생 계약 확인이 필요한 비교마다 HEAD를 보내고, 응답이 `204`이며 계약 헤더가 일치할 때만 비교 POST를 보냅니다. `remote-async-http`는 SOURCE에 전용 HTTP I/O 실행기를 둡니다. `remote-connection-preparation`은 양쪽에서 켰을 때 인증된 연결 준비를 수행합니다. `shadow.remote-preparation-connections` 기본값은 1이고 범위는 1~16입니다. |
 | `shadow.tracing.enabled` | `true`로 켜고 앱에 단일 또는 우선 `OpenTelemetry` 빈을 제공하면 요청과 비교 스팬을 생성하며 REMOTE에서 W3C `traceparent`를 전달합니다. SDK·샘플러·내보내기는 앱에서 관리합니다. |
+
+## 런타임 제어
+
+`Shadow` 빈에 접근할 수 있는 앱 내부의 신뢰된 관리 컴포넌트에서 두 설정을 한 번에 바꿉니다.
+
+```java
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 0.10));
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 0.10));
+```
+
+첫 호출은 이후 요청을 최대 10%까지 비교 대상으로 선택합니다. 요청별 비율이 더 낮으면 그 비율을 적용합니다. 둘째 호출은 신규 비교 선택을 중단하며, 이미 선택된 작업은 정상적으로 결과를 수집합니다. 비율은 0부터 1까지입니다. 변경은 현재 인스턴스의 메모리에 적용됩니다. 앱에서 관리 기능을 노출한다면 기존 접근 제어와 감사를 적용하세요. 라이브러리는 네트워크 관리 엔드포인트를 제공하지 않습니다.
+
+`shadow.enabled=false`로 시작하면서 LOCAL advisor와 계약 또는 REMOTE SOURCE를 미리 구성하려면 `shadow.runtime-control.enabled=true`를 함께 설정하세요. REMOTE TARGET은 기존 시작 설정에 따라 활성화합니다. 비교와 리포트의 판정은 운영 경로를 바꾸지 않습니다.
+
+LOCAL 업무별 차단기를 사용하려면 아래와 같이 비교 호출이나 애너테이션에 지정한 업무 ID를 정확히 적습니다.
+
+```yaml
+shadow:
+  circuit-breaker:
+    enabled: true
+    failure-threshold: 3
+    open-duration: 1s
+    local-operations: [quote]
+```
+
+후보 실행 실패와 시작한 후보의 시간초과를 LOCAL 차단기 실패로 집계합니다. 차단 시간이 지나면 후보 한 건으로 회복을 확인합니다. 차단 중에도 원본을 실행하고 `LOCAL_CIRCUIT_OPEN`을 기록합니다. 값 불일치는 비교 결과로 집계합니다. 비교 기한에는 대기열 시간이 포함됩니다. 후보나 REMOTE 전송이 취소를 무시하면 실제로 끝날 때까지 스레드나 비동기 실행 슬롯을 유지합니다. 비교에 사용하는 입력과 결과 데이터는 내부 요소까지 불변이어야 합니다. 이후 바뀔 수 있는 컬렉션이나 배열은 앱 경계에서 복사하세요.
 
 ## 문제 해결
 

@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 import local.shadow.Report.Check;
 import local.shadow.Report.Status;
@@ -23,7 +25,10 @@ import local.shadow.Report.Verdict;
 import local.shadow.Shadow.SamplingDecision;
 import local.shadow.TimingDistribution.Stats;
 
-public final class HtmlValidationReport implements ReportCollector {
+public final class HtmlValidationReport implements ReportCollector.Detailed {
+    private static final int MAX_TRACKED_FIELDS = 128;
+    private static final int TOP_FIELDS = 10;
+    private static final Pattern SAFE_PATH = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*){0,3}");
     public record Criteria(int minimumSamples, double minimumMatchPercent, double maximumRegressionPercent,
                            double minimumFinalP95ImprovementPercent) {
         public Criteria {
@@ -50,6 +55,9 @@ public final class HtmlValidationReport implements ReportCollector {
     private final int capacity;
     private final Scope finalScope;
     private final Map<String, Scope> steps = new LinkedHashMap<>();
+    private final Map<String, Long> fieldCounts = new LinkedHashMap<>();
+    private long omittedFieldOccurrences;
+    private long mismatchesWithoutFields;
     private long observed;
     private long externalReplayComparisons;
     private long unconfigured;
@@ -73,7 +81,12 @@ public final class HtmlValidationReport implements ReportCollector {
     }
 
     @Override
-    public synchronized void collect(Report report) {
+    public void collect(Report report) {
+        collect(report, List.of());
+    }
+
+    @Override
+    public synchronized void collect(Report report, List<Report.FieldChange> differences) {
         observed++;
         if (report.externalReplay()) {
             externalReplayComparisons++;
@@ -81,6 +94,9 @@ public final class HtmlValidationReport implements ReportCollector {
         Check end = report.finalCheck();
         if (end != null) {
             finalScope.record(end, capacity);
+            if (end.value() == Verdict.MISMATCH) {
+                recordFields(differences);
+            }
         }
         for (Check step : report.steps()) {
             Scope scope = steps.get(step.key().stepId());
@@ -106,6 +122,21 @@ public final class HtmlValidationReport implements ReportCollector {
         });
     }
 
+    private void recordFields(List<Report.FieldChange> differences) {
+        if (differences.isEmpty()) {
+            mismatchesWithoutFields++;
+        }
+        for (var difference : differences) {
+            String path = difference.path();
+            if (path == null || path.length() > 120 || !SAFE_PATH.matcher(path).matches()
+                    || fieldCounts.size() >= MAX_TRACKED_FIELDS && !fieldCounts.containsKey(path)) {
+                omittedFieldOccurrences++;
+            } else {
+                fieldCounts.merge(path, 1L, Long::sum);
+            }
+        }
+    }
+
     private void diagnostic(String step, String reason) {
         Scope scope = steps.get(step);
         if (scope != null) {
@@ -125,30 +156,149 @@ public final class HtmlValidationReport implements ReportCollector {
         return new Snapshot(Instant.ofEpochMilli(System.currentTimeMillis()), observed, unconfigured, outcomes, sampling, shadow.reportDeliveryCount(),
                 shadow.collectorFailureCount(), shadow.sampledBaselineFailureCount(), shadow.outstandingReportCount(),
                 shadow.reportDrainTimeoutCount(), externalReplayComparisons, finalScope.copy(),
-                steps.values().stream().map(Scope::copy).toList());
+                steps.values().stream().map(Scope::copy).toList(), Map.copyOf(fieldCounts), omittedFieldOccurrences,
+                mismatchesWithoutFields);
     }
 
     /** Call after the comparison workload has settled, from an administrative or batch thread. */
     public Decision write(Path output, Shadow shadow) throws IOException {
         synchronized (publicationLock) {
-            Snapshot snapshot = snapshot(shadow);
-            snapshot.scopes().forEach(Scope::calculateStats);
-            List<String> holds = new ArrayList<>();
-            List<String> insufficient = new ArrayList<>();
-            Decision decision = assess(snapshot, holds, insufficient);
-            String html = render(snapshot, decision, holds, insufficient);
-            String exposition = prometheus(snapshot, decision);
-            Path destination = output.toAbsolutePath();
-            Path temp = Files.createTempFile(destination.getParent(), ".shadow-", ".html");
-            try {
-                Files.writeString(temp, html, StandardCharsets.UTF_8);
-                Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } finally {
-                Files.deleteIfExists(temp);
-            }
+            Assessment data = assessment(shadow);
+            String html = render(data.snapshot, data.decision, data.holds, data.insufficient);
+            String exposition = prometheus(data.snapshot, data.decision);
+            writeAtomically(output, html);
             prometheusSnapshot = exposition;
-            return decision;
+            return data.decision;
         }
+    }
+
+    /** Writes a UTF-8 JSON snapshot after the workload has settled. Preview values are never included. */
+    public Decision writeJson(Path output, Shadow shadow) throws IOException {
+        synchronized (publicationLock) {
+            Assessment data = assessment(shadow);
+            var json = new StringBuilder();
+            appendJson(json, jsonSummary(data));
+            writeAtomically(output, json.append('\n').toString());
+            return data.decision;
+        }
+    }
+
+    private Assessment assessment(Shadow shadow) {
+        Snapshot snapshot = snapshot(shadow);
+        snapshot.scopes().forEach(Scope::calculateStats);
+        List<String> holds = new ArrayList<>();
+        List<String> insufficient = new ArrayList<>();
+        Decision decision = assess(snapshot, holds, insufficient);
+        return new Assessment(snapshot, decision, holds, insufficient);
+    }
+
+    private static void writeAtomically(Path output, String contents) throws IOException {
+        Path destination = output.toAbsolutePath();
+        Path temp = Files.createTempFile(destination.getParent(), ".shadow-", ".tmp");
+        try {
+            Files.writeString(temp, contents, StandardCharsets.UTF_8);
+            Files.move(temp, destination, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } finally {
+            Files.deleteIfExists(temp);
+        }
+    }
+
+    private record Assessment(Snapshot snapshot, Decision decision, List<String> holds, List<String> insufficient) {
+    }
+
+    private Map<String, Object> jsonSummary(Assessment assessment) {
+        Snapshot data = assessment.snapshot;
+        Map<String, Object> summary = new LinkedHashMap<>();
+        summary.put("schema_version", 1);
+        summary.put("work", work);
+        summary.put("baseline_version", baselineVersion);
+        summary.put("candidate_version", candidateVersion);
+        summary.put("execution_mode", executionMode);
+        summary.put("started", started.toString());
+        summary.put("ended", data.at.toString());
+        summary.put("decision", assessment.decision);
+        summary.put("hold_reasons", assessment.holds);
+        summary.put("insufficient_reasons", assessment.insufficient);
+        summary.put("flow", flow(data));
+        summary.put("outcomes", data.outcomes);
+        summary.put("sampling", data.sampling);
+        summary.put("timed_out", data.outcomes.get(Status.TIMED_OUT));
+        summary.put("scopes", data.scopes().stream().map(HtmlValidationReport::jsonScope).toList());
+        summary.put("top_field_differences", data.topFields().stream()
+                .map(entry -> Map.of("path", entry.getKey(), "count", entry.getValue())).toList());
+        summary.put("tracked_field_paths", data.fieldCounts.size());
+        summary.put("omitted_field_occurrences", data.omittedFieldOccurrences);
+        summary.put("final_mismatches_without_fields", data.mismatchesWithoutFields);
+        return summary;
+    }
+
+    private static Map<String, Object> jsonScope(Scope scope) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("scope", scope.id);
+        result.put("mode", scope.mode);
+        result.put("matches", scope.matches);
+        result.put("mismatches", scope.mismatches);
+        result.put("mismatch_percent", scope.values() == 0 ? null : rate(scope.mismatches, scope.values()));
+        result.put("excluded_values", scope.excludedValue);
+        result.put("value_errors", scope.valueErrors);
+        result.put("comparable_timings", scope.times());
+        result.put("timing_regressions", scope.regressions);
+        result.put("excluded_timings", scope.excludedTime);
+        result.put("timing_errors", scope.timeErrors);
+        result.put("timing_pairs", scope.timingPairs);
+        result.put("timing_pairs_missing", scope.times() - scope.timingPairs);
+        result.put("baseline_p95_ns", scope.baseline == null ? null : scope.baseline.p95().estimate());
+        result.put("candidate_p95_ns", scope.candidate == null ? null : scope.candidate.p95().estimate());
+        result.put("p95_approximate", scope.baseline != null && scope.baseline.approximate());
+        result.put("diagnostics", scope.diagnostics);
+        return result;
+    }
+
+    private static void appendJson(StringBuilder out, Object value) {
+        if (value == null || value instanceof Number || value instanceof Boolean) {
+            out.append(value);
+        } else if (value instanceof Map<?, ?> map) {
+            out.append('{');
+            String separator = "";
+            for (var entry : map.entrySet()) {
+                out.append(separator);
+                appendJsonString(out, entry.getKey().toString());
+                out.append(':');
+                appendJson(out, entry.getValue());
+                separator = ",";
+            }
+            out.append('}');
+        } else if (value instanceof List<?> list) {
+            out.append('[');
+            String separator = "";
+            for (Object item : list) {
+                out.append(separator);
+                appendJson(out, item);
+                separator = ",";
+            }
+            out.append(']');
+        } else {
+            appendJsonString(out, value.toString());
+        }
+    }
+
+    private static void appendJsonString(StringBuilder out, String value) {
+        out.append('"');
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            switch (c) {
+                case '"' -> out.append("\\\"");
+                case '\\' -> out.append("\\\\");
+                default -> {
+                    if (c < 0x20 || Character.isSurrogate(c)) {
+                        out.append(String.format(Locale.ROOT, "\\u%04x", (int) c));
+                    } else {
+                        out.append(c);
+                    }
+                }
+            }
+        }
+        out.append('"');
     }
 
     /** Returns the complete exposition from the last successfully written HTML report. */
@@ -221,7 +371,15 @@ public final class HtmlValidationReport implements ReportCollector {
     private record Snapshot(Instant at, long observed, long unconfigured, Map<Status, Long> outcomes,
                             Map<SamplingDecision, Long> sampling, long delivered, long collectorFailures,
                             long baselineFailures, long pending, long drainTimeouts, long externalReplayComparisons,
-                            Scope end, List<Scope> steps) {
+                            Scope end, List<Scope> steps, Map<String, Long> fieldCounts, long omittedFieldOccurrences,
+                            long mismatchesWithoutFields) {
+        List<Map.Entry<String, Long>> topFields() {
+            return fieldCounts.entrySet().stream()
+                    .sorted(Comparator.<Map.Entry<String, Long>, Long>comparing(Map.Entry::getValue).reversed()
+                            .thenComparing(Map.Entry::getKey))
+                    .limit(TOP_FIELDS).toList();
+        }
+
         long emitted() { return outcomes.values().stream().mapToLong(Long::longValue).sum(); }
         long compared() { return outcomes.get(Status.COMPARED); }
         long blocked() {
@@ -411,6 +569,18 @@ public final class HtmlValidationReport implements ReportCollector {
         for (Scope scope : data.scopes()) {
             renderScope(html, scope);
         }
+        html.append("<section id=\"field-differences\"><h2>최종 결과의 상위 필드 차이</h2><dl>");
+        for (var entry : data.topFields()) {
+            metric(html, entry.getKey(), entry.getValue());
+        }
+        metric(html, "상세 필드가 없는 최종 불일치", data.mismatchesWithoutFields);
+        html.append("<div><dt>최종 값 불일치율</dt><dd>")
+                .append(data.end.values() == 0 ? "—" : percent(rate(data.end.mismatches, data.end.values())))
+                .append("</dd></div>");
+        metric(html, "필드 집계에서 누락된 관측", data.omittedFieldOccurrences);
+        html.append("</dl><p class=\"note\">경로별 관측 횟수입니다. 최초 ")
+                .append(MAX_TRACKED_FIELDS).append("개 경로 중 상위 ").append(TOP_FIELDS)
+                .append("개를 표시합니다.</p></section>");
         html.append("<section><h2>집계 방법</h2><p>구간 표본은 확인된 호출 쌍입니다. 한 요청에 동일 구간이 여러 번 실행되면 표본도 여러 건이 될 수 있습니다. 값 분모는 일치와 불일치, 시간 분모는 허용 범위와 퇴행입니다. 선택 구간을 양쪽에서 생략하면 집계와 판정에 추가하지 않습니다.</p>")
                 .append("<p>시간은 양쪽 실행 구간의 측정값입니다. 외부 HTTP 응답을 재생한 비교는 실행 시간 통계와 성능 판정에서 제외합니다. 큐 및 원격 왕복 시간은 실행 시간과 별도입니다. 백분위는 최근접 순위를 사용합니다. 개선율 = (AS-IS − TO-BE) ÷ AS-IS. 근사 집계 시 최종 p95 판정에는 개선율 하한을 적용합니다.</p>")
                 .append("<p>수집기 시작 이후 누적 결과입니다. 구간당 시간 ").append(capacity)

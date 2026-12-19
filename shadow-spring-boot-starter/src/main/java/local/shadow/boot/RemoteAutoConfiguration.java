@@ -12,11 +12,15 @@ import org.springframework.boot.autoconfigure.condition.AllNestedConditions;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 
 @AutoConfiguration(after = ShadowAutoConfiguration.class)
 @Conditional(RemoteAutoConfiguration.EnabledRemote.class)
@@ -27,11 +31,21 @@ public class RemoteAutoConfiguration {
             super(ConfigurationPhase.PARSE_CONFIGURATION);
         }
 
-        @ConditionalOnProperty(prefix = "shadow", name = "enabled", havingValue = "true")
+        @Conditional(EnabledOrRuntimeSource.class)
         static class Enabled {}
 
         @ConditionalOnProperty(prefix = "shadow", name = "mode", havingValue = "REMOTE")
         static class RemoteMode {}
+    }
+
+    static class EnabledOrRuntimeSource implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            Binder binder = Binder.get(context.getEnvironment());
+            return binder.bind("shadow.enabled", Boolean.class).orElse(false)
+                    || ShadowAutoConfiguration.runtimeControlEnabled(binder)
+                    && binder.bind("shadow.role", RemoteProperties.Role.class).orElse(null) == RemoteProperties.Role.SOURCE;
+        }
     }
 
     @Bean

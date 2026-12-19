@@ -106,6 +106,30 @@ class RemoteIntegrationTest {
     }
 
     @Test
+    void canActivateAStartupDisabledSourceWithoutRecreatingTheContext() {
+        runner().withPropertyValues("shadow.role=TARGET")
+                .withBean(TargetCalculation.class, () -> new TargetCalculation(targetRuns, finishedSlowCandidate,
+                        firstCandidateEntered, releaseFirstCandidate))
+                .withUserConfiguration(TargetBeans.class)
+                .run(target -> sourceRunner(target.getBean(RemoteTarget.class).port(), "2s")
+                        .withPropertyValues("shadow.enabled=false", "shadow.runtime-control.enabled=true",
+                                "shadow.metrics.enabled=false")
+                        .run(source -> {
+                            Shadow shadow = source.getBean(Shadow.class);
+                            assertThat(source).doesNotHaveBean(ShadowAutoConfiguration.ShadowMetrics.class);
+                            assertThat(calculation(source).compare(new Input(4))).isEqualTo(4);
+                            assertThat(shadow.candidateSubmissionCount()).isZero();
+                            shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 1));
+                            assertThat(calculation(source).compare(new Input(4))).isEqualTo(4);
+                            assertThat(takeReport().status()).isEqualTo(Status.COMPARED);
+                            shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 1));
+                            assertThat(calculation(source).compare(new Input(4))).isEqualTo(4);
+                            assertThat(shadow.candidateSubmissionCount()).isOne();
+                            assertThat(targetRuns).hasValue(1);
+                        }));
+    }
+
+    @Test
     void preparedRemoteConnectionKeepsCandidateAuthorizationAndCounters() {
         var property = "shadow.remote-connection-preparation=true";
         runner().withPropertyValues("shadow.role=TARGET", property)

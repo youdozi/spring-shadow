@@ -361,6 +361,10 @@ python3 scripts/verify-validation-report.py --out ./validation-results
 - **The HTML snapshot in Grafana.** After publication, expose the complete `observer.prometheusSnapshot()` response at a management endpoint with `text/plain; version=0.0.4; charset=utf-8`. The validation sample uses `/sample/snapshot`. Configure Prometheus to scrape it and import the [snapshot dashboard](../config/grafana/shadow-validation-snapshot.json). The end of the selected time range selects the latest scraped snapshot at that time. Use the report’s UTC collection interval shown on the dashboard for the actual observation period.
 - **Live metrics.** Add Spring Boot Actuator and the Micrometer Prometheus registry, then scrape an authorized `/actuator/prometheus` endpoint. Import the [live dashboard](../config/grafana/shadow-validation.json) and select the data source, service, instance, step, and time range. Select `final` or `step.<id>` for the comparison scope. The p50/p95/p99 panels require `shadow.metrics.execution-histogram=true`. Live windows and bucket interpolation can produce different values from the cumulative HTML report.
 
+Write JSON with `observer.writeJson(output.resolve("comparison.json"), shadow)` on the same administrative thread used for HTML. Both formats summarize status counts, timing pairs, final-value differences and exclusions. JSON uses nanoseconds for p95 values and `null` when a rate or timing cannot be computed. Field counts track the first 128 valid paths and show the ten most frequent among those tracked. The report counts field observations it could not track and final mismatches without field details. HTML and JSON contain field paths and counts only. For detailed logs or collectors, `shadow.differences.masked-paths` masks an exact path and its descendants even if allowed, and common credential component names always have their previews withheld.
+
+Micrometer remains optional. Set `shadow.metrics.enabled=false` to disable automatic binding. The first 64 distinct statically named operations and step IDs are tagged by default, each controlled by `shadow.metrics.max-operation-tags` and `shadow.metrics.max-step-tags` (0–256). Extra operation meters are omitted and extra step meters are aggregated under `scope=other`. Use domain names for these IDs and keep request identifiers and business values out of them.
+
 ## Record & Replay and write protection
 
 Set `shadow.external-replay.enabled=true`, register the external HTTP boundary with `ExternalHttp.Registration`, and use the same `ExternalHttp.Endpoint` from both paths. Eligible responses received by sampled AS-IS calls are held in memory for that comparison. The candidate replays each response once by using the same registration ID, work key, repeat key, method, URI, headers, and body, in the same order. A mismatch or unsupported response fails replay without making a real candidate HTTP call through that registered endpoint.
@@ -417,6 +421,32 @@ Three additional tests require the historical `spring-shadow-nested-json-source.
 | `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE defaults to disabled, 3 failures, and 1s. Consecutive transport failures open the circuit and blocked candidates report `REMOTE_CIRCUIT_OPEN`. Once the interval elapses, one subsequent sampled send probes the target. Value mismatches do not count as transport failures. |
 | `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | All default to false. With `remote-head-optimization`, SOURCE reuses only the HEAD request object. It sends a HEAD for each comparison that requires a replay contract check and sends the comparison POST only after receiving `204` with matching contract headers. `remote-async-http` gives SOURCE a dedicated HTTP I/O executor. `remote-connection-preparation` enables authenticated connection preparation when set on both peers. `shadow.remote-preparation-connections` defaults to 1 and allows 1–16. |
 | `shadow.tracing.enabled` | Set to true and provide a unique or primary `OpenTelemetry` bean to record request and comparison spans and propagate W3C `traceparent` in REMOTE. The application manages the SDK, sampler, and exporter. |
+
+## Runtime controls
+
+From a trusted application component that already has access to the `Shadow` bean, set both values in one update:
+
+```java
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 0.10));
+shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 0.10));
+```
+
+The first call allows up to 10% of future requests to be selected. An individual request rate can further lower that probability. The second call stops new admissions, while already admitted jobs continue to their normal outcome. The rate range is 0–1 inclusive. The update is in memory on this instance. If you expose a management action, apply the application's existing access control and auditing. The library provides no network administration endpoint.
+
+To prepare LOCAL advisors, LOCAL contracts, or a REMOTE SOURCE when starting with `shadow.enabled=false`, also set `shadow.runtime-control.enabled=true`. A REMOTE TARGET is enabled at startup through its existing settings. Comparison decisions and report exports are advisory and leave production routing under the application's control.
+
+Enable failure isolation for named LOCAL operations as follows. The name is the exact programmatic or annotation operation ID.
+
+```yaml
+shadow:
+  circuit-breaker:
+    enabled: true
+    failure-threshold: 3
+    open-duration: 1s
+    local-operations: [quote]
+```
+
+Candidate execution failures and started timeouts count toward LOCAL opening. After the open interval, one candidate can probe recovery. While open, the original still runs and the report records `LOCAL_CIRCUIT_OPEN`. Value mismatches remain comparison results. For all modes, the deadline includes queue time. If an exchange or candidate ignores a cancellation, its worker or async slot stays occupied until completion. The application must supply deeply immutable inputs and result data used by the comparison. Make defensive copies at the application boundary for collections or arrays that can later change.
 
 ## Troubleshooting
 

@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## Unreleased · 0.4.0-SNAPSHOT
+
+- Add opt-in LOCAL circuit breakers per operation and hold asynchronous slots for exchanges that ignore cancellation. Withhold sensitive field previews even when a value path is allowlisted.
+- Add an in-process runtime control for activation and sampling. Keep Micrometer optional and bound operation and step tag counts.
+- Export aggregate JSON with coverage, outcomes, mismatch rates, timing p95 and top field paths. Add field summaries to HTML and extend the report review workflow.
+- Verify the order sample with the 0.3.0 wire format in both directions and run the core and starter suites on Java 17, 21 and 25 in CI.
 
 ## 0.3.0 - 2026-12-19
 

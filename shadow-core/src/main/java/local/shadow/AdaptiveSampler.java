@@ -6,14 +6,13 @@ final class AdaptiveSampler {
     private final int queueLimit;
     private int reservations;
     private long recentDecisions = -1L;
-    private volatile double rate;
+    private volatile double acceptance = 1;
     private volatile long decreases;
     private volatile long increases;
 
     AdaptiveSampler(ShadowSettings settings, AdaptiveSampling options) {
         ceiling = settings.sampleRate();
         queueLimit = Math.max(1, settings.queueCapacity() - options.queueReserve());
-        rate = ceiling;
     }
 
     boolean reserve(int queued, int unstartedWorkers) {
@@ -30,13 +29,15 @@ final class AdaptiveSampler {
         } else if (current < previous) {
             decreases++;
         }
-        rate = ceiling * current / Long.SIZE;
+        acceptance = (double) current / Long.SIZE;
         return accepted;
     }
 
     void release() { reservations--; }
 
-    double rate() { return rate; }
+    double rate() { return rate(ceiling); }
+
+    double rate(double ceiling) { return ceiling * acceptance; }
 
     long decreases() { return decreases; }
 

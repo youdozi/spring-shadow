@@ -94,7 +94,9 @@ final class ShadowStepAdvisor extends StaticMethodMatcherPointcutAdvisor {
     private static class Enabled implements Condition {
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return Binder.get(context.getEnvironment()).bind("shadow.enabled", Boolean.class).orElse(false);
+            var binder = Binder.get(context.getEnvironment());
+            return ShadowAutoConfiguration.runtimeControlEnabled(binder)
+                    || binder.bind("shadow.enabled", Boolean.class).orElse(false);
         }
     }
 

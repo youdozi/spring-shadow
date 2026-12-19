@@ -556,6 +556,14 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 
 </details>
 
+## 0.4.0 snapshot
+
+The source checkout builds `0.4.0-SNAPSHOT` with Java 17 as the library baseline. The latest release instructions above still use 0.3.0.
+
+- Reuse `shadow.sample-rate`, `shadow.timeout`, `shadow.workers` and `shadow.queue-capacity` for sampling and bounded background comparisons. Enable per-operation LOCAL circuit breakers through `shadow.circuit-breaker.local-operations`.
+- Change admission through the application-owned `Shadow.configureRuntime` API. See the [runtime controls](docs/guide.en.md#runtime-controls).
+- Export aggregate HTML and JSON. The [report guide](docs/guide.en.md#html-and-grafana) explains denominators, withheld values and timing coverage.
+
 ## Troubleshooting
 
 | What you see | What to check |

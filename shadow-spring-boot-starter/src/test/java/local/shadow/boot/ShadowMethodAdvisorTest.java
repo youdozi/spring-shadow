@@ -77,6 +77,28 @@ class ShadowMethodAdvisorTest {
     }
 
     @Test
+    void canActivateAStartupDisabledAnnotationAndChangeItsRate() {
+        var reports = new LinkedBlockingQueue<Report>();
+        runner.withBean(Pricing.class).withBean(ReportCollector.class, () -> reports::add)
+                .withPropertyValues("shadow.enabled=false", "shadow.runtime-control.enabled=true")
+                .run(context -> {
+                    var engine = context.getBean(local.shadow.Shadow.class);
+                    var pricing = context.getBean(Pricing.class);
+                    assertThat(pricing.calculate(450).total()).isEqualTo(450);
+                    assertThat(engine.candidateSubmissionCount()).isZero();
+                    engine.configureRuntime(new local.shadow.Shadow.RuntimeConfiguration(true, 1));
+                    assertThat(pricing.calculate(450).total()).isEqualTo(450);
+                    assertThat(reports.poll(5, TimeUnit.SECONDS).status()).isEqualTo(Report.Status.COMPARED);
+                    engine.configureRuntime(new local.shadow.Shadow.RuntimeConfiguration(true, 0));
+                    assertThat(pricing.calculate(450).total()).isEqualTo(450);
+                    engine.configureRuntime(new local.shadow.Shadow.RuntimeConfiguration(false, 1));
+                    assertThat(pricing.calculate(450).total()).isEqualTo(450);
+                    assertThat(engine.candidateSubmissionCount()).isOne();
+                    assertThat(engine.currentSampleRate()).isZero();
+                });
+    }
+
+    @Test
     void preservesTheOriginalResultAndExceptionWhenEitherMethodFails() {
         var reports = new LinkedBlockingQueue<Report>();
         runner.withBean(Failing.class).withBean(ReportCollector.class, () -> reports::add).run(context -> {

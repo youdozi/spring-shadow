@@ -556,6 +556,14 @@ RemoteContract quoteContract() {
 
 </details>
 
+## 0.4.0 스냅샷
+
+소스 체크아웃에서 Java 17을 라이브러리 기준으로 `0.4.0-SNAPSHOT`을 빌드할 수 있습니다. 위 설치 안내는 정식 버전 0.3.0을 기준으로 합니다.
+
+- 기존 `shadow.sample-rate`, `shadow.timeout`, `shadow.workers`, `shadow.queue-capacity`로 샘플링과 백그라운드 실행 한도를 설정합니다. LOCAL 업무별 차단기는 `shadow.circuit-breaker.local-operations`에 등록합니다.
+- 앱 내부의 `Shadow.configureRuntime` API로 비교 활성화와 샘플 비율을 바꿀 수 있습니다. [런타임 제어](docs/guide.ko.md#런타임-제어)
+- HTML과 JSON에 누적 결과를 내보냅니다. 비율 분모, 값 비공개, 시간 측정 범위는 [리포트 가이드](docs/guide.ko.md#html과-grafana)를 참고하세요.
+
 ## 문제 해결
 
 | 증상 | 확인할 항목 |

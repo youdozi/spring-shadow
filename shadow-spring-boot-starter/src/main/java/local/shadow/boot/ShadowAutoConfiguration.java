@@ -65,8 +65,13 @@ public class ShadowAutoConfiguration {
     static class LocalMethodsEnabled implements Condition {
         @Override
         public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
-            return Binder.get(context.getEnvironment()).bind("shadow.enabled", Boolean.class).orElse(true);
+            var binder = Binder.get(context.getEnvironment());
+            return runtimeControlEnabled(binder) || binder.bind("shadow.enabled", Boolean.class).orElse(true);
         }
+    }
+
+    static boolean runtimeControlEnabled(Binder binder) {
+        return binder.bind("shadow.runtime-control.enabled", Boolean.class).orElse(false);
     }
 
     @Bean
@@ -106,8 +111,9 @@ public class ShadowAutoConfiguration {
     @Lazy(false)
     LocalShadowContract localShadowContract(ShadowProperties settings, RemoteProperties properties,
                                            ResourceLoader resources, HierarchicalBeanFactory beans,
-                                           ObjectProvider<ShadowStepAdvisor> advisor) {
-        String location = settings.enabled() && properties.mode() == RemoteProperties.ExecutionMode.LOCAL
+                                           ObjectProvider<ShadowStepAdvisor> advisor, Environment environment) {
+        boolean configured = settings.enabled() || runtimeControlEnabled(Binder.get(environment));
+        String location = configured && properties.mode() == RemoteProperties.ExecutionMode.LOCAL
                 ? properties.contractLocation() : null;
         return new LocalShadowContract(ShadowContract.load(location, resources), resources.getClassLoader(), beans, advisor);
     }
@@ -135,7 +141,7 @@ public class ShadowAutoConfiguration {
                         }
                     } finally {
                         if (observer != null) {
-                            observer.collect(report);
+                            observer.collect(report, differences);
                         }
                     }
                 };
@@ -156,6 +162,7 @@ public class ShadowAutoConfiguration {
                 !binder.bind("shadow.enabled", Boolean.class).isBound(), localCircuits);
         if (metrics != null) {
             metrics.bind(shadow);
+            localCircuits.forEach(metrics::bindLocalCircuit);
         }
         return shadow;
     }
@@ -204,6 +211,9 @@ public class ShadowAutoConfiguration {
         }
 
         default void bindRemoteCircuit(String operation, RemoteCircuitBreaker circuit) {
+        }
+
+        default void bindLocalCircuit(String operation, RemoteCircuitBreaker circuit) {
         }
 
         default void bindTargetReplays(ReplayStore replays) {
