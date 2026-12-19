@@ -6,7 +6,7 @@ Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE
 
 ## 5분 안에 첫 비교
 
-JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. [Maven Central](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.4.0)에 Starter 0.4.0이 반영되면 추가하세요. 같은 버전을 먼저 사용하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.4.0`으로 사용합니다. 이전 버전 사용법은 [0.3.0 가이드](https://github.com/youdozi/spring-shadow/blob/v0.3.0/README.md)에 있습니다.
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. 아래 예제는 공개 Starter 0.4.0을 사용합니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.5.0-SNAPSHOT`을 사용하세요. [Maven Central 0.4.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.4.0)
 
 ```xml
 <dependency>
@@ -106,13 +106,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.4.0` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.5.0-SNAPSHOT` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar
 ```
 
 ## 주문 서비스 연결
@@ -415,7 +415,7 @@ shadow:
 
 </details>
 
-프로필 파일을 추가한 뒤 다시 빌드합니다. 아래 명령은 OpenSSL로 생성한 토큰 하나를 두 loopback JVM에 전달합니다. TARGET 기본 포트 `0`은 빈 포트를 자동 배정합니다. 예제에서는 SOURCE가 TARGET을 찾을 수 있도록 두 프로필에 같은 고정 포트를 지정합니다. SOURCE에서 `shadow.target.url`을 지정하면 포트보다 우선하며 값은 `http://127.0.0.1:<port>/_shadow/v1/compare` 형식이어야 합니다. 토큰에는 ASCII 영문, 숫자, 밑줄 또는 하이픈을 32~128자 사용합니다.
+프로필을 추가한 뒤 다시 빌드합니다. 아래 명령은 두 loopback JVM에 쓸 토큰을 생성합니다. TARGET의 기본 포트 `0`은 빈 포트를 자동 배정합니다. 예제에서는 두 프로필에 같은 고정 포트를 지정합니다. 이 예제의 `shadow.target.url`은 포트보다 우선하며 `http://127.0.0.1:<port>/_shadow/v1/compare` 형식을 사용합니다. 토큰에는 ASCII 영문, 숫자, 밑줄 또는 하이픈을 32~128자 사용합니다.
 
 ```sh
 (
@@ -465,6 +465,17 @@ java -jar target/shadow-quote-0.0.1-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [기존 예제의 별도 JVM 실행](docs/guide.ko.md#remote를-별도-jvm에서-실행하기)
+
+## 분산 예제
+
+현재 체크아웃에서 Boot 3 SOURCE와 TARGET, Prometheus, Grafana를 함께 시작합니다.
+
+```sh
+docker compose -f distributed-sample/compose.yml up --build -d
+python3 distributed-sample/verify.py
+```
+
+예제는 HTTPS와 자동 생성한 REMOTE API Key를 사용합니다. 견적에 의도적인 차이가 있어도 SOURCE는 기존 합계 105를 반환합니다. [로컬 Grafana](http://127.0.0.1:13000/d/spring-shadow)에서 비교 결과를 봅니다. [분산 예제 설정과 연결 진단](docs/guide.ko.md#boot-3-분산-예제)
 
 ## 어노테이션과 계약
 

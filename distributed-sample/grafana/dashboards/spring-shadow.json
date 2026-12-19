@@ -1,0 +1,290 @@
+{
+  "uid": "spring-shadow",
+  "title": "Spring Shadow",
+  "tags": [
+    "spring-shadow"
+  ],
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "panels": [
+    {
+      "id": 1,
+      "title": "Comparison outcomes",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "comparisons/s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum by (status) (rate(shadow_outcomes_total{role=\"source\"}[1m]))",
+          "legendFormat": "{{status}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Final value verdicts",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 0,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "checks/s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum by (verdict) (rate(shadow_checks_total{role=\"source\",scope=\"final\",axis=\"value\"}[1m]))",
+          "legendFormat": "{{verdict}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "Sampling decisions",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "requests/s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum by (decision) (rate(shadow_sampling_decisions_total{role=\"source\"}[1m]))",
+          "legendFormat": "{{decision}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Outstanding work",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 8,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "max(shadow_candidates_queue_depth{role=\"source\"})",
+          "legendFormat": "Candidate queue"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "max(shadow_collection_outstanding{role=\"source\"})",
+          "legendFormat": "Outstanding reports"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Final execution p95",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "histogram_quantile(0.95, sum by (le,side) (rate(shadow_execution_distribution_seconds_bucket{role=\"source\",scope=\"final\"}[1m])))",
+          "legendFormat": "{{side}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "title": "REMOTE delivery",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 16,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "requests/s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum(rate(shadow_remote_http_attempts_total{role=\"source\"}[1m]))",
+          "legendFormat": "HTTP attempts"
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum(rate(shadow_remote_target_captures_total{role=\"target\"}[1m]))",
+          "legendFormat": "Target captures"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "title": "Blocked candidate boundaries",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "blocks/s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum by (boundary) (rate(shadow_remote_target_candidate_blocked_total{role=\"target\"}[1m]))",
+          "legendFormat": "{{boundary}}"
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Prometheus scrape status",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 24,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "up{job=\"shadow\"}",
+          "legendFormat": "{{role}}"
+        }
+      ]
+    }
+  ]
+}

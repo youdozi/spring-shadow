@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build 0.4.0 from this checkout to use `local.shadow:shadow-spring-boot-starter:0.4.0`. Once Maven Central lists the release, use `io.github.youdozi:shadow-spring-boot-starter:0.4.0`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.5.0-SNAPSHOT`. The public release uses `io.github.youdozi:shadow-spring-boot-starter:0.4.0`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -107,7 +107,7 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
-For this source checkout, align the local Starter and Core at `0.4.0`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. To roll back to 0.3.0, restore both modules together and remove uses of the new runtime and JSON APIs. Rebuild and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.5.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
 Update the Maven or Gradle Starter dependency to `0.4.0`. If you also declare Core explicitly, use `0.4.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.4.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.5.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -297,7 +297,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar --shadow.enabled=
 | `SHADOW_TARGET_TOKEN` | Dedicated comparison token | Same token as SOURCE |
 | Registration | At startup, use `RemoteSource.register` to register the integer field projection and AS-IS calculation. Call `compare` on the returned calculation | Register one `RemoteTargetOperation` bean per operation to reconstruct and validate input and run the TO-BE calculation |
 
-The token must be 32–128 ASCII letters, digits, underscores, or hyphens. Pass it through the environment as shown below. On SOURCE, `shadow.target.url=http://127.0.0.1:18842/_shadow/v1/compare` takes precedence over the port setting. The URL requires the literal IPv4 loopback address, an explicit port, and the fixed path. It cannot include user information, a query, or a fragment. TARGET binds to `127.0.0.1`. Run both JVMs where they can share the same loopback interface.
+The token must be 32–128 ASCII letters, digits, underscores, or hyphens. Pass it through the environment as shown below. SOURCE gives `shadow.target.url` precedence over the port. For plain HTTP the URL uses the literal `127.0.0.1`, an explicit port and the fixed comparison path. TARGET binds `127.0.0.1` by default. Run these two JVMs on the same loopback interface.
 
 Deploy the same contract definition to both roles through `shadow.contract-location`. You can inject the starter’s `RemoteContract` bean. The starter also checks explicitly registered contracts against the YAML when configured. With the original registration API and no YAML, configure the same operation and schema on both sides. With YAML, keep the operation ID, contract and schema versions, fields, units, steps, and policies aligned. A version or normalized SHA-256 mismatch results in `REMOTE_CONTRACT_MISMATCH`. The wire input is limited to named, registered signed 64-bit integer fields. The order sample sends only unit price, quantity, and membership code, and compares the final amount, discount, and shipping values. [Order contract](../order-rest-sample/src/main/resources/order-quote-shadow.yml) · [SOURCE configuration](../order-rest-sample/src/main/resources/application-remote-source.yml) · [TARGET configuration](../order-rest-sample/src/main/resources/application-remote-target.yml)
 
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.4.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -409,6 +409,25 @@ This covers a rolling upgrade or rollback between these two builds when both pee
 
 Three additional tests require the historical `spring-shadow-nested-json-source.zip` from the pre-v4 Extended JSON verification bundle (SHA-256 `5a8b557935e0369d540081a49aeb7f9e35d049f24ad586caba95c275e6801aca`). Its reactor reports `0.1.0-SNAPSHOT` and its TARGET reader tops out at replay v3. If you have the archive, pass `--prior-v3-source /path/to/spring-shadow-nested-json-source.zip` to build and run it. These tests cover current v3 replay against that TARGET and rejection of nested or extended contracts against TARGETs with older registrations. The historical archive is separate from the public [v0.1.3 release](https://github.com/youdozi/spring-shadow/releases/tag/v0.1.3).
 
+## Distributed Boot 3 example
+
+Run from the repository root with Docker and Compose. The app containers use Spring Boot 3.5.16 and Java 17. SOURCE and Grafana are exposed on host loopback at ports 18080 and 13000. TARGET and Prometheus stay on the Compose network.
+
+```sh
+docker compose -f distributed-sample/compose.yml up --build -d
+python3 distributed-sample/verify.py --fault-demo
+```
+
+The verifier checks an authenticated connection probe, the AS-IS quote, the final value mismatch through Prometheus and the provisioned dashboard. With `--fault-demo`, it also stops TARGET, checks the SOURCE response and transport-failure report, and starts TARGET again. Inspect `/demo/preflight` on SOURCE for the startup probe and SOURCE/TARGET container logs for OpenTelemetry spans. Remove the demo containers and TLS volumes with `docker compose -f distributed-sample/compose.yml down --volumes`.
+
+The starter accepts one REMOTE credential on each peer. Use identical `shadow.target.token` values for `Authorization: Bearer`, or identical `shadow.target.api-key` values for `X-Shadow-Api-Key`. Configure values through secret-backed properties. SOURCE constructs the Shadow headers from its own configuration and trace span. TARGET checks the credential before reading comparison payloads or running the candidate. Missing, incorrect, duplicate and mixed headers receive HTTP 403. SOURCE reports `REMOTE_AUTHENTICATION_FAILED`. With 0.4.0 peers use the legacy loopback HTTP and Bearer settings until both peers have upgraded.
+
+For a non-loopback TARGET listener set `shadow.target.bind-address`, `shadow.target.port` and `shadow.target.tls=true`. Supply the server key and certificate through the JVM's default JSSE context. SOURCE uses `shadow.target.url=https://<target>:<port>/_shadow/v1/compare` and its JVM trust store, with hostname verification. The URL cannot carry user info, a query or a fragment. The Compose helper generates a short-lived certificate for the hostname `target` and a random key in dedicated local volumes. Use the deployment's own trust material for other environments.
+
+For a preflight, enable `shadow.remote-connection-preparation=true` on both peers. SOURCE's `RemoteSource.connectionPreparation()` reports the authenticated HEAD probe status and attempt count. For `AUTHENTICATION_FAILED`, verify the configured credential type and value on each peer without printing either value. For `INCOMPATIBLE`, verify TARGET supports the probe and has it enabled. For `FAILED` or `TIMED_OUT`, check hostname, port, reachability and trust. A successful probe confirms connectivity and credential acceptance. Exercise a synthetic operation to check matching contracts and actual comparison.
+
+The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local/shadow/boot/CandidateProtectionTest.java) runs LOCAL and REMOTE candidate paths with an H2 file, a loopback payment stub and an in-memory message sink. For each boundary, exactly one AS-IS action reaches the resource. A guarded candidate attempt reports `CANDIDATE_SIDE_EFFECT_BLOCKED` even when business code catches the boundary exception. Guards cover configured adapters on the candidate thread. Arbitrary code can use unwrapped clients, filesystem APIs, caches, or application-created threads. Give REMOTE candidates isolated credentials, databases and network access where code can produce effects.
+
 ## Operational settings
 
 | Setting | Default and behavior |
@@ -464,13 +483,24 @@ Record the commit, JDK, machine and concurrent activity with the JSON Lines outp
 
 The 0.4.0-SNAPSHOT core soak ran for 3,600 seconds on an Apple M2 with 16 GiB RAM, macOS 27.2.1 arm64 and Zulu JDK 21.0.1. Each of the four paths completed 276,500 calls. Direct p95 was 1.799 µs. Disabled, LOCAL async and REMOTE async p95 were 11.199, 52.099 and 46.899 µs respectively, increases of 9.400, 50.300 and 45.100 µs. Every original result was preserved. LOCAL reported 2,737 candidate failures and 1 timeout. REMOTE reported 2,736 transport failures and 18 timeouts. Minute samples showed 18.9–54.0 MiB of used JVM heap and 30–35 total threads. Shadow threads stayed at 12 and reached zero on close. The loopback test excludes application HTTP request handling, production traffic, and native memory measurements. Early local builds and tests shared the machine with the soak.
 
+### Public Central load verification
+
+Use Python 3, Maven 3.9+, and JDK 21 for this harness. The libraries and the distributed example still support JDK 17.
+
+```sh
+python3 scripts/run-shadow-load.py --central 0.4.0 --quick --out /tmp/spring-shadow-central-0.4.0.json
+```
+
+The runner resolves the Starter and its transitive Core directly from public Maven Central in a fresh temporary Maven repository. It records both JAR hashes, Boot 3.5.16, Java, OS, and per-phase counts and latency. Only synthetic inputs exercise the libraries. REMOTE traffic is confined to the harness's own loopback TARGET. The public 0.4.0 result uses those artifacts. Running without `--central` uses the local reactor and labels the output accordingly. Repeat the Central command with `0.5.0` after that version is publicly available. Treat short local runs as correctness and load-shape evidence for that machine.
+
 ## Troubleshooting
 
 | Symptom | What to check |
 | --- | --- |
 | No comparison log | Check `shadow.enabled`, the sample rate, `shadow.sampling.decisions`, and report reservations. HTTP 400 and AS-IS exceptions skip candidate submission. |
 | `REQUIRED_STEPS_MISSING` or `STEP_BINDING_MISMATCH` | Check both contracts, the actual step IDs, the Spring proxy path, and the configured methods and bean names. For `COLLECTION_FAILED`, also look for unregistered steps or incorrect comparison settings. |
-| `REMOTE_TRANSPORT_FAILED`, `REMOTE_PROTOCOL_FAILED`, or `REMOTE_CONTRACT_MISMATCH` | Check TARGET readiness, the port, matching tokens, the loopback URL, both YAML definitions and versions, and the registered fields. A stopped TARGET or a 503 can cause a transport failure. |
+| `REMOTE_AUTHENTICATION_FAILED` | Confirm both peers use the same dedicated credential type and value. Check that intervening infrastructure forwards the configured credential header once. |
+| `REMOTE_TRANSPORT_FAILED`, `REMOTE_PROTOCOL_FAILED`, or `REMOTE_CONTRACT_MISMATCH` | Check TARGET readiness, endpoint and TLS, both YAML definitions and versions, and the registered fields. A stopped TARGET or a 503 can cause a transport failure. |
 | `CANDIDATE_FAILED`, `TIMED_OUT`, or `SATURATED` | Check candidate exceptions, the deadline, queue depth, and worker occupancy. An original HTTP 200 can accompany any of these outcomes. |
 | `REPLAY_*` or `CANDIDATE_SIDE_EFFECT_BLOCKED` | Compare the replay schema, call keys, and order. For a blocked side effect, check which registered boundary the candidate reached. |
 | HTML HOLD or blank Grafana data | Check modes and step IDs, valid denominators and exclusions, drain and collector errors, Prometheus targets and data sources, and histogram configuration. |

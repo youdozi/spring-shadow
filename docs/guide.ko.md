@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 이 체크아웃에서 0.4.0을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.4.0`을 사용할 수 있습니다. Maven Central에 반영된 정식 버전은 `io.github.youdozi:shadow-spring-boot-starter:0.4.0`을 사용하세요. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.5.0-SNAPSHOT`을 사용할 수 있습니다. 공개 정식 버전은 `io.github.youdozi:shadow-spring-boot-starter:0.4.0`입니다. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -107,7 +107,7 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 ## 업그레이드와 롤백
 
-이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.4.0`으로 맞춥니다. 한 Java 파일에서 두 API를 함께 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 기존 엔진은 `local.shadow.Shadow`로 표기하세요. 0.3.0으로 롤백하려면 두 모듈을 함께 되돌리고 새 런타임 제어와 JSON API를 사용하는 코드를 제거합니다. 앱을 다시 빌드하고 LOCAL과 REMOTE를 검증하세요.
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.5.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
 
 Maven 또는 Gradle의 Starter 의존성을 `0.4.0`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.4.0`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
@@ -130,7 +130,7 @@ Spring Shadow 0.4.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.4.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.5.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -256,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -297,7 +297,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar --shadow.enabled=
 | `SHADOW_TARGET_TOKEN` | 업무 비교 전용 토큰 | SOURCE와 같은 토큰 |
 | 등록 | 시작 때 `RemoteSource.register`로 정수 필드 투영과 AS-IS 계산을 등록하고 반환된 계산의 `compare`를 호출 | 업무당 `RemoteTargetOperation` 빈 하나로 입력 복원·검증과 TO-BE 계산을 등록 |
 
-토큰은 ASCII 영문, 숫자, 밑줄, 하이픈으로 된 32~128자입니다. 예제처럼 환경변수로 전달하세요. SOURCE에 `shadow.target.url=http://127.0.0.1:18842/_shadow/v1/compare`를 쓰면 포트 설정보다 우선합니다. URL은 리터럴 IPv4 loopback, 명시 포트와 고정 경로를 써야 하며 사용자 정보·쿼리·fragment를 허용하지 않습니다. TARGET은 `127.0.0.1`에 바인딩합니다. 두 JVM을 같은 호스트의 같은 loopback에서 실행하세요.
+토큰은 ASCII 영문, 숫자, 밑줄, 하이픈으로 된 32~128자입니다. 예제처럼 환경변수로 전달하세요. SOURCE의 `shadow.target.url`은 포트 설정보다 우선합니다. 평문 HTTP URL은 `127.0.0.1` 리터럴, 명시 포트와 고정 경로를 사용합니다. TARGET의 기본 바인딩은 `127.0.0.1`입니다. 이 예제의 두 JVM은 같은 호스트의 루프백에서 실행하세요.
 
 두 역할이 동일한 `shadow.contract-location`의 계약 정의를 사용하도록 배치합니다. Starter가 만든 `RemoteContract` 빈을 사용할 수 있으며, 직접 등록한 계약도 YAML을 지정하면 검증합니다. 계약을 생략하는 기존 등록 방식은 양쪽에서 같은 업무와 스키마를 구성해야 합니다. YAML의 업무명, 명세 버전, 스키마 버전, 필드·단위·구간과 정책은 양쪽에 맞춰 배포합니다. 정규화한 명세의 버전과 SHA-256이 다르면 `REMOTE_CONTRACT_MISMATCH`입니다. 필드 전송은 등록한 이름의 부호 있는 64비트 정수로 제한됩니다. 주문 예제에서는 단가·수량·회원 코드만 보내며, 값 비교 정책은 최종 결제액, 할인, 배송비에 적용됩니다. [주문 계약](../order-rest-sample/src/main/resources/order-quote-shadow.yml) · [SOURCE 설정](../order-rest-sample/src/main/resources/application-remote-source.yml) · [TARGET 설정](../order-rest-sample/src/main/resources/application-remote-target.yml)
 
@@ -306,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.4.0.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.4.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.5.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -409,6 +409,25 @@ python3 scripts/verify-replay-compatibility.py
 
 추가 시험 3건에는 확장 JSON 검증 묶음에 사용한 v4 이전의 `spring-shadow-nested-json-source.zip`이 필요합니다(SHA-256 `5a8b557935e0369d540081a49aeb7f9e35d049f24ad586caba95c275e6801aca`). 이 소스의 Maven 버전은 `0.1.0-SNAPSHOT`이고 TARGET의 재생 판독기는 v3까지 지원합니다. 보관본이 있다면 `--prior-v3-source /path/to/spring-shadow-nested-json-source.zip`을 추가해 빌드하고 실행하세요. 현재 SOURCE의 v3 기록을 당시 TARGET에서 재생하고, 이전 등록을 가진 TARGET에서 중첩·확장 계약을 거부하는지 검사합니다. 이 보관본은 공개 [v0.1.3 릴리스](https://github.com/youdozi/spring-shadow/releases/tag/v0.1.3)와 별개입니다.
 
+## Boot 3 분산 예제
+
+Docker와 Compose가 있는 환경에서 저장소 루트 기준으로 실행합니다. 앱 컨테이너는 Boot 3.5.16과 Java 17을 사용합니다. SOURCE는 호스트 루프백 18080번, Grafana는 13000번 포트에 연결합니다. TARGET과 Prometheus는 Compose 네트워크에 있습니다.
+
+```sh
+docker compose -f distributed-sample/compose.yml up --build -d
+python3 distributed-sample/verify.py --fault-demo
+```
+
+검증기는 인증된 연결 진단, AS-IS 견적, Prometheus에 수집된 최종값 불일치, Grafana 대시보드를 확인합니다. `--fault-demo`는 TARGET을 중지한 뒤 SOURCE 응답과 전송 실패 리포트를 확인하고 TARGET을 다시 시작합니다. SOURCE의 `/demo/preflight`로 시작 시 연결 결과를 보고, 두 컨테이너의 로그에서 OpenTelemetry 스팬을 확인하세요. `docker compose -f distributed-sample/compose.yml down --volumes`로 예제 컨테이너와 TLS 볼륨을 정리합니다.
+
+두 피어에 REMOTE 전용 자격 증명을 한 종류씩 동일하게 설정합니다. `shadow.target.token`은 `Authorization: Bearer`, `shadow.target.api-key`는 `X-Shadow-Api-Key`를 사용합니다. 비밀 저장소가 제공하는 설정값을 사용하세요. SOURCE는 자체 설정과 트레이스 스팬으로 Shadow 헤더를 생성합니다. TARGET은 비교 본문을 읽거나 후보를 실행하기 전에 인증합니다. 헤더 누락, 불일치, 중복, 두 종류 혼용은 HTTP 403으로 거부되며 SOURCE는 `REMOTE_AUTHENTICATION_FAILED`를 기록합니다. 0.4.0 피어와 섞어 배포할 때는 양쪽 업그레이드가 끝날 때까지 기존 루프백 HTTP와 Bearer 설정을 사용하세요.
+
+TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address`와 `shadow.target.port`, `shadow.target.tls=true`를 설정합니다. JVM 기본 JSSE 컨텍스트에 서버 키와 인증서를 설정하세요. SOURCE는 `shadow.target.url=https://<target>:<port>/_shadow/v1/compare`와 JVM 신뢰 저장소를 사용해 인증서와 호스트 이름을 확인합니다. URL은 사용자 정보, 쿼리, fragment를 허용하지 않습니다. Compose는 `target` 이름의 단기 인증서와 임의 API Key를 전용 로컬 볼륨에 생성합니다. 다른 배포 환경에서는 해당 환경의 인증서와 신뢰 저장소를 사용하세요.
+
+양쪽에 `shadow.remote-connection-preparation=true`를 설정하면 SOURCE의 `RemoteSource.connectionPreparation()`에서 인증된 HEAD 연결의 결과와 시도 횟수를 볼 수 있습니다. `AUTHENTICATION_FAILED`면 자격 증명을 출력하지 않고 설정 종류와 값이 일치하는지 확인하세요. `INCOMPATIBLE`이면 TARGET에서 기능 지원과 설정을 확인하고, `FAILED`나 `TIMED_OUT`이면 호스트명·포트·연결·인증서 신뢰를 점검합니다. 연결이 성공하면 합성 요청을 보내 양쪽 계약과 실제 비교도 확인하세요.
+
+[격리 보호 테스트](../shadow-spring-boot-starter/src/test/java/local/shadow/boot/CandidateProtectionTest.java)는 H2 파일, 루프백 결제 스텁, 메모리 메시지 수신처로 LOCAL·REMOTE 후보 실행을 확인합니다. 각 자원에는 AS-IS 동작 한 건만 도달합니다. 업무 코드가 보호 예외를 잡아도 시도는 `CANDIDATE_SIDE_EFFECT_BLOCKED`로 보고됩니다. 후보 스레드에서 보호 어댑터를 사용하는 호출이 적용 범위입니다. 래핑하지 않은 클라이언트, 파일·캐시 접근, 업무 코드가 만든 스레드는 별도 격리가 필요합니다. 쓰기가 가능한 REMOTE 후보에는 전용 자격 증명, 격리된 데이터베이스와 네트워크 접근 범위를 적용하세요.
+
 ## 주요 운영 설정
 
 | 설정 | 기본값과 확인할 점 |
@@ -463,6 +482,16 @@ java -Xms64m -Xmx128m -cp "shadow-core/target/classes:$(cat "$soak_work/classpat
 JSON Lines 결과와 함께 커밋, JDK, 실행 머신과 동시 작업을 기록합니다. 실제 표본 수, 각 경로의 p95, 직접 실행 기준선과의 p95 차이를 확인합니다. 워커 4개, 대기열 32개, 기한 100ms를 사용하고 개별 보고서는 따로 저장하지 않습니다. 지연은 100ns 구간의 상한으로 올림하며 p95가 10ms 이상인 구간에 속하면 실측 최댓값을 상한으로 기록합니다. 추가 지연 목표는 비활성 상태 1ms, 두 비동기 경로 5ms입니다. 힙 사용량은 JVM 전체를 집계하며 GC 시점의 영향을 받습니다. 분 단위 스레드 수에는 HTTP 서버와 클라이언트도 포함되며, 별도 집계하는 Shadow 스레드는 종료 후 0이어야 합니다. 이 부하는 코어 호출 경로와 합성 전송을 측정합니다. 실제 주문 앱의 동작은 주문 REST 검증기를 사용해 확인하고, 운영 적용 여부는 해당 앱의 부하로 별도 평가하세요.
 
 0.4.0-SNAPSHOT의 코어를 Apple M2, RAM 16GiB, macOS 27.2.1 arm64, Zulu JDK 21.0.1에서 3,600초 동안 측정했습니다. 네 경로가 각각 276,500건을 처리했습니다. 직접 실행 p95는 1.799µs였습니다. 비활성·LOCAL 비동기·REMOTE 비동기 p95는 각각 11.199µs, 52.099µs, 46.899µs였고, 기준선 대비 9.400µs, 50.300µs, 45.100µs가 추가됐습니다. 모든 원본 반환값을 보존했습니다. LOCAL은 후보 실패 2,737건과 시간초과 1건, REMOTE는 전송 실패 2,736건과 시간초과 18건을 기록했습니다. 분 단위 표본에서 JVM 사용 힙은 18.9~54.0MiB, 전체 스레드는 30~35개였습니다. Shadow 스레드는 12개를 유지했고 종료 후 0개였습니다. 이 루프백 시험의 측정 범위에서 실제 앱의 HTTP 요청 처리, 운영 트래픽, 네이티브 메모리는 빠집니다. 초반에는 로컬 빌드와 검증을 같은 머신에서 수행했습니다.
+
+### 공개 Central 부하 검증
+
+검증기는 Python 3, Maven 3.9 이상, JDK 21을 사용합니다. 라이브러리와 분산 예제는 JDK 17을 지원합니다.
+
+```sh
+python3 scripts/run-shadow-load.py --central 0.4.0 --quick --out /tmp/spring-shadow-central-0.4.0.json
+```
+
+새 임시 Maven 저장소에 공개 Central의 Starter와 전이 의존성 Core를 내려받습니다. 출력은 두 JAR의 SHA-256, Boot 3.5.16, Java, OS, 단계별 건수와 지연 시간을 기록합니다. 입력은 합성 데이터이며 REMOTE는 검증기가 띄운 루프백 TARGET만 호출합니다. 0.4.0 공개본 결과에는 이 아티팩트를 사용합니다. `--central` 없이 실행하면 로컬 리액터 산출물로 측정하며 결과에도 출처를 표시합니다. 0.5.0 공개 후 같은 명령의 버전을 `0.5.0`으로 바꿔 검증하세요. 짧은 로컬 실행은 해당 머신에서의 정확성과 부하별 동작 확인에 사용합니다.
 
 ## 문제 해결
 

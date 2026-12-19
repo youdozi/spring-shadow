@@ -62,6 +62,7 @@
         <module>remote-target-sample</module>
         <module>validation-sample</module>
         <module>order-rest-sample</module>
+        <module>distributed-sample</module>
     </modules>
     <build>
         <pluginManagement>

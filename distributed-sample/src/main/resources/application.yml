@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: shadow-distributed-sample
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
+shadow:
+  enabled: true
+  mode: REMOTE
+  sample-rate: 1.0
+  timeout: 3s
+  remote-connection-preparation: true
+  tracing:
+    enabled: true
+  metrics:
+    execution-histogram: true
+  candidate-protection:
+    blocked: DATABASE,HTTP,MESSAGE
