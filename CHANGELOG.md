@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+## 0.2.2 - 2026-12-19
+
+### Added
+
+- Run the order REST demo from a source checkout or the release source ZIP with the `$spring-shadow` agent skill. The verifier supports a prerequisite check and reports a single JSON result with stages, exit codes, and LOCAL and REMOTE verdicts.
+- Exercise the JDK 17 agent demo in CI, including an expected shipping mismatch in both modes and the expected transport failure after TARGET shuts down.
+
+### Upgrade
+
+- Use 0.2.2 for the Starter and any directly declared Core. The Java 17 baseline, Spring Boot compatibility and replay formats carry forward from 0.2.1. For rollback, restore 0.2.1 for both dependencies and rerun the LOCAL and REMOTE checks.
+
 ## 0.2.1 - 2026-12-18
 
 ### Added

@@ -548,7 +548,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True, help="New output directory")
     parser.add_argument("--java", default="java")
-    parser.add_argument("--jar", type=Path, default=ROOT / "validation-sample/target/validation-sample-0.2.1.jar")
+    parser.add_argument("--jar", type=Path, default=ROOT / "validation-sample/target/validation-sample-0.2.2.jar")
     parser.add_argument("--prometheus", type=Path)
     parser.add_argument("--grafana-home", type=Path)
     parser.add_argument("--chrome", type=Path)

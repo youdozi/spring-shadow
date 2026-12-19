@@ -1,6 +1,6 @@
 # Spring Shadow versioning policy
 
-The first release was `0.1.0`. The current reactor version is `0.2.1`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
+The first release was `0.1.0`. The current reactor version is `0.2.2`. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 | Version | Rule |
 | --- | --- |
