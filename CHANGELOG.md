@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 0.2.3 - 2026-12-19
+
+### Fixed
+
+- Apply one 240-second deadline to order REST demo prerequisites, build and verification, with time for cleanup and a single JSON result on timeout or interruption.
+- Rebuild the sample from clean reactor outputs and keep diagnostic output on stderr so agents can read the JSON directly.
+
+### Documentation
+
+- Describe explicit skill invocation from a checkout or source ZIP, and document Gemini CLI project skill discovery and older-version setup. Gemini sign-in and demo execution are deferred for this release.
+
+### Upgrade
+
+- Use 0.2.3 for the Starter and any directly declared Core. The Java 17 baseline, Spring Boot compatibility and replay formats carry forward from 0.2.2. For rollback, restore 0.2.2 for both dependencies and rerun the LOCAL and REMOTE checks.
+
 ## 0.2.2 - 2026-12-19
 
 ### Added

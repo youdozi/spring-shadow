@@ -21,7 +21,7 @@ import xml.etree.ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
 SAMPLE = Path(__file__).resolve().parents[1]
-JAR = SAMPLE / "target/order-rest-sample-0.2.2.jar"
+JAR = SAMPLE / "target/order-rest-sample-0.2.3.jar"
 MATCH = "status=COMPARED final=MATCH steps=[member-discount=MATCH, shipping=MATCH]"
 MISMATCH = "status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shipping=MISMATCH]"
 TRANSPORT_FAILED = "status=REMOTE_TRANSPORT_FAILED final=- steps=[]"

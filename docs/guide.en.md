@@ -4,13 +4,13 @@
 
 ## Install
 
-Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. For a Spring Boot app, add Spring Shadow `0.2.2` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
+Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. For a Spring Boot app, add Spring Shadow `0.2.3` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.2.2</version>
+    <version>0.2.3</version>
 </dependency>
 ```
 
@@ -24,7 +24,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.2.2")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.2.3")
 }
 ```
 
@@ -36,23 +36,23 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.2.2'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.2.3'
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.2.2` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.2/shadow-spring-boot-starter-0.2.2.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.2/shadow-core-0.2.2.pom)
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.2.3` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.2.3/shadow-spring-boot-starter-0.2.3.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.2.3/shadow-core-0.2.3.pom)
 
 For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
 
 ## Upgrade and rollback
 
-Update the Maven or Gradle Starter dependency to `0.2.2`. If you also declare Core explicitly, use `0.2.2` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
+Update the Maven or Gradle Starter dependency to `0.2.3`. If you also declare Core explicitly, use `0.2.3` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
-To roll back from 0.2.2, restore 0.2.1 for both dependencies and rerun your LOCAL and REMOTE checks. For a rollback to 0.1.3, restore the previous runtime and configuration together. Central 0.1.3 requires Java 21 and was verified with Boot 4.2.0. If you migrated to Java 17 or Boot 3, restore the previous stack before running 0.1.3. For a rolling upgrade or rollback with external HTTP replay, follow [the peer compatibility checks below](#upgrade-and-rollback-across-replay-peers).
+To roll back from 0.2.3, restore 0.2.2 for both dependencies and rerun your LOCAL and REMOTE checks. For a rollback to 0.1.3, restore the previous runtime and configuration together. Central 0.1.3 requires Java 21 and was verified with Boot 4.2.0. If you migrated to Java 17 or Boot 3, restore the previous stack before running 0.1.3. For a rolling upgrade or rollback with external HTTP replay, follow [the peer compatibility checks below](#upgrade-and-rollback-across-replay-peers).
 
 ## Compatibility
 
-Spring Shadow 0.2.2 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
+Spring Shadow 0.2.3 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
 
 | Spring Boot | Tested JDK | Isolated consumer |
 | --- | --- | --- |
@@ -67,7 +67,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.2.2` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.2.3` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -175,7 +175,7 @@ The skill is included in the source checkout and release source ZIP. From the so
 
 From the Git checkout or extracted source ZIP root, run `gemini skills list`. Gemini CLI 0.74.1 discovers `spring-shadow` directly from `.agents/skills/` when workspace trust allows it and skills are enabled. Trust the folder through Gemini CLI only after reviewing the source. [Gemini CLI 0.74.1](https://github.com/google-gemini/gemini-cli/releases/tag/v0.74.1) · [Agent Skills](https://geminicli.com/docs/cli/skills/) · [Trusted folders](https://geminicli.com/docs/cli/trusted-folders/)
 
-Gemini CLI 0.26.0 looks for project skills in `.gemini/skills/`. Upgrading to the verified release enables direct discovery. To keep 0.26.0, optionally link the existing skill within this checkout or extracted ZIP on Linux, macOS or WSL. Run the following from its root. The command leaves an existing entry in place.
+Gemini CLI 0.26.0 looks for project skills in `.gemini/skills/`. Upgrade to 0.74.1 to use direct discovery. Gemini sign-in and demo execution were deferred for the Spring Shadow 0.2.3 release. To keep 0.26.0, optionally link the existing skill within this checkout or extracted ZIP on Linux, macOS or WSL. Run the following from its root. The command leaves an existing entry in place.
 
 ```sh
 test ! -L .gemini && test ! -L .gemini/skills &&
@@ -193,7 +193,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.2.jar
+java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -219,7 +219,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.2.2.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -243,7 +243,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.2.2.jar
+  jar=order-rest-sample/target/order-rest-sample-0.2.3.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -328,7 +328,7 @@ mvn -pl shadow-spring-boot-starter -am \
 
 ### Upgrade and rollback across replay peers
 
-Spring Shadow 0.2.2 keeps the replay formats used by 0.1.3. Replay v1 (integer), v2 (flat JSON object), v3 (nested JSON and arrays), and v4 (extended JSON with strings, decimals, or nullability) are wire formats selected from the recorded responses. The published `0.1.3` already supports v4.
+Spring Shadow 0.2.3 keeps the replay formats used by 0.1.3. Replay v1 (integer), v2 (flat JSON object), v3 (nested JSON and arrays), and v4 (extended JSON with strings, decimals, or nullability) are wire formats selected from the recorded responses. The published `0.1.3` already supports v4.
 
 From the source checkout, use JDK 21, Maven 3.9 or later, Python 3, and curl to run the compatibility check.
 
