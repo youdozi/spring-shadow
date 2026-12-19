@@ -3,6 +3,10 @@ package local.shadow.boot;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.util.Throwables.getStackTrace;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
@@ -62,6 +66,41 @@ class RemoteQuickstartTest {
     }
 
     @Test
+    void requiresExactlyOneMatchingCredentialOnRequestsAndConnectionChecks(@TempDir Path directory) throws Exception {
+        var reports = new LinkedBlockingQueue<Report>();
+        var configured = withContract(directory).withPropertyValues("shadow.remote-connection-preparation=true");
+        configured.withPropertyValues("shadow.role=TARGET", "shadow.target.api-key=" + token)
+                .withUserConfiguration(TargetOperation.class)
+                .run(target -> {
+                    int port = target.getBean(RemoteTarget.class).port();
+                    var source = configured.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=" + port,
+                                    "shadow.timeout=3s")
+                            .withBean(ReportCollector.class, () -> reports::add)
+                            .withUserConfiguration(SourceOperation.class);
+                    source.withPropertyValues("shadow.target.api-key=" + token).run(context -> compare(context, reports));
+                    source.withPropertyValues("shadow.target.token=" + token).run(context -> {
+                        assertThat(context.getBean(Calculation.class).operation().compare(100)).isEqualTo(90);
+                        assertThat(reports.poll(5, TimeUnit.SECONDS)).isNotNull()
+                                .extracting(Report::status).isEqualTo(Report.Status.REMOTE_AUTHENTICATION_FAILED);
+                    });
+                    var client = HttpClient.newHttpClient();
+                    for (String path : new String[] { RemoteWire.PATH, HttpConnectionPreparation.PATH }) {
+                        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + path))
+                                .method(path.equals(RemoteWire.PATH) ? "POST" : "HEAD", HttpRequest.BodyPublishers.noBody());
+                        assertThat(client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+                        request.header(RemoteCredential.API_KEY, "x".repeat(32));
+                        assertThat(client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+                        request.setHeader(RemoteCredential.API_KEY, token).header(RemoteCredential.API_KEY, token);
+                        var rejected = client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+                        assertThat(rejected.statusCode()).isEqualTo(403);
+                        assertThat(rejected.body()).isEmpty();
+                        request.setHeader(RemoteCredential.API_KEY, token).header("Authorization", "Bearer " + token);
+                        assertThat(client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+                    }
+                });
+    }
+
+    @Test
     void disabledAndLocalModesDoNotReadRemoteContractOrRequireCredentials() {
         remote.withPropertyValues("shadow.enabled=false", "shadow.role=SOURCE",
                         "shadow.contract-location=file:missing-quickstart.yml")
@@ -79,9 +118,9 @@ class RemoteQuickstartTest {
                 assertThat(context.getStartupFailure()).hasStackTraceContaining(
                         "REMOTE SOURCE requires shadow.target.port or shadow.target.url"));
         remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=18732").run(context ->
-                assertThat(context.getStartupFailure()).hasStackTraceContaining("Configure a dedicated shadow.target.token"));
+                assertThat(context.getStartupFailure()).hasStackTraceContaining("shadow.target.token or shadow.target.api-key"));
         remote.withPropertyValues("shadow.role=TARGET").run(context ->
-                assertThat(context.getStartupFailure()).hasStackTraceContaining("REMOTE TARGET requires shadow.target.token"));
+                assertThat(context.getStartupFailure()).hasStackTraceContaining("REMOTE TARGET requires a dedicated credential"));
         remote.withPropertyValues("shadow.role=TARGET", "shadow.target.token=" + token).run(context ->
                 assertThat(context.getStartupFailure()).hasStackTraceContaining("requires at least one RemoteTargetOperation bean"));
     }
@@ -108,6 +147,13 @@ class RemoteQuickstartTest {
                         "shadow.target.token=" + privateValue)
                 .run(context -> assertThat(getStackTrace(context.getStartupFailure()))
                         .contains("shadow.target.token").doesNotContain(privateValue));
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.token=" + token,
+                        "shadow.target.url=http://target:18732" + RemoteWire.PATH)
+                .run(context -> assertThat(context.getStartupFailure()).hasStackTraceContaining("loopback HTTP or HTTPS"));
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=18732",
+                        "shadow.target.token=" + token, "shadow.target.api-key=" + token)
+                .run(context -> assertThat(getStackTrace(context.getStartupFailure()))
+                        .contains("Configure exactly one").doesNotContain(token));
     }
 
     private ApplicationContextRunner withContract(Path directory) throws Exception {

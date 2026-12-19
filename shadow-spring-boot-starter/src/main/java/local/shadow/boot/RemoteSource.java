@@ -46,7 +46,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
     private volatile boolean closed;
     private final ThreadPoolExecutor httpIo;
     private final URI url;
-    private final String authorization;
+    private final RemoteCredential credential;
     private final boolean optimizeHead;
     private final boolean asyncHttp;
     private final List<String> expectedContract;
@@ -82,7 +82,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
         this.externalHttp = externalHttp;
         externalContract = external ? externalHttp.remoteIdentity() : null;
         url = external ? configuredUrl.resolve(RemoteWire.EXTERNAL_PATH) : configuredUrl;
-        authorization = target.authorization();
+        credential = target.credential();
         asyncHttp = properties.remoteAsyncHttp();
         prepareConnection = properties.remoteConnectionPreparation();
         preparationConnections = properties.remotePreparationConnections();
@@ -190,7 +190,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
             shadow.prestartRemoteWorkers();
         }
         if (prepareConnection && !registrations.isEmpty() && settings.sampleRate() > 0) {
-            preparation.start(client, url, settings.timeout(), preparationConnections, authorization);
+            preparation.start(client, url, settings.timeout(), preparationConnections, credential);
         }
     }
 
@@ -227,8 +227,8 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
 
     private HttpRequest.Builder requestBuilder(RemoteContract contract) {
         HttpRequest.Builder message = HttpRequest.newBuilder(url).timeout(settings.timeout())
-                .header("Content-Type", RemoteWire.CONTENT_TYPE)
-                .header("Authorization", authorization);
+                .header("Content-Type", RemoteWire.CONTENT_TYPE);
+        credential.apply(message);
         if (definition != null) {
             message.header(ShadowContract.HEADER, definition.identity());
         }
@@ -317,7 +317,11 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
         if (consent.statusCode() == 204 && contractHeadersMatch(consent)) {
             return null;
         }
-        Status status = consent.statusCode() == 412 ? Status.REMOTE_CONTRACT_MISMATCH : Status.REPLAY_CONTRACT_MISMATCH;
+        Status status = switch (consent.statusCode()) {
+            case 401, 403 -> Status.REMOTE_AUTHENTICATION_FAILED;
+            case 412 -> Status.REMOTE_CONTRACT_MISMATCH;
+            default -> Status.REPLAY_CONTRACT_MISMATCH;
+        };
         return new Reply(null, status, System.nanoTime() - start);
     }
 
@@ -346,6 +350,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
                 case 500 -> Status.CANDIDATE_FAILED;
                 case 503 -> Status.REMOTE_TRANSPORT_FAILED;
                 case 412 -> Status.REMOTE_CONTRACT_MISMATCH;
+                case 401, 403 -> Status.REMOTE_AUTHENTICATION_FAILED;
                 default -> Status.REMOTE_PROTOCOL_FAILED;
             };
             return new Reply(null, status, nanos);

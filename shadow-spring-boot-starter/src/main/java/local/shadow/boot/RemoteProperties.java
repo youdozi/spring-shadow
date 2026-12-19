@@ -1,5 +1,6 @@
 package local.shadow.boot;
 
+import java.net.InetSocketAddress;
 import java.net.URI;
 
 import org.springframework.beans.propertyeditors.URIEditor;
@@ -18,12 +19,13 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
 
     enum Role { SOURCE, TARGET }
 
-    record Target(URI url, int port, String token, int replayCapacity) {
+    record Target(URI url, int port, String token, int replayCapacity, String apiKey, String bindAddress, boolean tls) {
         // Bind the URL as text so a malformed value never appears in a conversion error.
         @ConstructorBinding
         Target(String url, String token, @DefaultValue("0") int port,
-               @DefaultValue("32768") int replayCapacity) {
-            this(parseUrl(url), port, token, replayCapacity);
+               @DefaultValue("32768") int replayCapacity, String apiKey,
+               @DefaultValue("127.0.0.1") String bindAddress, @DefaultValue("false") boolean tls) {
+            this(parseUrl(url), port, token, replayCapacity, apiKey, bindAddress, tls);
         }
 
         Target {
@@ -45,12 +47,29 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
             }
         }
 
-        String authorization() {
-            if (token == null || !token.matches("[A-Za-z0-9_-]{32,128}")) {
+        RemoteCredential credential() {
+            if ((token == null) == (apiKey == null)) {
                 throw new IllegalArgumentException(
-                        "Configure a dedicated shadow.target.token (32..128 ASCII letters, digits, underscores or hyphens)");
+                        "Configure exactly one dedicated shadow.target.token or shadow.target.api-key");
             }
-            return "Bearer " + token;
+            String secret = token == null ? apiKey : token;
+            if (!secret.matches("[A-Za-z0-9_-]{32,128}")) {
+                throw new IllegalArgumentException(
+                        "shadow.target.token or shadow.target.api-key must be 32..128 ASCII letters, digits, underscores or hyphens");
+            }
+            return token == null ? new RemoteCredential(RemoteCredential.API_KEY, secret)
+                    : new RemoteCredential("Authorization", "Bearer " + secret);
+        }
+
+        InetSocketAddress listener() {
+            if (!tls && !"127.0.0.1".equals(bindAddress)) {
+                throw new IllegalArgumentException("A non-default shadow.target.bind-address requires shadow.target.tls=true");
+            }
+            var listener = new InetSocketAddress(bindAddress, port);
+            if (listener.isUnresolved()) {
+                throw new IllegalArgumentException("Invalid shadow.target.bind-address");
+            }
+            return listener;
         }
 
         URI sourceUrl() {
@@ -60,11 +79,13 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
                 }
                 return URI.create("http://127.0.0.1:" + port + RemoteWire.PATH);
             }
-            if (!"http".equals(url.getScheme()) || !"127.0.0.1".equals(url.getHost())
-                    || url.getPort() < 1 || url.getPort() > 65535 || url.getRawUserInfo() != null
+            boolean localHttp = "http".equals(url.getScheme()) && "127.0.0.1".equals(url.getHost()) && url.getPort() > 0;
+            boolean https = "https".equals(url.getScheme()) && url.getPort() != 0;
+            if ((!localHttp && !https) || url.getHost() == null
+                    || url.getPort() > 65535 || url.getRawUserInfo() != null
                     || !RemoteWire.PATH.equals(url.getRawPath()) || url.getRawQuery() != null
                     || url.getRawFragment() != null) {
-                throw new IllegalArgumentException("Configure shadow.target.url as http://127.0.0.1:<port>" + RemoteWire.PATH);
+                throw new IllegalArgumentException("Configure shadow.target.url as loopback HTTP or HTTPS with path " + RemoteWire.PATH);
             }
             return url;
         }
@@ -87,8 +108,8 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
     Target requiredTarget() {
         if (target == null) {
             throw new IllegalArgumentException(role == Role.SOURCE
-                    ? "REMOTE SOURCE requires shadow.target.token and shadow.target.port or shadow.target.url"
-                    : "REMOTE TARGET requires shadow.target.token");
+                    ? "REMOTE SOURCE requires a dedicated credential and shadow.target.port or shadow.target.url"
+                    : "REMOTE TARGET requires a dedicated credential");
         }
         return target;
     }
