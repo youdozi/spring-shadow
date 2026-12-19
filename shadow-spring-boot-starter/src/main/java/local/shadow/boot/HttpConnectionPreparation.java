@@ -70,7 +70,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
             HttpRequest head = request.build();
             if (connections == 1) {
                 attempts++;
-                status = compatible(client.send(head, HttpResponse.BodyHandlers.discarding()));
+                status = compatible(client.send(head, HttpResponse.BodyHandlers.discarding()), credential != null);
             } else {
                 for (int i = 0; i < connections; i++) {
                     if (Thread.currentThread().isInterrupted()) {
@@ -86,7 +86,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
                 status = Status.SUCCEEDED;
                 for (var response : batch) {
                     Status outcome = compatible(response.get(Math.max(0, budget.toNanos() - (System.nanoTime() - start)),
-                            TimeUnit.NANOSECONDS));
+                            TimeUnit.NANOSECONDS), credential != null);
                     if (outcome != Status.SUCCEEDED) {
                         status = outcome;
                         break;
@@ -115,8 +115,8 @@ public final class HttpConnectionPreparation implements AutoCloseable {
         }
     }
 
-    private static Status compatible(HttpResponse<?> response) {
-        if (response.statusCode() == 401 || response.statusCode() == 403) {
+    private static Status compatible(HttpResponse<?> response, boolean authenticated) {
+        if (authenticated && (response.statusCode() == 401 || response.statusCode() == 403)) {
             return Status.AUTHENTICATION_FAILED;
         }
         return response.statusCode() == 204 && response.headers().allValues(HEADER).equals(List.of("1"))
