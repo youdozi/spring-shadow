@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from zipfile import ZipFile
 
@@ -17,6 +18,7 @@ MODULES = ("shadow-core", "shadow-spring-boot-starter")
 CENTRAL = "https://repo.maven.apache.org/maven2"
 PLUGIN_PORTAL = "https://plugins.gradle.org/m2"
 PLUGIN_RETRY_DELAYS = (5, 15)
+REFERENCE_RETRY_DELAYS = (5, 15)
 GRADLE = {
     "3": ("8.14.6", "7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24"),
     "4": ("9.9.4", "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"),
@@ -167,6 +169,21 @@ def install_public_maven_app(app, cache, global_settings, central_settings):
                       f"-Dmaven.repo.local={cache}", "install"], app, env=env)
 
 
+def download_central_reference(url):
+    for delay in (*REFERENCE_RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                if response.geturl() != url or response.status != 200:
+                    raise AssertionError(f"Expected HTTP 200 directly from {url}")
+                return response.read()
+        except urllib.error.HTTPError as failure:
+            if failure.code != 429 or failure.geturl() != url or delay is None:
+                raise
+            failure.close()
+            print(f"Central reference HTTP 429: waiting {delay}s before retrying {url}", flush=True)
+            time.sleep(delay)
+
+
 def published_artifacts(version, directory):
     files = {}
     directory.mkdir()
@@ -175,10 +192,7 @@ def published_artifacts(version, directory):
             filename = f"{module}-{version}.{extension}"
             url = f"{CENTRAL}/{GROUP.replace('.', '/')}/{module}/{version}/{filename}"
             target = directory / filename
-            with urllib.request.urlopen(url, timeout=30) as response:
-                if response.geturl() != url or response.status != 200:
-                    raise AssertionError(f"Expected HTTP 200 directly from {url}")
-                target.write_bytes(response.read())
+            target.write_bytes(download_central_reference(url))
             files[(module, extension)] = (url, target)
     return files
 

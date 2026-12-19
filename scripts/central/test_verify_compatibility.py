@@ -5,8 +5,9 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from urllib.error import HTTPError, URLError
 from contextlib import redirect_stdout
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 
 spec = importlib.util.spec_from_file_location(
@@ -84,6 +85,40 @@ class GradlePluginRetryTests(unittest.TestCase):
             compatibility.run_build(["gradle", "bootJar"], Path("."))
         self.run.assert_called_once()
         self.sleep.assert_not_called()
+
+
+class CentralReferenceRetryTests(unittest.TestCase):
+    def test_retries_each_reference_pom_or_jar(self):
+        for extension in ("pom", "jar"):
+            with self.subTest(extension=extension), redirect_stdout(io.StringIO()):
+                url = f"{compatibility.CENTRAL}/io/github/youdozi/shadow-core/0.2.3/shadow-core-0.2.3.{extension}"
+                response = MagicMock(status=200)
+                response.__enter__.return_value = response
+                response.geturl.return_value = url
+                response.read.return_value = b"reference"
+                failures = [HTTPError(url, 429, "Too Many Requests", None, None) for _ in range(2)]
+                with patch.object(compatibility.urllib.request, "urlopen", side_effect=[*failures, response]) as open_url, \
+                        patch.object(compatibility.time, "sleep") as sleep:
+                    self.assertEqual(compatibility.download_central_reference(url), b"reference")
+                self.assertEqual(open_url.call_args_list, [call(url, timeout=30)] * 3)
+                self.assertEqual(sleep.call_args_list, [call(5), call(15)])
+
+    def test_exhausted_or_unrelated_errors_preserve_original_failure(self):
+        url = f"{compatibility.CENTRAL}/reference.pom"
+        for failure, waits in (
+            (HTTPError(url, 429, "Too Many Requests", None, None), [call(5), call(15)]),
+            (HTTPError(url, 404, "Not found", None, None), []),
+            (HTTPError("https://redirect.example/reference.pom", 429, "Too Many Requests", None, None), []),
+            (URLError("connection refused"), []),
+        ):
+            with self.subTest(failure=failure), redirect_stdout(io.StringIO()), \
+                    patch.object(compatibility.urllib.request, "urlopen", side_effect=failure) as open_url, \
+                    patch.object(compatibility.time, "sleep") as sleep:
+                with self.assertRaises(type(failure)) as caught:
+                    compatibility.download_central_reference(url)
+                self.assertIs(caught.exception, failure)
+                self.assertEqual(open_url.call_count, len(waits) + 1)
+                self.assertEqual(sleep.call_args_list, waits)
 
 
 class CentralDownloadTests(unittest.TestCase):
