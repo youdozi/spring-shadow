@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import signal
 import subprocess
 import tempfile
@@ -13,13 +15,55 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / "scripts/ShadowLoad.java"
 CONTRACT = ROOT / "scripts/shadow-load-contract.yml"
+CENTRAL = "https://repo.maven.apache.org/maven2"
+CENTRAL_BOOT = "3.5.16"
 
 
-def run(command, cwd, env):
+def central_classpath(work, version, env):
+    (work / "global.xml").write_text("<settings/>", encoding="utf-8")
+    (work / "central.xml").write_text(f"""<settings><mirrors><mirror>
+      <id>public-central</id><url>{CENTRAL}</url><mirrorOf>*</mirrorOf>
+    </mirror></mirrors></settings>""", encoding="utf-8")
+    (work / "pom.xml").write_text(f"""<project>
+      <modelVersion>4.0.0</modelVersion>
+      <groupId>local.verification</groupId><artifactId>shadow-load</artifactId><version>1</version>
+      <dependencyManagement><dependencies><dependency>
+        <groupId>org.springframework.boot</groupId><artifactId>spring-boot-dependencies</artifactId>
+        <version>{CENTRAL_BOOT}</version><type>pom</type><scope>import</scope>
+      </dependency></dependencies></dependencyManagement>
+      <dependencies>
+        <dependency>
+          <groupId>io.github.youdozi</groupId><artifactId>shadow-spring-boot-starter</artifactId><version>{version}</version>
+        </dependency>
+        <dependency>
+          <groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-actuator</artifactId>
+        </dependency>
+      </dependencies>
+    </project>""", encoding="utf-8")
+    maven_env = {key: value for key, value in env.items() if not key.startswith("MAVEN_")}
+    maven_env["MAVEN_SKIP_RC"] = "true"
+    subprocess.run(["mvn", "-B", "-ntp", "-C", "-gs", "global.xml", "-s", "central.xml",
+                    f"-Dmaven.repo.local={work / 'repository'}", f"-Duser.home={work}",
+                    "-Dmaven.user.conf=" + str(work),
+                    "org.apache.maven.plugins:maven-dependency-plugin:3.8.1:copy-dependencies",
+                    "-DincludeScope=runtime", "-DoutputDirectory=lib"],
+                   cwd=work, env=maven_env, check=True, timeout=360)
+    libraries = sorted((work / "lib").glob("*.jar"))
+    artifacts = [jar for jar in libraries if jar.name.startswith(("shadow-core-", "shadow-spring-boot-starter-"))]
+    expected = {f"{module}-{version}.jar" for module in ("shadow-core", "shadow-spring-boot-starter")}
+    if {jar.name for jar in artifacts} != expected:
+        raise RuntimeError("The isolated classpath did not contain exactly the requested release")
+    return os.pathsep.join(map(str, [work / "classes", *libraries])), {
+        "origin": "maven-central", "repository": CENTRAL, "shadow_version": version, "spring_boot": CENTRAL_BOOT,
+        "sha256": {jar.name: hashlib.sha256(jar.read_bytes()).hexdigest() for jar in artifacts},
+    }
+
+
+def run(command, cwd, env, timeout=65):
     process = subprocess.Popen(command, cwd=cwd, env=env, start_new_session=True,
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     try:
-        return process.communicate(timeout=65) + (process.returncode,)
+        return process.communicate(timeout=timeout) + (process.returncode,)
     except BaseException:
         try:
             os.killpg(process.pid, signal.SIGTERM)
@@ -314,6 +358,7 @@ def main():
     parser = argparse.ArgumentParser(description="Run the bounded loopback-only synthetic Shadow load test.")
     parser.add_argument("--out", type=Path, required=True, help="JSON result file")
     parser.add_argument("--quick", action="store_true", help="Short run covering all modes and stress/recovery")
+    parser.add_argument("--central", metavar="VERSION", help="Use only public Maven Central artifacts in a fresh cache")
     parser.add_argument("--breaker", action="store_true", help="Compare breaker OFF and ON with continuous phases")
     parser.add_argument("--adaptive", action="store_true", help="Compare fixed and adaptive sampling with continuous phases")
     parser.add_argument("--delivery", action="store_true", help="Exercise paused and sustained ReportCollector delivery")
@@ -327,8 +372,10 @@ def main():
         parser.error("--adaptive requires 1–5 repeats and cannot be combined with --quick or --breaker")
     if not args.delivery and (args.delivery_baseline or args.delivery_case):
         parser.error("--delivery-baseline and --delivery-case require --delivery")
-    jars = list((ROOT / "order-sample/target").glob("order-sample-*.jar"))
-    if len(jars) != 1:
+    if args.central and (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.central) or args.delivery):
+        parser.error("--central requires a public X.Y.Z release and does not support --delivery")
+    jars = [] if args.central else list((ROOT / "order-sample/target").glob("order-sample-*.jar"))
+    if not args.central and len(jars) != 1:
         parser.error("Build the project first with mvn clean verify")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     results = []
@@ -370,13 +417,18 @@ def main():
         }
     with tempfile.TemporaryDirectory(prefix="shadow-load-classes-") as temporary:
         temp = Path(temporary)
-        with zipfile.ZipFile(jars[0]) as jar:
-            for member in jar.namelist():
-                if member.startswith(("BOOT-INF/classes/", "BOOT-INF/lib/")):
-                    jar.extract(member, temp)
-        classpath = os.pathsep.join(str(temp / entry) for entry in ("classes", "BOOT-INF/classes", "BOOT-INF/lib/*"))
+        if args.central:
+            classpath, settings["artifacts"] = central_classpath(temp, args.central, env)
+        else:
+            with zipfile.ZipFile(jars[0]) as jar:
+                for member in jar.namelist():
+                    if member.startswith(("BOOT-INF/classes/", "BOOT-INF/lib/")):
+                        jar.extract(member, temp)
+            classpath = os.pathsep.join(str(temp / entry) for entry in ("classes", "BOOT-INF/classes", "BOOT-INF/lib/*"))
+            settings["artifacts"] = {"origin": "local-reactor", "sample_jar": jars[0].name,
+                                     "sha256": hashlib.sha256(jars[0].read_bytes()).hexdigest()}
         subprocess.run(["javac", "-cp", classpath, "-d", str(temp / "classes"), str(SOURCE)],
-                       cwd=temp, env=env, check=True, timeout=30)
+                       cwd=temp, env=env, check=True, timeout=120)
         plans = ([(repeat, profile, ("remote",)) for repeat in range(1, args.repeats + 1)
                   for profile in ("breaker-off", "breaker-on")] if args.breaker
                  else [(1, profile, ("off", "local", "remote")) for profile in ("normal", "stress")])
@@ -394,7 +446,7 @@ def main():
                 if args.quick:
                     command.append("quick")
                 print(f"Running {mode} {profile}", flush=True)
-                stdout, stderr, status = run(command, temp, env)
+                stdout, stderr, status = run(command, temp, env, timeout=180 if args.central else 65)
                 if stderr:
                     print(stderr, end="")
                 stage = list(rows(stdout))
