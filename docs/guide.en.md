@@ -163,7 +163,7 @@ python3 order-rest-sample/scripts/verify-http.py --demo --check --json
 python3 order-rest-sample/scripts/verify-http.py --demo --json
 ```
 
-The first command checks tool versions. The second builds the Boot 3 order sample, verifies synthetic orders over loopback and stops the JVMs it started. The Maven build has a 300-second limit and HTTP verification has a 180-second limit. Maven recreates the participating modules' `target/` directories. Use a separate checkout for concurrent builds. No external AI service or key is required.
+The first command checks tool versions. The second builds the Boot 3 order sample, verifies synthetic orders over loopback and stops the JVMs it started. The demo allows 240 seconds for prerequisites, build and verification combined, plus process cleanup. If a shell tool needs a timeout, allow 270 seconds so the verifier can return its JSON result. Run the demo directly once and use its JSON for your report. Maven recreates the participating modules' `target/` directories. Use a separate checkout for concurrent builds. No external AI service or key is required.
 
 With `--json`, stdout is a single JSON object and progress goes to stderr. Read `schema_version`, `status`, `stage`, `exit_code`, `versions`, `checks` and `next_action`. Unfinished check groups are `null`. The checks confirm three LOCAL matches, one REMOTE match, one deliberate shipping mismatch per mode and ten HTTP 400 responses per mode. REMOTE also confirms that the original order response survives TARGET shutdown and `expected_remote_transport_failed` is one.
 

@@ -163,7 +163,7 @@ python3 order-rest-sample/scripts/verify-http.py --demo --check --json
 python3 order-rest-sample/scripts/verify-http.py --demo --json
 ```
 
-첫 명령은 도구와 버전만 확인합니다. 둘째 명령은 Boot 3 주문 예제를 빌드하고 loopback에서 합성 주문을 검증한 뒤 실행한 JVM을 종료합니다. Maven 빌드는 300초, HTTP 검증 전체는 180초로 제한합니다. Maven이 사용하는 모듈의 `target/`이 다시 생성되므로 같은 체크아웃에서 빌드를 동시에 실행할 때는 별도 체크아웃을 사용하세요. 외부 AI 서비스와 키는 필요 없습니다.
+첫 명령은 도구와 버전만 확인합니다. 둘째 명령은 Boot 3 주문 예제를 빌드하고 loopback에서 합성 주문을 검증한 뒤 실행한 JVM을 종료합니다. 사전 점검부터 빌드와 HTTP 검증까지 240초로 제한하고, 이후 프로세스를 정리합니다. 셸 도구에 제한시간을 설정한다면 JSON 결과를 받을 수 있게 270초를 주세요. 실행 요청에는 데모 명령을 직접 한 번 실행한 뒤 JSON으로 결과를 확인합니다. Maven이 사용하는 모듈의 `target/`이 다시 생성되므로 같은 체크아웃에서 빌드를 동시에 실행할 때는 별도 체크아웃을 사용하세요. 외부 AI 서비스와 키는 필요 없습니다.
 
 `--json`의 stdout은 단일 JSON 객체이며 진행 메시지는 stderr로 나갑니다. `schema_version`, `status`, `stage`, `exit_code`, `versions`, `checks`, `next_action`을 확인합니다. 완료되지 않은 검증 그룹은 `null`입니다. `checks`는 LOCAL 일치 3건, REMOTE 일치 1건, 각 모드에서 의도한 배송비 불일치 1건과 잘못된 요청의 HTTP 400 응답 10건을 확인합니다. REMOTE에서는 TARGET을 종료한 뒤에도 원래 주문 응답을 유지하며 `expected_remote_transport_failed`가 1건입니다.
 

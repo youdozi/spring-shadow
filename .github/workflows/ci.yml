@@ -83,6 +83,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "ORDER_JAVA_17=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
+          python3 order-rest-sample/scripts/test_verify_http.py
           python3 order-rest-sample/scripts/verify-http.py --demo --json > "$RUNNER_TEMP/shadow-demo.json"
           code=0
           JAVA_HOME="$RUNNER_TEMP/missing-jdk" python3 order-rest-sample/scripts/verify-http.py \
