@@ -200,7 +200,8 @@ jobs:
 
       - name: Verify the Boot 4 order REST application on JDK 25
         run: |
-          python3 order-rest-sample/scripts/verify-http.py +            --java "$JAVA_HOME/bin/java" --java-major 25 --boot 4.2.0
+          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -pl order-rest-sample -am -DskipTests clean package
+          python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 25 --boot 4.2.0
 
       - name: Verify Gradle consumer on JDK 25
         run: |
