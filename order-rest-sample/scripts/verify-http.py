@@ -27,6 +27,7 @@ MISMATCH = "status=COMPARED final=MISMATCH steps=[member-discount=MATCH, shippin
 TRANSPORT_FAILED = "status=REMOTE_TRANSPORT_FAILED final=- steps=[]"
 HTTP = build_opener(ProxyHandler({}))
 JVM_OPTIONS = ("JAVA_TOOL_OPTIONS", "JDK_JAVA_OPTIONS", "_JAVA_OPTIONS")
+DEMO_TIMEOUT = 240
 
 
 @dataclass(frozen=True)
@@ -94,9 +95,10 @@ def start(jar, log, *options, token=None, runtime=None):
         env["SHADOW_TARGET_TOKEN"] = token
     with log.open("w") as output:
         java = runtime.java if runtime else "java"
-        process = subprocess.Popen([java, "-jar", str(jar), *options],
+        jvm_args = [f"-Djava.io.tmpdir={log.parent}"] if isolated else []
+        process = subprocess.Popen([java, *jvm_args, "-jar", str(jar), *options],
                                    cwd=log.parent if isolated else None, env=env, stdin=subprocess.DEVNULL,
-                                   stdout=output, stderr=subprocess.STDOUT)
+                                   stdout=output, stderr=subprocess.STDOUT, start_new_session=isolated)
         try:
             try:
                 wait_for(process, log, "Started OrderRestApplication")
@@ -106,7 +108,9 @@ def start(jar, log, *options, token=None, runtime=None):
                 verify_runtime(runtime, process, log)
             yield process
         finally:
-            if process.poll() is None:
+            if isolated:
+                stop_demo_process(process, grace=5)
+            elif process.poll() is None:
                 process.terminate()
                 try:
                     process.wait(timeout=12)
@@ -300,23 +304,39 @@ class DemoFailure(Exception):
         self.action = action
 
 
-def demo_command(command, env, timeout, capture=False):
-    with subprocess.Popen(command, cwd=SAMPLE.parent, env=env, stdin=subprocess.DEVNULL,
-                          stdout=subprocess.PIPE if capture else subprocess.DEVNULL,
-                          stderr=subprocess.STDOUT, text=True, errors="replace",
-                          start_new_session=True) as process:
-        try:
-            output, _ = process.communicate(timeout=timeout)
-        except BaseException:
+def stop_demo_process(process, grace=0):
+    try:
+        if grace and process.poll() is None:
+            process.terminate()
             try:
-                os.killpg(process.pid, signal.SIGKILL)
-            except ProcessLookupError:
+                process.wait(timeout=grace)
+            except subprocess.TimeoutExpired:
                 pass
-            process.wait(timeout=5)
-            raise
-        if process.returncode:
+    finally:
+        # The group can still contain descendants after its leader exits.
+        try:
+            os.killpg(process.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        process.wait(timeout=5)
+
+
+def demo_command(command, env, timeout=None, output=subprocess.DEVNULL):
+    process = subprocess.Popen(command, cwd=SAMPLE.parent, env=env, stdin=subprocess.DEVNULL,
+                               stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
+    try:
+        if process.wait(timeout=timeout):
             raise subprocess.CalledProcessError(process.returncode, command)
-        return output or ""
+    finally:
+        stop_demo_process(process)
+
+
+def tool_version(command, env):
+    # A launcher can exit while a descendant still owns its stdout.
+    with tempfile.TemporaryFile() as output:
+        demo_command(command, env, 10, output=output)
+        output.seek(0)
+        return output.read(64 * 1024).decode(errors="replace")
 
 
 def demo_tools(versions, env):
@@ -331,14 +351,14 @@ def demo_tools(versions, env):
     home = env.get("JAVA_HOME")
     java = Path(home) / "bin/java" if home else shutil.which("java")
     try:
-        output = demo_command([java, "-XshowSettings:properties", "-version"], env, 10, capture=True) if java else ""
+        output = tool_version([java, "-XshowSettings:properties", "-version"], env) if java else ""
         java_home = re.search(r"^\s*java.home = (.+)$", output, re.MULTILINE)
         java_version = re.search(r"^\s*java.version = ([\w.+-]+)$", output, re.MULTILINE)
         if not java_home or not java_version:
             raise unavailable("Install JDK 17 and set JAVA_HOME to that JDK.")
         versions["java"] = java_version[1]
         jdk = Path(java_home[1])
-        version = demo_command([jdk / "bin/javac", "-version"], env, 10, capture=True)
+        version = tool_version([jdk / "bin/javac", "-version"], env)
         if versions["java"].split(".")[0] != "17" or not re.search(r"^javac 17(?:[.\s]|$)", version, re.MULTILINE):
             raise unavailable("Set JAVA_HOME to a full JDK 17 and retry.")
     except (OSError, subprocess.CalledProcessError):
@@ -347,7 +367,7 @@ def demo_tools(versions, env):
     env["JAVA_HOME"] = str(jdk)
     maven = shutil.which("mvn")
     try:
-        output = demo_command([maven, "--version"], env, 10, capture=True) if maven else ""
+        output = tool_version([maven, "--version"], env) if maven else ""
     except (OSError, subprocess.CalledProcessError):
         raise unavailable("Check that mvn runs with the selected JDK 17.") from None
     version = re.search(r"Apache Maven (\d+)\.(\d+)([\w.+-]*)", output)
@@ -361,7 +381,7 @@ def demo_tools(versions, env):
 
 
 def demo_timeout(_signal, _frame):
-    raise subprocess.TimeoutExpired("order REST verification", 180)
+    raise subprocess.TimeoutExpired("order REST demo", DEMO_TIMEOUT)
 
 
 def demo(argv):
@@ -377,7 +397,11 @@ def demo(argv):
         "checks": {"local": None, "disabled": None, "remote": None}, "next_action": None,
     }
     next_step = "Run with --demo --help for supported options."
+    previous_alarm = None
     try:
+        if hasattr(signal, "SIGALRM"):
+            previous_alarm = signal.signal(signal.SIGALRM, demo_timeout)
+            signal.alarm(DEMO_TIMEOUT)
         args, unknown = parser.parse_known_args(argv)
         if unknown:
             raise DemoFailure(2, "usage_error", next_step)
@@ -401,7 +425,7 @@ def demo(argv):
                              "-am -DskipTests clean package locally for build details.")
                 print("Building the order REST sample", file=sys.stderr, flush=True)
                 demo_command([maven, "--batch-mode", "--no-transfer-progress", "-Porder-rest-boot3",
-                              "-pl", "order-rest-sample", "-am", "-DskipTests", "clean", "package"], env, 300)
+                              "-pl", "order-rest-sample", "-am", "-DskipTests", "clean", "package"], env)
                 result["stage"] = "verify"
                 next_step = ("Check the packaged runtime, order comparison logs and loopback port availability "
                              "with the standalone verifier in a diagnostic run.")
@@ -410,14 +434,9 @@ def demo(argv):
                 runtime = Runtime(jar, java, boot, 17, isolated=True)
                 print("Verifying LOCAL and REMOTE order scenarios", file=sys.stderr, flush=True)
                 with tempfile.TemporaryDirectory(prefix="order-rest-demo-") as temporary:
-                    signal.signal(signal.SIGALRM, demo_timeout)
-                    signal.alarm(180)
-                    try:
-                        with redirect_stdout(sys.stderr):
-                            verify_jar(runtime)
-                            verify(jar, Path(temporary), runtime, result["checks"])
-                    finally:
-                        signal.alarm(0)
+                    with redirect_stdout(sys.stderr):
+                        verify_jar(runtime)
+                        verify(jar, Path(temporary), runtime, result["checks"])
                 result["stage"] = "complete"
     except DemoFailure as error:
         result.update(status=error.status, exit_code=error.code, next_action=error.action)
@@ -436,8 +455,13 @@ def demo(argv):
     except (OSError, StartupFailure, BadZipFile, ET.ParseError):
         result.update(status="execution_failed", exit_code=6, next_action=next_step)
 
+    finally:
+        if hasattr(signal, "SIGALRM"):
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous_alarm)
+
     if "--json" in argv:
-        print(json.dumps(result))
+        print(json.dumps(result), flush=True)
     elif result["status"] != "help":
         print(f'{result["status"]} ({result["stage"]}): {result["versions"]}', file=sys.stderr)
         if result["next_action"]:
