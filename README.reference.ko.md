@@ -4,13 +4,13 @@
 
 ```sh
 mvn clean verify
-java -jar order-sample/target/order-sample-0.5.0-SNAPSHOT.jar
-java -jar order-sample/target/order-sample-0.5.0-SNAPSHOT.jar --shadow.enabled=false
+java -jar order-sample/target/order-sample-0.5.0.jar
+java -jar order-sample/target/order-sample-0.5.0.jar --shadow.enabled=false
 ```
 
 ## LOCAL 빠른 시작
 
-애플리케이션에 Maven Central의 `io.github.youdozi:shadow-spring-boot-starter:0.4.0`을 추가하고 `shadow.enabled=true`를 설정합니다. 기본 모드는 LOCAL이며 최종값을 비교합니다. `Shadow`를 주입받아 원본과 후보를 넘기면 원본 반환값은 즉시 호출자에게 전달되고, 후보와 보고 수집은 비동기로 진행됩니다. 기본 로그에서 `shadow status=COMPARED`와 `mismatches`를 확인할 수 있습니다. 별도 비교기나 수집기 빈은 필요하지 않습니다.
+애플리케이션에 Maven Central의 `io.github.youdozi:shadow-spring-boot-starter:0.5.0`을 추가하고 `shadow.enabled=true`를 설정합니다. 기본 모드는 LOCAL이며 최종값을 비교합니다. `Shadow`를 주입받아 원본과 후보를 넘기면 원본 반환값은 즉시 호출자에게 전달되고, 후보와 보고 수집은 비동기로 진행됩니다. 기본 로그에서 `shadow status=COMPARED`와 `mismatches`를 확인할 수 있습니다. 별도 비교기나 수집기 빈은 필요하지 않습니다.
 
 프로젝트 루트에서 `mvn clean verify` 후 아래 코드를 `LocalQuickstart.java`로 저장해 실행할 수 있습니다.
 
@@ -43,7 +43,7 @@ class LocalQuickstart {
 
 ```sh
 quickstart_libs=$(mktemp -d)
-unzip -q order-sample/target/order-sample-0.5.0-SNAPSHOT.jar 'BOOT-INF/lib/*' -d "$quickstart_libs"
+unzip -q order-sample/target/order-sample-0.5.0.jar 'BOOT-INF/lib/*' -d "$quickstart_libs"
 java -cp "$quickstart_libs/BOOT-INF/lib/*" LocalQuickstart.java --shadow.enabled=true
 ```
 
@@ -151,7 +151,7 @@ methodBindings:
 
 ```sh
 mvn clean verify
-java -jar order-sample/target/order-sample-0.5.0-SNAPSHOT.jar \
+java -jar order-sample/target/order-sample-0.5.0.jar \
   --shadow.contract-location=file:config/synthetic-local-order-shadow.yml
 python3 scripts/verify-local-shadow.py
 ```
@@ -504,7 +504,7 @@ return remoteSource.register(contract, this::projectFields,
 `new Shadow.Sampling(null, observer)`는 기본 확률을 사용하면서 표집 결정을 관측합니다. 콜백은 AS-IS 직전에 동기 실행되며 요청 확률, 적용된 고정 확률, `admission`을 받습니다. 비활성과 잘못된 값의 적용 확률은 0입니다. `ADAPTIVE_SKIP`은 고정 추첨을 통과한 뒤 후보 실행기 여유가 부족했던 경우이며, `REPORT_CAPACITY_SKIP`은 보고 용량에 여유가 없는 경우입니다. `SELECTED` 뒤에는 비교 완료, 시간 초과, 차단 등이 발생할 수 있어 종결은 `ReportCollector` 또는 `shadow.outcomes`를 확인합니다. 비율과 요청·추적 ID는 메트릭 태그에 사용하지 않습니다.
 
 ```sh
-java -jar order-sample/target/order-sample-0.5.0-SNAPSHOT.jar --sample.sampling-demo=true
+java -jar order-sample/target/order-sample-0.5.0.jar --sample.sampling-demo=true
 ```
 
 위 LOCAL 예제와 기존 REMOTE 검증 스크립트의 `POST /demo/sampling`은 합성 주문에 0.0, 0.1, 0.5, 1.0을 차례대로 넣습니다. 중간 두 확률의 선택 결과는 실행마다 달라질 수 있습니다.
