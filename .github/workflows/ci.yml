@@ -1,218 +1,42 @@
 name: CI
-run-name: ${{ inputs.recovery_sha && format('Main CI recovery for {0}', inputs.recovery_sha) || github.event.pull_request.title || github.event.head_commit.message || 'CI' }}
+run-name: Isolated Maven Central workload for Spring Shadow 0.6.0
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
-    inputs:
-      recovery_sha:
-        description: Expected main commit for auto-merge recovery
-        type: string
 
 permissions:
   contents: read
 
-concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.recovery_sha && github.run_id || '' }}
-  cancel-in-progress: true
-
 jobs:
-  regression:
-    name: Regression tests
+  public-load:
+    if: github.repository == 'youdozi/spring-shadow' && github.ref == 'refs/heads/verify/060-public-load' && github.actor == 'youdozi'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 20
     steps:
-      - name: Verify recovery dispatch targets the exact main commit
-        if: github.event_name == 'workflow_dispatch' && inputs.recovery_sha != ''
-        env:
-          RECOVERY_SHA: ${{ inputs.recovery_sha }}
-        run: |
-          if [[ "$GITHUB_ACTOR_ID" != 41898282 || "$GITHUB_REF" != refs/heads/main || "$GITHUB_SHA" != "$RECOVERY_SHA" ]]; then
-            echo "::error::Recovery CI requires a GitHub Actions dispatch for the expected main commit."
-            exit 1
-          fi
-
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          fetch-depth: 2
           persist-credentials: false
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Python 3.13
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-
-      - name: Verify Java 17 libraries and Spring Boot 3 consumers
-        run: |
-          set -euo pipefail
-          source="$RUNNER_TEMP/shadow-central-source"
-          bundle="$RUNNER_TEMP/shadow-compatibility.zip"
-          mkdir "$source"
-          git archive HEAD | tar -xf - -C "$source"
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          (
-            cd "$source"
-            python3 scripts/central/bundle.py prepare "$version"
-            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-              -Pcentral-release -pl shadow-core,shadow-spring-boot-starter -am clean verify
-            python3 scripts/central/bundle.py stage "$version" "$bundle"
-          )
-          python3 scripts/verify-compatibility.py "$bundle" --shadow-version "$version" \
-            --annotations --maven-settings .github/maven-settings.xml --boot 3.0.0 --boot 3.5.16
-          echo "SHADOW_COMPAT_VERSION=$version" >> "$GITHUB_ENV"
-
-      - name: Verify Gradle consumers on JDK 17
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --gradle-only --java-major 17 --boot 3.5.16 --boot 4.2.0
-
-      - name: Verify the order REST demo and JSON contract on Boot 3 and JDK 17
-        env:
-          MAVEN_ARGS: --strict-checksums --settings .github/maven-settings.xml
-        run: |
-          set -euo pipefail
-          echo "ORDER_JAVA_17=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
-          python3 order-rest-sample/scripts/test_verify_http.py
-          python3 order-rest-sample/scripts/verify-http.py --demo --json > "$RUNNER_TEMP/shadow-demo.json"
-          code=0
-          JAVA_HOME="$RUNNER_TEMP/missing-jdk" python3 order-rest-sample/scripts/verify-http.py \
-            --demo --json > "$RUNNER_TEMP/shadow-demo-preflight.json" || code=$?
-          test "$code" = 3
-          python3 - "$RUNNER_TEMP/shadow-demo.json" "$RUNNER_TEMP/shadow-demo-preflight.json" <<'PY'
-          import json
-          from pathlib import Path
-          import sys
-
-          demo, failed = [json.loads(Path(path).read_text()) for path in sys.argv[1:]]
-          assert (demo["schema_version"], demo["status"], demo["stage"], demo["exit_code"]) == (1, "passed", "complete", 0)
-          assert demo["versions"]["java"].split(".")[0] == "17" and demo["versions"]["spring_boot"].startswith("3.")
-          assert demo["checks"] == {
-              "local": {"match": 3, "expected_shipping_mismatch": 1, "invalid_http_400": 10},
-              "disabled": {"original_without_report": 2},
-              "remote": {"match": 1, "expected_shipping_mismatch": 1,
-                         "expected_remote_transport_failed": 1, "invalid_http_400": 10},
-          }
-          assert (failed["status"], failed["stage"], failed["exit_code"]) == ("preflight_failed", "preflight", 3)
-          assert all(check is None for check in failed["checks"].values()) and failed["next_action"]
-          PY
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          cp "order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-boot3.jar"
-
-      - name: Build the released 0.3.0, 0.4.0 and 0.5.0 order samples on Boot 3 and JDK 17
-        run: |
-          set -euo pipefail
-          build_release() {
-            local version=$1 release=$2 source="$RUNNER_TEMP/shadow-release-$1"
-            git fetch --no-tags --depth=1 origin "$release"
-            mkdir "$source"
-            git archive "$release" | tar -xf - -C "$source"
-            (
-              cd "$source"
-              mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-                -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
-            )
-            cp "$source/order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-$version.jar"
-          }
-          build_release 0.3.0 1bf472545cd051db46a985eb28d040e4caf60868
-          build_release 0.4.0 48be6cce9a29dd157eb89492fd10526de0dcb1a6
-          build_release 0.5.0 4e9b6de22c029b3ccaa1c36275652e3695de2e99
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
           distribution: temurin
           java-version: '21'
-
-      - name: Build and run Maven tests
-        run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
-
-      - name: Verify the staged libraries with Spring Boot 4
+      - name: Exercise the public coordinates from a fresh Maven cache
+        shell: bash
         run: |
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" --shadow-version "$version" \
-            --maven-settings .github/maven-settings.xml --boot 4.2.0
-
-      - name: Verify Gradle consumers on JDK 21
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 21 --boot 3.5.16 --boot 4.2.0 \
-            --wrong-java "$ORDER_JAVA_17"
-
-      - name: Test Maven Central publisher offline
-        run: python3 -m unittest discover -s scripts/central -p 'test_*.py'
-
-      - name: Verify order REST in LOCAL and REMOTE
-        run: python3 order-rest-sample/scripts/verify-http.py
-
-      - name: Verify bidirectional mixed-version REMOTE orders
-        run: |
-          python3 -u order-rest-sample/scripts/verify-http.py \
-            --boot3-jar "$RUNNER_TEMP/order-rest-boot3.jar" \
-            --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
-
-      - name: Verify bidirectional REMOTE wire compatibility with Spring Shadow 0.3.0, 0.4.0 and 0.5.0
-        run: |
-          for version in 0.3.0 0.4.0 0.5.0; do
-            python3 -u order-rest-sample/scripts/verify-http.py \
-              --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
-              --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
-          done
-
-      - name: Verify LOCAL order contracts
-        run: python3 scripts/verify-local-shadow.py
-
-      - name: Verify remote order comparisons and meters
-        run: python3 scripts/verify-remote.py --warmup 2 --runs 5
-
-      - name: Verify remote contract compatibility
-        run: python3 scripts/verify-shadow-contract.py
-
-      - name: Verify remote method bindings
-        run: python3 scripts/verify-shadow-bindings.py
-
-      - name: Verify remote bean bindings
-        run: python3 scripts/verify-shadow-beans.py
-
-      - name: Verify HTML reports, metrics, quality gates and CI exit codes
-        run: python3 scripts/verify-validation-report.py --out "$RUNNER_TEMP/shadow-validation-${GITHUB_RUN_ATTEMPT}"
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+          set -euo pipefail
+          release=dabee39be4b10bbdf5a5cf22432d5d54385a3716
+          test "$(git rev-parse HEAD^)" = "$release"
+          source="$RUNNER_TEMP/shadow-public-source"
+          mkdir "$source"
+          git archive "$release" | tar -xf - -C "$source"
+          uptime
+          python3 "$source/scripts/run-shadow-load.py" --central 0.6.0 --soak-seconds 60 --out "$RUNNER_TEMP/spring-shadow-060-public-load.json"
+          uptime
+      - name: Preserve public load evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Verify the core and starter on JDK 25
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -pl shadow-core,shadow-spring-boot-starter -am clean test
-
-      - name: Verify the Boot 4 order REST application on JDK 25
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -pl order-rest-sample -am -DskipTests clean package
-          python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 25 --boot 4.2.0
-
-      - name: Verify Gradle consumer on JDK 25
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 25 --boot 4.2.0
-
-      - name: Verify distributed Boot 3 example, TLS, and dashboard
-        run: |
-          trap 'docker compose -f distributed-sample/compose.yml down --volumes' EXIT
-          docker compose -f distributed-sample/compose.yml up --build -d
-          if ! python3 distributed-sample/verify.py --fault-demo; then
-            docker compose -f distributed-sample/compose.yml logs
-            exit 1
-          fi
+          name: spring-shadow-060-public-load
+          path: ${{ runner.temp }}/spring-shadow-060-public-load.json
+          if-no-files-found: error
