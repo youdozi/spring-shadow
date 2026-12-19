@@ -65,7 +65,7 @@ java -jar target/shadow-annotation-1.jar --shadow.enabled=false
 
 ## 설치
 
-JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central에 Spring Shadow `0.4.0`이 표시되면 해당 버전을 추가합니다. 게시 반영 전에는 위 소스 빌드를 사용하세요. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 공개된 `0.4.0` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
@@ -492,6 +492,8 @@ python3 scripts/run-shadow-load.py --central 0.4.0 --quick --out /tmp/spring-sha
 ```
 
 새 임시 Maven 저장소에 공개 Central의 Starter와 전이 의존성 Core를 내려받습니다. 출력은 두 JAR의 SHA-256, Boot 3.5.16, Java, OS, 단계별 건수와 지연 시간을 기록합니다. 입력은 합성 데이터이며 REMOTE는 검증기가 띄운 루프백 TARGET만 호출합니다. 0.4.0 공개본 결과에는 이 아티팩트를 사용합니다. `--central` 없이 실행하면 로컬 리액터 산출물로 측정하며 결과에도 출처를 표시합니다. 0.5.0 공개 후 같은 명령의 버전을 `0.5.0`으로 바꿔 검증하세요. 짧은 로컬 실행은 해당 머신에서의 정확성과 부하별 동작 확인에 사용합니다.
+
+macOS arm64, Boot 3.5.16, Zulu JDK 21.0.1에서 공개 0.4.0의 짧은 시험은 18개 단계에서 예정한 원본 호출 2,100건 중 2,090건을 완료했고, 모두 예상값을 반환했습니다. 생성기가 4건을 건너뛰고 6건은 요청 시간 창을 놓쳤습니다. 정상 초당 50건 단계에서 LOCAL·REMOTE 각각 50건을 모두 비교했습니다. 후보 지연을 주입한 초당 500건 단계에서는 LOCAL 포화 429건·시간 초과 62건, REMOTE 포화 415건·시간 초과 54건·전송 실패 30건을 기록했습니다. 1초 회복 단계의 비교 건수는 각각 25/25건과 17/25건입니다. 다른 작업이 실행 중인 개발 머신에서 합성 루프백 트래픽을 사용한 결과입니다.
 
 ## 문제 해결
 

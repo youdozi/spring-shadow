@@ -65,7 +65,7 @@ All three runs print `quote=450`. The default run reports `status=COMPARED`, `mi
 
 ## Install
 
-Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. For a Spring Boot app, add Spring Shadow `0.4.0` after it appears on Maven Central. Use the local checkout above while publication propagates. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
+Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. With Maven 3.9 or later, add the published `0.4.0` dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
 
 ```xml
 <dependency>
@@ -492,6 +492,8 @@ python3 scripts/run-shadow-load.py --central 0.4.0 --quick --out /tmp/spring-sha
 ```
 
 The runner resolves the Starter and its transitive Core directly from public Maven Central in a fresh temporary Maven repository. It records both JAR hashes, Boot 3.5.16, Java, OS, and per-phase counts and latency. Only synthetic inputs exercise the libraries. REMOTE traffic is confined to the harness's own loopback TARGET. The public 0.4.0 result uses those artifacts. Running without `--central` uses the local reactor and labels the output accordingly. Repeat the Central command with `0.5.0` after that version is publicly available. Treat short local runs as correctness and load-shape evidence for that machine.
+
+On macOS arm64 with Boot 3.5.16 and Zulu JDK 21.0.1, the public 0.4.0 quick run completed 2,090 of 2,100 offered AS-IS calls across 18 phases. All completed calls returned the expected result. The generator declined 4 offers and missed the window on 6. In the normal 50 calls/s phase, LOCAL and REMOTE each compared 50 of 50 calls. Under the injected-delay phase at 500 offers/s, LOCAL recorded 429 saturations and 62 timeouts. REMOTE recorded 415 saturations, 54 timeouts and 30 transport failures. The one-second recovery phases compared 25 of 25 and 17 of 25 calls respectively. This run shared a development machine with other activity and exercised synthetic loopback traffic.
 
 ## Troubleshooting
 

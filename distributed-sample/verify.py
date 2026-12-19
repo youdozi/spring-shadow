@@ -35,9 +35,9 @@ def await_result(label, operation):
     raise SystemExit(f"{label} failed ({last or 'condition not met'})")
 
 
-def has_outcome(status):
+def outcome_count(status):
     metrics = request(f"{SOURCE}/actuator/prometheus")
-    return any(float(value) >= 1 for value in re.findall(
+    return sum(float(value) for value in re.findall(
         rf'^shadow_outcomes_total\{{[^\n]*status="{status}"[^\n]*\}} ([\d.eE+-]+)$', metrics, re.M))
 
 
@@ -67,17 +67,19 @@ def main():
     preparation = json.loads(request(f"{SOURCE}/demo/preflight"))["status"]
     if preparation != "SUCCEEDED":
         raise SystemExit(f"Connection preparation: {preparation}. Check TARGET TLS and the REMOTE credential.")
+    compared = outcome_count("COMPARED")
     quote()
-    await_result("Successful comparison", lambda: has_outcome("COMPARED"))
+    await_result("Successful comparison", lambda: outcome_count("COMPARED") > compared)
     await_result("Provisioned Grafana dashboard", lambda: json.loads(
         request(f"{GRAFANA}/api/dashboards/uid/spring-shadow"))["dashboard"]["uid"] == "spring-shadow")
     await_result("Prometheus final mismatch", prometheus_has_mismatch)
     if args.fault_demo:
         compose = ["docker", "compose", "-p", args.project_name, "-f", str(ROOT / "compose.yml")]
+        failures = outcome_count("REMOTE_TRANSPORT_FAILED")
         subprocess.run([*compose, "stop", "target"], check=True, timeout=30)
         try:
             quote()
-            await_result("TARGET down result", lambda: has_outcome("REMOTE_TRANSPORT_FAILED"))
+            await_result("TARGET down result", lambda: outcome_count("REMOTE_TRANSPORT_FAILED") > failures)
         finally:
             subprocess.run([*compose, "start", "target"], check=True, timeout=30)
     print("Verified HTTPS/API Key preparation, AS-IS total, REMOTE mismatch, and Grafana/Prometheus.")

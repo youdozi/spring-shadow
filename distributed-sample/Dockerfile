@@ -14,7 +14,7 @@ RUN mvn -B -ntp -C -Dshadow.boot.baseline=3.5.16 -pl distributed-sample -am -Dsk
     && cp distributed-sample/target/distributed-sample-*.jar /demo.jar
 
 FROM eclipse-temurin:17-jre-jammy
-RUN apt-get update && apt-get install -y --no-install-recommends curl && rm -rf /var/lib/apt/lists/*
+RUN curl --version
 COPY --from=build /demo.jar /demo.jar
 COPY distributed-sample/demo-tls.sh /demo-tls.sh
 COPY distributed-sample/demo-start.sh /demo-start.sh
