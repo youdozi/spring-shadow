@@ -2,6 +2,67 @@
 
 [English README](../README.en.md) · [한국어 가이드](guide.ko.md)
 
+## Try the annotation in a separate app
+
+Use Maven 3.9+ and JDK 17+. The 0.3.0 development build is available from this checkout as `local.shadow:shadow-spring-boot-starter:0.3.0-SNAPSHOT`. For a Central dependency, use [0.2.3 with the programmatic API](#install).
+
+Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
+
+```sh
+mvn -pl shadow-spring-boot-starter -am install
+app=$(mktemp -d)
+mkdir -p "$app/src/main/java/example"
+cp scripts/fixtures/annotated-consumer/AnnotationConsumer.java "$app/src/main/java/example/"
+cd "$app"
+```
+
+Save this as `pom.xml` in the temporary app.
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+    <groupId>example</groupId>
+    <artifactId>shadow-annotation</artifactId>
+    <version>1</version>
+    <properties><java.version>17</java.version></properties>
+    <dependencies>
+        <dependency>
+            <groupId>local.shadow</groupId>
+            <artifactId>shadow-spring-boot-starter</artifactId>
+            <version>0.3.0-SNAPSHOT</version>
+        </dependency>
+    </dependencies>
+    <build><plugins><plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+    </plugin></plugins></build>
+</project>
+```
+
+```sh
+mvn package
+java -jar target/shadow-annotation-1.jar
+java -jar target/shadow-annotation-1.jar '--shadow.differences.value-paths[0]=totalCents'
+java -jar target/shadow-annotation-1.jar --shadow.enabled=false
+```
+
+All three runs print `quote=450`. The default run reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` and `account` fields. The second run also shows the synthetic numeric previews `before=450, after=480` for `totalCents`. The third run returns the same quote with comparison disabled.
+
+### Field differences and troubleshooting
+
+- The Starter compares annotated synchronous methods in LOCAL mode when `shadow.enabled` is omitted. Explicit settings such as `shadow.enabled=false`, `shadow.sample-rate=0` and `shadow.final-check.mode=OFF` take precedence. Existing `Shadow.compare` and `@ShadowStep` use their existing `shadow.enabled=true` requirement. Custom `Shadow`, `ValueComparator` and `ReportCollector` Beans take precedence. A custom comparator can supply sanitized details through `ValueComparator.differences`.
+- Use ordinary proxy calls between Spring Beans. Self-invocation bypasses interception. Put `@Shadow(target = "newCalculate")` on a public, non-static, non-final method with a synchronous result and provide a distinct, compatible public candidate on the same Bean with identical parameter types. For an interface-based proxy, expose both methods on the interface. Use an explicit `operation` matching the configured LOCAL contract ID if you use a contract. A missing or invalid target produces an `Invalid @Shadow configuration` message identifying the method and the remedy.
+- Pass immutable input and return immutable results. Keep candidates free of database access, external calls, messages, writes and other side effects. Both calculations use the same argument objects. The candidate runs asynchronously and can run outside request-thread context.
+- The default comparator keeps the existing deep-equality verdict. For a mismatched final result with the same Java record type, `ReportCollector.Detailed` and the default collector show changed scalar component paths and changes to or from `null`. Nested records are supported to four components. The scan visits at most 64 fields and emits up to eight paths. Other return shapes still produce the ordinary verdict.
+- Values are withheld by default. Set `shadow.differences.value-paths[0]=totalCents` to allow previews for that exact path across compared records. Allow only fields safe to log in every applicable operation. Supported previews are primitive wrappers, strings, enum names and null. Each preview is single-line and at most 80 UTF-16 code units. Remove an allowlist entry to withhold its value again.
+- A rejected `shadow.sample-rate` must be between 0 and 1. Use a positive duration such as `250ms` for `shadow.timeout` and positive worker and queue sizes. Provide exact identifiers such as `totals.shippingCents` for `shadow.differences.value-paths`. To debug a candidate failure, test the candidate directly with the same immutable input in a test environment.
+
 ## Install
 
 Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. For a Spring Boot app, add Spring Shadow `0.2.3` from Maven Central. With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
@@ -46,6 +107,8 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
+For the 0.3.0 development checkout, align the local Starter and Core at `0.3.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. To return to Central 0.2.3, remove the new annotations and difference settings and switch both modules back to group `io.github.youdozi` and version `0.2.3`. Rebuild and rerun the original comparison checks.
+
 Update the Maven or Gradle Starter dependency to `0.2.3`. If you also declare Core explicitly, use `0.2.3` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
 To roll back from 0.2.3, restore 0.2.2 for both dependencies and rerun your LOCAL and REMOTE checks. For a rollback to 0.1.3, restore the previous runtime and configuration together. Central 0.1.3 requires Java 21 and was verified with Boot 4.2.0. If you migrated to Java 17 or Boot 3, restore the previous stack before running 0.1.3. For a rolling upgrade or rollback with external HTTP replay, follow [the peer compatibility checks below](#upgrade-and-rollback-across-replay-peers).
@@ -67,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.2.3` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.3.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -193,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar
+java -jar order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -219,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -243,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.2.3.jar
+  jar=order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)

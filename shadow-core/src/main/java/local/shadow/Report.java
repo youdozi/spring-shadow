@@ -1,6 +1,7 @@
 package local.shadow;
 
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
@@ -93,6 +94,18 @@ public record Report(String operation, Status status, Long queueNanos, boolean c
     }
 
     public record Timing(long baselineNanos, long candidateNanos) {
+    }
+
+    /**
+     * A changed field in the final result. A null preview means the value was withheld or is unsupported.
+     * An explicitly shared null value is represented by the text "null".
+     */
+    public record FieldChange(String path, String before, String after) {
+        @Override
+        public String toString() {
+            return "FieldChange[path=" + path + ", before=" + Objects.toString(before, "<withheld>")
+                    + ", after=" + Objects.toString(after, "<withheld>") + "]";
+        }
     }
 
     public record Check(Key key, Structure structure, int baselineCount, int candidateCount,

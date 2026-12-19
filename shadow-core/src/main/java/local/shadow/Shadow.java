@@ -99,6 +99,7 @@ public final class Shadow implements AutoCloseable {
 
     private final ShadowSettings settings;
     private final boolean localComparisons;
+    private final boolean annotationEnabled;
     private final Supplier<LocalContract> localContract;
     private final ValueComparator comparator;
     private final ReportCollector collector;
@@ -207,24 +208,39 @@ public final class Shadow implements AutoCloseable {
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
                   ExternalReplay.Settings externalReplay) {
+        this(settings, comparator, collector, localComparisons, localContract, adaptiveSampling, telemetry,
+                blockedCandidateBoundaries, externalReplay, false);
+    }
+
+    /**
+     * Creates the starter engine with independently enabled annotation comparisons when there is no global override.
+     * Existing programmatic entry points still use {@link ShadowSettings#enabled()}.
+     */
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
+                  ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
+                  ExternalReplay.Settings externalReplay, boolean annotationEnabledByDefault) {
         this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
-                localComparisons, localContract, adaptiveSampling, telemetry, blockedCandidateBoundaries, externalReplay);
+                localComparisons, localContract, adaptiveSampling, telemetry, blockedCandidateBoundaries, externalReplay,
+                annotationEnabledByDefault);
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                    LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
                    Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry) {
         this(settings, comparator, collector, clock, sampler, localComparisons, localContract, adaptiveSampling,
-                telemetry, Set.of(), null);
+                telemetry, Set.of(), null, false);
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                    LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
                    Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry,
-                   Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay) {
+                   Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay,
+                   boolean annotationEnabledByDefault) {
         this.localComparisons = localComparisons;
         this.localContract = localContract;
         this.settings = Objects.requireNonNull(settings);
+        annotationEnabled = settings.enabled() || annotationEnabledByDefault;
         this.comparator = Objects.requireNonNull(comparator);
         this.collector = Objects.requireNonNull(collector);
         this.clock = clock;
@@ -235,7 +251,7 @@ public final class Shadow implements AutoCloseable {
         unmeasured = telemetry == null ? Trace.DISABLED : new Trace(Map.of(), 0, clock, null, telemetry);
         timeoutNanos = settings.timeout().toNanos();
         Objects.requireNonNull(adaptiveSampling, "adaptiveSampling");
-        adaptive = settings.enabled() && settings.sampleRate() > 0 && adaptiveSampling.enabled()
+        adaptive = annotationEnabled && settings.sampleRate() > 0 && adaptiveSampling.enabled()
                 ? new AdaptiveSampler(settings, adaptiveSampling) : null;
         candidates = pool(settings.workers(), settings.queueCapacity(), "shadow-candidate-");
         totalReportCapacity = settings.reportCapacity() + settings.reportCaptureCapacity();
@@ -288,16 +304,32 @@ public final class Shadow implements AutoCloseable {
     public <I, O, E extends Exception> O compare(String operation, I immutableInput, Sampling sampling,
                                                 Operation<I, O, E> baseline,
                                                 Operation<I, O, ? extends Exception> candidate) throws E {
-        if (!telemetry.enabled()) {
-            return compareRequest(operation, immutableInput, sampling, baseline, candidate);
+        return compareWithAdmission(operation, immutableInput, sampling, baseline, candidate, settings.enabled());
+    }
+
+    /** Compares a synchronous invocation selected by the starter's method advisor. */
+    public <I, O, E extends Exception> O compareAnnotated(String operation, I immutableInput,
+            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate) throws E {
+        Trace active = CURRENT_TRACE.get();
+        if (active != null) {
+            return baseline.run(immutableInput, active);
         }
-        return telemetry.run("shadow.request", () -> compareRequest(operation, immutableInput, sampling, baseline, candidate));
+        return compareWithAdmission(operation, immutableInput, null, baseline, candidate, annotationEnabled);
+    }
+
+    private <I, O, E extends Exception> O compareWithAdmission(String operation, I immutableInput, Sampling sampling,
+            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean enabled) throws E {
+        if (!telemetry.enabled()) {
+            return compareRequest(operation, immutableInput, sampling, baseline, candidate, enabled);
+        }
+        return telemetry.run("shadow.request", () ->
+                compareRequest(operation, immutableInput, sampling, baseline, candidate, enabled));
     }
 
     private <I, O, E extends Exception> O compareRequest(String operation, I immutableInput, Sampling sampling,
-            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate) throws E {
+            Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean enabled) throws E {
         double probability = localComparisons ? probability(sampling) : 0;
-        Selection selection = localComparisons ? select(null, probability, false) : Selection.DISABLED;
+        Selection selection = localComparisons ? select(null, probability, false, enabled) : Selection.DISABLED;
         try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
                 return executeUnmeasured(immutableInput, baseline);
@@ -344,28 +376,27 @@ public final class Shadow implements AutoCloseable {
             Snapshot baselineSnapshot = snapshot(original, policy);
             submit(new Job(operation, null, bindingMismatches(source, sourceReasons, Map.of()), tape) {
                 @Override
-                Report runCandidate() {
+                Delivery runCandidate() {
                     Execution<O> alternative;
                     try {
                         alternative = CandidateExecution.run(CandidateExecution.Mode.LOCAL, blockedCandidateBoundaries,
                                 () -> ExternalReplay.play(tape,
                                         () -> execute("shadow.to_be", immutableInput, candidate, target)));
                     } catch (CandidateExecution.Blocked failure) {
-                        return failure(operation, Status.CANDIDATE_SIDE_EFFECT_BLOCKED, queueNanos, true);
+                        return new Delivery(failure(operation, Status.CANDIDATE_SIDE_EFFECT_BLOCKED, queueNanos, true));
                     } catch (ExternalReplay.Failure failure) {
-                        return failure(operation, failure.status(), queueNanos, true);
+                        return new Delivery(failure(operation, failure.status(), queueNanos, true));
                     } catch (Throwable failure) {
-                        return failure(operation, Status.CANDIDATE_FAILED, queueNanos, true);
+                        return new Delivery(failure(operation, Status.CANDIDATE_FAILED, queueNanos, true));
                     }
                     Map<String, Set<BindingReason>> targetMismatches = alternative.trace().bindingMismatches();
                     if (targetMismatches.isEmpty() && alternative.trace().failed()) {
-                        return failure(operation, Status.COLLECTION_FAILED, queueNanos, true);
+                        return new Delivery(failure(operation, Status.COLLECTION_FAILED, queueNanos, true));
                     }
                     if (!sourceReasons.isEmpty() || !targetMismatches.isEmpty()) {
-                        return bindingFailure(operation, queueNanos, source, sourceReasons, targetMismatches);
+                        return new Delivery(bindingFailure(operation, queueNanos, source, sourceReasons, targetMismatches));
                     }
-                    return compareExecutions(operation, baselineSnapshot, snapshot(alternative, policy),
-                            queueNanos, source, replayed);
+                    return compareResult(baselineSnapshot, snapshot(alternative, policy), source, replayed);
                 }
             }, slot);
         }
@@ -478,14 +509,14 @@ public final class Shadow implements AutoCloseable {
         }
         var job = new RemoteJob(operation, id, bindingMismatches(definition, local.bindingReasons(), Map.of()), circuit, tape) {
             @Override
-            Report runCandidate() {
+            Delivery runCandidate() {
                 try {
                     return validate(exchange.execute(comparisonId(id), immutableInput, this));
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
-                    return transportFailure();
+                    return new Delivery(transportFailure());
                 } catch (Throwable invalid) {
-                    return transportFailure();
+                    return new Delivery(transportFailure());
                 }
             }
 
@@ -512,34 +543,33 @@ public final class Shadow implements AutoCloseable {
                 return failure(operation, Status.REMOTE_TRANSPORT_FAILED, queueNanos, true);
             }
 
-            private Report validate(RemoteTrace.Reply reply) {
+            private Delivery validate(RemoteTrace.Reply reply) {
                 httpNanos = reply.httpNanos();
                 if (reply.failure() != null) {
                     complete(switch (reply.failure()) {
                         case TIMED_OUT, REMOTE_TRANSPORT_FAILED -> Health.FAILURE;
                         default -> Health.IGNORED;
                     });
-                    return failure(operation, reply.failure(), queueNanos, true);
+                    return new Delivery(failure(operation, reply.failure(), queueNanos, true));
                 }
                 Map<String, Set<BindingReason>> targetMismatches = reply.trace().bindingReasons();
                 if (!targetMismatches.isEmpty()
                         && (definition == null || !definition.bindings().keySet().containsAll(targetMismatches.keySet()))) {
                     complete(Health.IGNORED);
-                    return failure(operation, Status.REMOTE_PROTOCOL_FAILED, queueNanos, true);
+                    return new Delivery(failure(operation, Status.REMOTE_PROTOCOL_FAILED, queueNanos, true));
                 }
                 if (targetMismatches.isEmpty() && (!finalPolicy.equals(reply.trace().result().policy())
                         || (definition != null && reply.trace().steps().entrySet().stream()
                         .anyMatch(entry -> !entry.getValue().policy().equals(
                                 definition.steps().get(entry.getKey().stepId())))))) {
                     complete(Health.IGNORED);
-                    return failure(operation, Status.REMOTE_PROTOCOL_FAILED, queueNanos, true);
+                    return new Delivery(failure(operation, Status.REMOTE_PROTOCOL_FAILED, queueNanos, true));
                 }
                 complete(Health.SUCCESS);
                 if (!local.bindingMismatches().isEmpty() || !targetMismatches.isEmpty()) {
-                    return bindingFailure(operation, queueNanos, definition, local.bindingReasons(), targetMismatches);
+                    return new Delivery(bindingFailure(operation, queueNanos, definition, local.bindingReasons(), targetMismatches));
                 }
-                return compareExecutions(operation, fromRemoteTrace(local), fromRemoteTrace(reply.trace()),
-                        queueNanos, definition, replayed);
+                return compareResult(fromRemoteTrace(local), fromRemoteTrace(reply.trace()), definition, replayed);
             }
         };
         job.async = asyncExchange != null;
@@ -615,7 +645,11 @@ public final class Shadow implements AutoCloseable {
     }
 
     private Selection select(RemoteTrace.Circuit circuit, double probability, boolean asynchronous) {
-        if (closed || !settings.enabled()) {
+        return select(circuit, probability, asynchronous, settings.enabled());
+    }
+
+    private Selection select(RemoteTrace.Circuit circuit, double probability, boolean asynchronous, boolean enabled) {
+        if (closed || !enabled) {
             return Selection.DISABLED;
         }
         if (Double.isNaN(probability) || probability == 0 || (probability < 1 && sampler.getAsDouble() >= probability)) {
@@ -1125,6 +1159,10 @@ public final class Shadow implements AutoCloseable {
     }
 
     private void finish(Job job, Report report, boolean cancel) {
+        finish(job, report, cancel, List.of());
+    }
+
+    private void finish(Job job, Report report, boolean cancel, List<Report.FieldChange> differences) {
         if (!pending.remove(job)) {
             return;
         }
@@ -1150,7 +1188,7 @@ public final class Shadow implements AutoCloseable {
                 waitingAsync.remove(job);
             }
         }
-        job.publish(report);
+        job.publish(report, differences);
         if (job.async) {
             drainAsync();
         }
@@ -1174,7 +1212,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     private void enqueueReport(Report report, AtomicReference<UUID> id, Long httpNanos,
-                               List<StepBindingMismatch> sourceMismatches) {
+                               List<StepBindingMismatch> sourceMismatches, List<Report.FieldChange> differences) {
         outcomes.get(report.status()).increment();
         // Each producer holds a slot, so the bounded report queue always has room here.
         long enqueued = System.nanoTime();
@@ -1185,7 +1223,8 @@ public final class Shadow implements AutoCloseable {
                 long started = System.nanoTime();
                 try {
                     collector.collect(id == null && sourceMismatches.isEmpty() ? report
-                            : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos, sourceMismatches));
+                            : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos,
+                                    sourceMismatches), differences);
                     deliveredReports.increment();
                 } catch (Throwable failure) {
                     collectorFailures.increment();
@@ -1262,7 +1301,7 @@ public final class Shadow implements AutoCloseable {
         void publish(Report report, AtomicReference<UUID> id) {
             synchronized (gate) {
                 handedOff = true;
-                enqueueReport(report, id, null, List.of());
+                enqueueReport(report, id, null, List.of(), List.of());
             }
         }
 
@@ -1522,6 +1561,12 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
+    private record Delivery(Report report, List<Report.FieldChange> differences) {
+        Delivery(Report report) {
+            this(report, List.of());
+        }
+    }
+
     private abstract class Job {
         final String operation;
         final AtomicReference<UUID> id;
@@ -1545,13 +1590,30 @@ public final class Shadow implements AutoCloseable {
         }
 
         void publish(Report report) {
+            publish(report, List.of());
+        }
+
+        void publish(Report report, List<Report.FieldChange> differences) {
             if (tape != null) {
                 tape.close();
             }
-            enqueueReport(report, id, httpNanos, sourceMismatches);
+            enqueueReport(report, id, httpNanos, sourceMismatches, differences);
         }
 
-        abstract Report runCandidate();
+        final Delivery compareResult(Snapshot baseline, Snapshot candidate, RemoteTrace.Definition definition, boolean replayed) {
+            Report report = compareExecutions(operation, baseline, candidate, queueNanos, definition, replayed);
+            if (report.finalCheck() != null && report.finalCheck().value() == Verdict.MISMATCH) {
+                try {
+                    return new Delivery(report, List.copyOf(comparator.differences(operation, baseline.result().value(),
+                            candidate.result().value())));
+                } catch (RuntimeException | LinkageError | AssertionError ignored) {
+                    // Diagnostic collection must not affect the comparison verdict.
+                }
+            }
+            return new Delivery(report);
+        }
+
+        abstract Delivery runCandidate();
 
         void startAsync() {
             throw new UnsupportedOperationException();
@@ -1579,15 +1641,22 @@ public final class Shadow implements AutoCloseable {
         }
 
         final void settle(Report report) {
+            settle(new Delivery(report));
+        }
+
+        final void settle(Delivery delivery) {
             synchronized (gate) {
                 if (pending.contains(this)) {
-                    Report terminal = clock.getAsLong() - submittedAt >= timeoutNanos ? timeout(this) : report;
-                    finish(this, terminal, false);
+                    if (clock.getAsLong() - submittedAt >= timeoutNanos) {
+                        finish(this, timeout(this), false);
+                    } else {
+                        finish(this, delivery.report(), false, delivery.differences());
+                    }
                 }
             }
         }
 
-        private Report runWithContext() {
+        private Delivery runWithContext() {
             if (context == null) {
                 return runCandidate();
             }

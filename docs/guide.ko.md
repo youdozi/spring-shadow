@@ -2,6 +2,67 @@
 
 [한국어 README](../README.md) · [English guide](guide.en.md)
 
+## 독립 앱에서 애너테이션 실행
+
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 0.3.0 개발 빌드는 이 체크아웃에서 `local.shadow:shadow-spring-boot-starter:0.3.0-SNAPSHOT`으로 설치합니다. Maven Central 의존성을 사용하려면 [0.2.3과 기존 호출 방식](#설치)을 선택하세요.
+
+체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
+
+```sh
+mvn -pl shadow-spring-boot-starter -am install
+app=$(mktemp -d)
+mkdir -p "$app/src/main/java/example"
+cp scripts/fixtures/annotated-consumer/AnnotationConsumer.java "$app/src/main/java/example/"
+cd "$app"
+```
+
+다음 내용을 임시 앱의 `pom.xml`로 저장합니다.
+
+```xml
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>3.5.16</version>
+        <relativePath/>
+    </parent>
+    <groupId>example</groupId>
+    <artifactId>shadow-annotation</artifactId>
+    <version>1</version>
+    <properties><java.version>17</java.version></properties>
+    <dependencies>
+        <dependency>
+            <groupId>local.shadow</groupId>
+            <artifactId>shadow-spring-boot-starter</artifactId>
+            <version>0.3.0-SNAPSHOT</version>
+        </dependency>
+    </dependencies>
+    <build><plugins><plugin>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-maven-plugin</artifactId>
+    </plugin></plugins></build>
+</project>
+```
+
+```sh
+mvn package
+java -jar target/shadow-annotation-1.jar
+java -jar target/shadow-annotation-1.jar '--shadow.differences.value-paths[0]=totalCents'
+java -jar target/shadow-annotation-1.jar --shadow.enabled=false
+```
+
+세 실행 모두 `quote=450`을 출력합니다. 첫 실행은 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents`, `account` 필드를 표시합니다. 두 번째는 `totalCents`의 합성 예제 값 `before=450, after=480`도 표시합니다. 세 번째는 비교가 꺼진 상태로 같은 원본 금액을 반환합니다.
+
+### 필드 차이와 문제 해결
+
+- `shadow.enabled`를 생략하면 LOCAL에서 애너테이션으로 지정한 동기 메서드를 비교합니다. `shadow.enabled=false`, `shadow.sample-rate=0`, `shadow.final-check.mode=OFF`처럼 명시한 설정이 우선합니다. 기존 `Shadow.compare`와 `@ShadowStep`에는 종전과 같이 `shadow.enabled=true`가 필요합니다. 사용자가 선언한 `Shadow`, `ValueComparator`, `ReportCollector` 빈이 우선하며, 사용자 비교기는 `ValueComparator.differences`에서 노출 가능한 상세 정보를 제공할 수 있습니다.
+- 다른 Spring 빈에서 프록시를 거쳐 메서드를 호출하세요. 같은 빈 안에서 직접 호출하면 비교가 시작되지 않습니다. 동기 값을 반환하는 public 인스턴스 메서드에 `@Shadow(target = "newCalculate")`를 붙이고, 같은 빈에 인자 타입이 같고 반환 타입이 호환되는 별도의 public 후보 메서드를 둡니다. 두 메서드는 final이면 안 됩니다. 인터페이스 프록시에서는 두 메서드를 인터페이스에 선언합니다. LOCAL 계약을 쓰면 애너테이션의 `operation`을 계약의 작업 ID에 맞춥니다. 대상이 잘못되면 `Invalid @Shadow configuration` 메시지에서 문제 메서드와 수정 방법을 확인할 수 있습니다.
+- 불변 입력과 반환값을 사용하세요. 후보에는 DB 접근, 외부 호출, 메시지 발행, 쓰기 등 부작용을 두지 않습니다. 두 계산은 같은 인자 객체를 사용하며 후보는 요청 스레드 밖에서 비동기로 실행될 수 있습니다.
+- 기본 비교기는 기존 동등성 판정을 유지합니다. 최종값이 서로 다른 같은 Java record 타입이면 `ReportCollector.Detailed`와 기본 로그에 값이 바뀐 스칼라 필드와 `null`로 바뀌거나 `null`에서 값이 생긴 필드 경로를 표시합니다. 중첩 경로는 네 구성요소까지, 탐색은 최대 64개 필드, 출력은 최대 8개 경로입니다. 다른 반환 타입에는 기존 비교 판정이 표시됩니다.
+- 기본 로그는 필드 값을 숨깁니다. `shadow.differences.value-paths[0]=totalCents`는 비교하는 모든 record에서 해당 경로의 값 표시를 허용합니다. 적용되는 모든 작업에서 기록해도 되는 필드만 지정하세요. 기본형 래퍼, 문자열, enum 이름, null을 한 줄에 최대 UTF-16 코드 단위 80개로 표시합니다. 다시 숨기려면 허용 목록에서 해당 경로를 제거합니다.
+- `shadow.sample-rate`는 0~1로 설정합니다. `shadow.timeout`은 `250ms`와 같은 양의 기간을 쓰고 작업자 수와 큐 크기는 양의 정수로 설정하세요. `shadow.differences.value-paths`에는 `totals.shippingCents` 같은 정확한 경로를 지정합니다. 후보 실행에 실패하면 테스트 환경에서 같은 불변 입력으로 후보 메서드를 직접 실행해 확인하세요.
+
 ## 설치
 
 JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Spring Boot 앱에는 Maven Central의 Spring Shadow `0.2.3`을 추가합니다. Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
@@ -46,6 +107,8 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 ## 업그레이드와 롤백
 
+0.3.0 개발 체크아웃에서는 로컬 Starter와 Core를 모두 `0.3.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 함께 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 기존 엔진은 `local.shadow.Shadow`로 표기하세요. Central 0.2.3으로 돌아가려면 새 애너테이션과 차이 표시 설정을 제거하고 두 모듈의 그룹을 `io.github.youdozi`, 버전을 `0.2.3`으로 복원한 뒤 기존 비교를 다시 실행합니다.
+
 Maven 또는 Gradle의 Starter 의존성을 `0.2.3`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.2.3`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
 0.2.3에서 롤백할 때는 두 의존성을 0.2.2로 맞춘 뒤 LOCAL과 REMOTE를 다시 확인하세요. 0.1.3으로 롤백할 때는 이전 실행 환경과 설정도 함께 복원하세요. Central 0.1.3은 Java 21이 필요하며 Boot 4.2.0에서 검증했습니다. Java 17이나 Boot 3으로 옮겼다면 0.1.3을 실행하기 전에 이전 환경을 복원하세요. 외부 HTTP 재생을 쓰면서 순차 업그레이드 또는 롤백을 할 경우 [피어 호환성 검사](#기록재생-피어-업그레이드와-롤백)를 따르세요.
@@ -67,7 +130,7 @@ Spring Shadow 0.2.3의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.2.3`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.3.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -193,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar
+java -jar order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -219,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -243,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.2.3.jar
+  jar=order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)

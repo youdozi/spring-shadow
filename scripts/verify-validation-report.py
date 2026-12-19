@@ -16,6 +16,7 @@ import time
 from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
+import xml.etree.ElementTree as ET
 
 from test_validation_html import run_mutation_tests
 from validation_html import (AXIS_COUNTS, DECISIONS, FLOW, SAMPLING, STATISTICS, STATUS, displayed_number,
@@ -548,7 +549,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True, help="New output directory")
     parser.add_argument("--java", default="java")
-    parser.add_argument("--jar", type=Path, default=ROOT / "validation-sample/target/validation-sample-0.2.3.jar")
+    version = ET.parse(ROOT / "pom.xml").findtext("{*}version")
+    parser.add_argument("--jar", type=Path,
+                        default=ROOT / "validation-sample/target" / f"validation-sample-{version}.jar")
     parser.add_argument("--prometheus", type=Path)
     parser.add_argument("--grafana-home", type=Path)
     parser.add_argument("--chrome", type=Path)

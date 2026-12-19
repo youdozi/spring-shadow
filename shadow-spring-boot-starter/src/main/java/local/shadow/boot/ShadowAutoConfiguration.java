@@ -20,39 +20,68 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.HierarchicalBeanFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.config.BeanDefinition;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Condition;
+import org.springframework.context.annotation.ConditionContext;
+import org.springframework.context.annotation.Conditional;
+import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Lazy;
+import org.springframework.context.annotation.Role;
+import org.springframework.core.env.Environment;
 import org.springframework.core.io.ResourceLoader;
+import org.springframework.core.type.AnnotatedTypeMetadata;
 
 @AutoConfiguration
 @EnableConfigurationProperties({ShadowProperties.class, RemoteProperties.class, AdaptiveSamplingProperties.class,
-        HtmlReportProperties.class, CandidateProtectionProperties.class, ExternalReplayProperties.class})
-@Import(ShadowStepAdvisor.ProxyConfiguration.class)
+        HtmlReportProperties.class, CandidateProtectionProperties.class, ExternalReplayProperties.class,
+        DifferenceProperties.class})
+@Import({ShadowStepAdvisor.ProxyConfiguration.class, ShadowAutoConfiguration.LocalMethodConfiguration.class})
 public class ShadowAutoConfiguration {
     private static final Logger LOG = LoggerFactory.getLogger(ShadowAutoConfiguration.class);
 
-    @Bean
-    @ConditionalOnMissingBean
-    ValueComparator shadowValueComparator() {
-        return ValueComparator.DEEP_EQUALS;
+    @Configuration(proxyBeanMethods = false)
+    @ConditionalOnProperty(prefix = "shadow", name = "mode", havingValue = "LOCAL", matchIfMissing = true)
+    @Conditional(LocalMethodsEnabled.class)
+    @Import(ShadowStepAdvisor.ProxyRegistrar.class)
+    static class LocalMethodConfiguration {
+        @Bean
+        @Role(BeanDefinition.ROLE_INFRASTRUCTURE)
+        static ShadowMethodAdvisor shadowMethodAdvisor(ObjectProvider<Shadow> shadow) {
+            return new ShadowMethodAdvisor(shadow);
+        }
+    }
+
+    static class LocalMethodsEnabled implements Condition {
+        @Override
+        public boolean matches(ConditionContext context, AnnotatedTypeMetadata metadata) {
+            return Binder.get(context.getEnvironment()).bind("shadow.enabled", Boolean.class).orElse(true);
+        }
     }
 
     @Bean
     @ConditionalOnMissingBean
-    ReportCollector shadowReportCollector() {
-        return report -> LOG.info(
-                "shadow status={} valueCompared={} valueExcluded={} mismatches={} timeCompared={} timeExcluded={} regressions={} requiredStepGaps={} stepBindingMismatches={} externalReplay={}",
+    ValueComparator shadowValueComparator(DifferenceProperties differences) {
+        return new RecordValueComparator(differences);
+    }
+
+    @Bean
+    @ConditionalOnMissingBean(ReportCollector.class)
+    ReportCollector.Detailed shadowReportCollector() {
+        return (report, differences) -> LOG.info(
+                "shadow status={} valueCompared={} valueExcluded={} mismatches={} timeCompared={} timeExcluded={} regressions={} requiredStepGaps={} stepBindingMismatches={} externalReplay={} differences={}",
                 report.status(), report.valueCounts().comparable(), report.valueCounts().excluded(),
                 count(report, Verdict.MISMATCH), report.timeCounts().comparable(), report.timeCounts().excluded(),
                 count(report, Verdict.REGRESSION), report.requiredStepGaps().size(), report.stepBindingMismatches().size(),
-                report.externalReplay());
+                report.externalReplay(), differences);
     }
 
     @Bean(destroyMethod = "close")
@@ -88,28 +117,31 @@ public class ShadowAutoConfiguration {
                   ObjectProvider<ShadowMetrics> meters, RemoteProperties remote, LocalShadowContract contract,
                   ObjectProvider<HtmlReportObserver> htmlReport,
                   ObjectProvider<OpenTelemetry> telemetry, @Value("${shadow.tracing.enabled:false}") boolean tracing,
-                  CandidateProtectionProperties protection, ExternalReplayProperties replay) {
+                  CandidateProtectionProperties protection, ExternalReplayProperties replay, Environment environment) {
         boolean local = remote.mode() == RemoteProperties.ExecutionMode.LOCAL;
         ShadowMetrics metrics = meters.getIfAvailable();
-        ReportCollector reporting = metrics == null ? collector : report -> {
-            try {
-                metrics.collect(report);
-            } finally {
-                collector.collect(report);
-            }
-        };
         HtmlReportObserver observer = htmlReport.getIfAvailable();
-        ReportCollector reportingWithHtml = observer == null ? reporting : report -> {
-            try {
-                reporting.collect(report);
-            } finally {
-                observer.collect(report);
-            }
-        };
+        ReportCollector reporting = metrics == null && observer == null ? collector
+                : (ReportCollector.Detailed) (report, differences) -> {
+                    try {
+                        try {
+                            if (metrics != null) {
+                                metrics.collect(report);
+                            }
+                        } finally {
+                            collector.collect(report, differences);
+                        }
+                    } finally {
+                        if (observer != null) {
+                            observer.collect(report);
+                        }
+                    }
+                };
         OpenTelemetry api = tracing ? telemetry.getIfUnique() : null;
-        Shadow shadow = new Shadow(properties.toSettings(), comparator, reportingWithHtml, local,
+        Shadow shadow = new Shadow(properties.toSettings(), comparator, reporting, local,
                 contract.configured() ? contract : null, adaptive.toSettings(),
-                api == null ? null : new ShadowTelemetry(api), protection.blocked(), replay.settings());
+                api == null ? null : new ShadowTelemetry(api), protection.blocked(), replay.settings(),
+                !Binder.get(environment).bind("shadow.enabled", Boolean.class).isBound());
         if (metrics != null) {
             metrics.bind(shadow);
         }

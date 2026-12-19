@@ -4,12 +4,51 @@
 
 Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE)을 비교합니다. 호출자에게는 기존 구현의 결과나 예외를 그대로 전달합니다. 기존 호출이 성공하고 표집된 경우 후보를 실행해 비교 보고를 비동기로 전달합니다. 아래 주문 견적은 **45,000원**을 응답으로 돌려주면서 후보가 배송비를 더해 **48,000원**을 계산한 차이를 보여줍니다.
 
+## 5분 안에 첫 비교
+
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. 새 애너테이션을 사용하려면 0.3.0 개발 소스를 로컬에 설치하고 앱의 Maven 의존성에 Starter를 추가합니다. Maven Central에 공개된 0.2.3은 [기존 호출 방식](#주문-서비스-연결)을 사용합니다.
+
+```sh
+mvn -pl shadow-spring-boot-starter -am install
+```
+
+```xml
+<dependency>
+    <groupId>local.shadow</groupId>
+    <artifactId>shadow-spring-boot-starter</artifactId>
+    <version>0.3.0-SNAPSHOT</version>
+</dependency>
+```
+
+컴포넌트 스캔 대상 패키지에 빈을 추가하고 다른 빈에서 `calculate(450)`을 호출합니다. 같은 계산을 바로 실행하려면 [독립 앱 예제](docs/guide.ko.md#독립-앱에서-애너테이션-실행)를 복사하세요.
+
+```java
+import local.shadow.boot.annotation.Shadow;
+import org.springframework.stereotype.Service;
+
+@Service
+public class Pricing {
+    @Shadow(target = "newCalculate")
+    public Quote calculate(int cents) {
+        return new Quote(cents);
+    }
+
+    public Quote newCalculate(int cents) {
+        return new Quote(cents + 30);
+    }
+
+    public record Quote(int totalCents) {}
+}
+```
+
+호출자는 `Quote[totalCents=450]`을 받습니다. 기본 로그에는 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents` 필드가 표시됩니다. 이 합성 예제에서 `450`과 `480`도 보려면 `shadow.differences.value-paths[0]=totalCents`를 설정하세요. 비교를 일시 중지하려면 `shadow.enabled=false`를 설정합니다. [필드 차이와 문제 해결](docs/guide.ko.md#필드-차이와-문제-해결)
+
 ## 구성 선택
 
 | 목표 | 사용 방법 |
 | --- | --- |
 | 저장소의 REST 예제부터 실행 | [로컬 소스](#로컬-소스에서-빌드하기)에서 주문 REST 예제를 실행합니다. |
-| 한 앱에서 두 Java 구현 비교 | **LOCAL**에서 두 계산을 `Shadow.compare`에 전달합니다. |
+| 한 앱에서 두 Java 구현 비교 | 0.3.0 개발 소스의 `@Shadow`를 쓰거나 두 계산을 `Shadow.compare`에 전달합니다. |
 | JVM을 나눠 비교 | 요청은 **REMOTE SOURCE**, 후보 실행은 **REMOTE TARGET**이 맡습니다. 기본 전송 경로는 loopback입니다. |
 | 메서드나 반복 항목을 구간으로 측정 | 비교 양쪽에서 한 번씩 Spring 프록시를 거치는 메서드는 `@ShadowStep`, 반복 항목은 키를 지정할 수 있는 `Trace.step`을 사용합니다. |
 
@@ -71,13 +110,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.2.3` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.3.0-SNAPSHOT` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.2.3.jar
+java -jar order-rest-sample/target/order-rest-sample-0.3.0-SNAPSHOT.jar
 ```
 
 ## 주문 서비스 연결

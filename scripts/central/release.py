@@ -214,9 +214,9 @@ def write_values(sha, tag, release_id):
 def build():
     sha = os.environ["GITHUB_SHA"]
     version = pom_text(ET.parse("pom.xml").getroot(), "version")
-    require(version is not None and VERSION.fullmatch(version), "The root POM must have a stable X.Y.Z version")
     release_id = os.environ.get("RELEASE_ID", "")
     if os.environ["GITHUB_EVENT_NAME"] == "release":
+        require(version is not None and VERSION.fullmatch(version), "The root POM must have a stable X.Y.Z version")
         verify_main_and_ci(sha)
         tag = verify_release(int(release_id), sha, wait_for_publication=True)
         require(os.environ["GITHUB_REF"] == f"refs/tags/{tag}" and tag == f"v{version}",
@@ -224,6 +224,8 @@ def build():
     else:
         require(os.environ["GITHUB_EVENT_NAME"] == "workflow_dispatch" and os.environ["GITHUB_REF"] == "refs/heads/main",
                 "Dry runs must select main")
+        require(version is not None and VERSION.fullmatch(version.removesuffix("-SNAPSHOT")),
+                "The root POM must have an X.Y.Z or X.Y.Z-SNAPSHOT version")
         tag = f"v{version}"
     write_values(sha, tag, release_id)
 
