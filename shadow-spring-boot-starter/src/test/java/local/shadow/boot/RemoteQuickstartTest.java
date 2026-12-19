@@ -16,8 +16,10 @@ import java.util.UUID;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 
+import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import local.shadow.Report;
 import local.shadow.ReportCollector;
+import local.shadow.Shadow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -29,7 +31,8 @@ import org.springframework.context.annotation.Configuration;
 class RemoteQuickstartTest {
     private final String token = UUID.randomUUID().toString().replace("-", "");
     private final ApplicationContextRunner remote = new ApplicationContextRunner()
-            .withConfiguration(AutoConfigurations.of(ShadowAutoConfiguration.class, RemoteAutoConfiguration.class))
+            .withConfiguration(AutoConfigurations.of(ShadowAutoConfiguration.class, RemoteAutoConfiguration.class,
+                    ShadowMetricsAutoConfiguration.class))
             .withPropertyValues("shadow.enabled=true", "shadow.mode=REMOTE");
 
     @Test
@@ -76,13 +79,15 @@ class RemoteQuickstartTest {
                 .run(target -> {
                     int port = target.getBean(RemoteTarget.class).port();
                     var source = configured.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=" + port,
-                                    "shadow.timeout=3s")
+                                    "shadow.timeout=3s", "shadow.html-report.enabled=true")
                             .withBean(ReportCollector.class, () -> reports::add)
+                            .withBean(SimpleMeterRegistry.class, SimpleMeterRegistry::new)
                             .withUserConfiguration(SourceOperation.class);
                     source.withPropertyValues("shadow.target.api-key=" + token).run(context -> {
                         compare(context, reports);
                         await().untilAsserted(() -> assertThat(context.getBean(RemoteSource.class).connectionPreparation().status())
                                 .isEqualTo(HttpConnectionPreparation.Status.SUCCEEDED));
+                        assertAuthenticationOutcomes(context, directory.resolve("authenticated.html"), 0);
                     });
                     source.withPropertyValues("shadow.target.token=" + token).run(context -> {
                         assertThat(context.getBean(Calculation.class).operation().compare(100)).isEqualTo(90);
@@ -90,6 +95,7 @@ class RemoteQuickstartTest {
                                 .extracting(Report::status).isEqualTo(Report.Status.REMOTE_AUTHENTICATION_FAILED);
                         await().untilAsserted(() -> assertThat(context.getBean(RemoteSource.class).connectionPreparation().status())
                                 .isEqualTo(HttpConnectionPreparation.Status.AUTHENTICATION_FAILED));
+                        assertAuthenticationOutcomes(context, directory.resolve("rejected.html"), 1);
                     });
                     var client = HttpClient.newHttpClient();
                     for (String path : new String[] { RemoteWire.PATH, HttpConnectionPreparation.PATH }) {
@@ -106,6 +112,17 @@ class RemoteQuickstartTest {
                         assertThat(client.send(request.build(), HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
                     }
                 });
+    }
+
+    private static void assertAuthenticationOutcomes(ApplicationContext context, Path report, int failures) throws Exception {
+        var shadow = context.getBean(Shadow.class);
+        await().untilAsserted(() -> assertThat(shadow.outstandingReportCount()).isZero());
+        var observation = context.getBean(HtmlReportObserver.class);
+        observation.write(report, shadow);
+        assertThat(Files.readString(report)).contains("<dt>REMOTE_AUTHENTICATION_FAILED</dt><dd>" + failures + "</dd>");
+        assertThat(observation.prometheusSnapshot()).contains("outcomes{status=\"REMOTE_AUTHENTICATION_FAILED\"} " + failures);
+        assertThat(context.getBean(SimpleMeterRegistry.class).get("shadow.outcomes")
+                .tag("status", "REMOTE_AUTHENTICATION_FAILED").functionCounter().count()).isEqualTo(failures);
     }
 
     @Test

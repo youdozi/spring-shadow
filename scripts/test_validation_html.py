@@ -28,6 +28,7 @@ def run_mutation_tests(source, scopes, batches):
             for case, replacement, message in (
                 ("missing", "", "HTML flow fields missing"),
                 ("duplicate", node * 2, "Duplicate HTML count"),
+                ("unexpected", node + node.replace("REQUIRED_STEPS_MISSING", "UNKNOWN_STATUS"), "unexpected=.*UNKNOWN_STATUS"),
                 ("changed", node.replace(f">{count}<", f">{count + 1}<"), "differs from expected"),
             ):
                 with self.subTest(case=case), self.assertRaisesRegex(AssertionError, message):
