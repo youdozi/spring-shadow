@@ -1,5 +1,6 @@
 package local.shadow.boot;
 
+import java.util.HashMap;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.atomic.LongAdder;
@@ -27,6 +28,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Condition;
@@ -138,10 +140,20 @@ public class ShadowAutoConfiguration {
                     }
                 };
         OpenTelemetry api = tracing ? telemetry.getIfUnique() : null;
+        var localCircuits = new HashMap<String, RemoteCircuitBreaker>();
+        var binder = Binder.get(environment);
+        if (local && binder.bind("shadow.circuit-breaker.local-operations", Bindable.listOf(String.class)).isBound()) {
+            var breaker = binder.bind("shadow.circuit-breaker", RemoteCircuitBreaker.Settings.class).get();
+            if (breaker.enabled()) {
+                for (String operation : breaker.localOperations()) {
+                    localCircuits.put(operation, new RemoteCircuitBreaker(breaker, System::nanoTime));
+                }
+            }
+        }
         Shadow shadow = new Shadow(properties.toSettings(), comparator, reporting, local,
                 contract.configured() ? contract : null, adaptive.toSettings(),
                 api == null ? null : new ShadowTelemetry(api), protection.blocked(), replay.settings(),
-                !Binder.get(environment).bind("shadow.enabled", Boolean.class).isBound());
+                !binder.bind("shadow.enabled", Boolean.class).isBound(), localCircuits);
         if (metrics != null) {
             metrics.bind(shadow);
         }

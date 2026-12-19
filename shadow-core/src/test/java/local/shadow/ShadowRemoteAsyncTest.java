@@ -195,6 +195,41 @@ class ShadowRemoteAsyncTest {
     }
 
     @Test
+    void timeoutPreservesTheSlotUntilTheUncancellableExchangeSettles() throws Exception {
+        var active = new CompletableFuture<RemoteTrace.Reply>() {
+            @Override
+            public boolean cancel(boolean mayInterruptIfRunning) {
+                return false;
+            }
+        };
+        var started = new CountDownLatch(1);
+        var queued = new CountDownLatch(1);
+        var shortTimeout = new ShadowSettings(true, 1, Duration.ofMillis(750), 1, 1, 10, VALUE, Map.of());
+        try (var shadow = new Shadow(shortTimeout, ValueComparator.DEEP_EQUALS, reports::add)) {
+            assertEquals(1L, compare(shadow, "active", (id, input, transmission) ->
+                    transmission.beginAsync(() -> {
+                        started.countDown();
+                        return active;
+                    })));
+            assertTrue(started.await(2, TimeUnit.SECONDS));
+            assertEquals(Report.Status.TIMED_OUT, next().status());
+            assertEquals(1L, compare(shadow, "queued", (id, input, transmission) -> {
+                queued.countDown();
+                return CompletableFuture.completedFuture(reply());
+            }));
+            assertEquals(1L, compare(shadow, "overflow", (id, input, transmission) -> {
+                throw new AssertionError("Overflow was dispatched");
+            }));
+            assertEquals(Report.Status.SATURATED, next().status());
+            assertEquals(1, queued.getCount());
+            active.complete(reply());
+            assertEquals("queued", next().operation());
+            assertEquals(0, queued.getCount());
+            assertNull(reports.poll());
+        }
+    }
+
+    @Test
     void shutdownCancelsActiveLegAndPublishesOnceForActiveAndQueuedJobs() throws Exception {
         var head = new CompletableFuture<RemoteTrace.Reply>();
         var started = new CountDownLatch(1);

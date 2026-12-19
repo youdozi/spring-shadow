@@ -2,6 +2,7 @@ package local.shadow.boot;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 
@@ -18,10 +19,15 @@ final class RecordValueComparator implements ValueComparator {
     private static final Set<Class<?>> WRAPPERS = Set.of(Boolean.class, Byte.class, Short.class, Integer.class,
             Long.class, Float.class, Double.class, Character.class);
 
+    private static final List<String> SENSITIVE_NAMES = List.of("password", "passphrase", "secret", "token",
+            "credential", "authorization", "apikey", "privatekey", "cookie", "cardnumber", "cvv", "ssn");
+
     private final Set<String> valuePaths;
+    private final Set<String> maskedPaths;
 
     RecordValueComparator(DifferenceProperties properties) {
         valuePaths = Set.copyOf(properties.valuePaths());
+        maskedPaths = Set.copyOf(properties.maskedPaths());
     }
 
     @Override
@@ -32,11 +38,11 @@ final class RecordValueComparator implements ValueComparator {
     @Override
     public List<FieldChange> differences(String operation, Object baseline, Object candidate) {
         var changes = new ArrayList<FieldChange>();
-        inspect(baseline, candidate, "", 1, new int[] {MAX_VISITED}, changes);
+        inspect(baseline, candidate, "", false, 1, new int[] {MAX_VISITED}, changes);
         return changes;
     }
 
-    private void inspect(Object baseline, Object candidate, String parent, int depth, int[] remaining,
+    private void inspect(Object baseline, Object candidate, String parent, boolean parentMasked, int depth, int[] remaining,
                          List<FieldChange> changes) {
         if (baseline == null || candidate == null || baseline == candidate || depth > MAX_DEPTH
                 || baseline.getClass() != candidate.getClass() || !baseline.getClass().isRecord()) {
@@ -67,11 +73,16 @@ final class RecordValueComparator implements ValueComparator {
             if (before == after) {
                 continue;
             }
+            boolean masked = parentMasked || maskedPaths.contains(path);
+            if (!masked && !valuePaths.isEmpty()) {
+                String normalized = name.toLowerCase(Locale.ROOT).replace("_", "").replace("$", "");
+                masked = SENSITIVE_NAMES.stream().anyMatch(normalized::contains);
+            }
             if (before == null || after == null || scalar(before) && scalar(after) && !Objects.equals(before, after)) {
-                boolean share = valuePaths.contains(path);
+                boolean share = !masked && valuePaths.contains(path);
                 changes.add(new FieldChange(path, share ? preview(before) : null, share ? preview(after) : null));
             } else {
-                inspect(before, after, path, depth + 1, remaining, changes);
+                inspect(before, after, path, masked, depth + 1, remaining, changes);
             }
         }
     }
