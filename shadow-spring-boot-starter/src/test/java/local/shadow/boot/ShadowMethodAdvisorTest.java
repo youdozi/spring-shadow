@@ -142,6 +142,26 @@ class ShadowMethodAdvisorTest {
                 .hasRootCauseMessage("Set shadow.sample-rate between 0 and 1"));
         runner.withPropertyValues("shadow.differences.value-paths[0]=*").run(context ->
                 assertThat(context.getStartupFailure()).hasStackTraceContaining("Configure shadow.differences.value-paths"));
+        runner.withPropertyValues("shadow.comparison.rules[0].path=nested.text",
+                "shadow.comparison.rules[0].kind=NUMERIC_TOLERANCE",
+                "shadow.comparison.rules[0].numeric-tolerance=-1").run(context ->
+                        assertThat(context.getStartupFailure()).hasStackTraceContaining("Invalid comparison rule"));
+    }
+
+    @Test
+    void bindsRulesAndWithholdsIgnoredValuesEvenWhenPreviewWasConfigured() {
+        runner.withPropertyValues("shadow.comparison.rules[0].path=nested.text",
+                "shadow.comparison.rules[0].kind=IGNORE", "shadow.differences.value-paths[0]=nested.text")
+                .run(context -> {
+                    var comparator = context.getBean(local.shadow.ValueComparator.class);
+                    var before = new Envelope(new Text("private-before"));
+                    var after = new Envelope(new Text("private-after"));
+                    var applied = new java.util.ArrayList<local.shadow.ComparisonRules.Applied>();
+                    assertThat(comparator.matches("test", null, before, after, applied::add)).isTrue();
+                    assertThat(comparator.differences("test", before, after)).isEmpty();
+                    assertThat(applied).containsExactly(new local.shadow.ComparisonRules.Applied(
+                            "nested.text", local.shadow.ComparisonRules.Kind.IGNORE));
+                });
     }
 
     @Test

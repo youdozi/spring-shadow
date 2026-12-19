@@ -95,15 +95,21 @@ def rows(stdout):
         result["fixed_skipped"] = result.get("meter.shadow.sampling.decisions.FIXED_SKIP", 0)
         result["adaptive_skipped"] = result.get("meter.shadow.sampling.decisions.ADAPTIVE_SKIP", 0)
         result["report_capacity_skipped"] = result.get("meter.shadow.sampling.decisions.REPORT_CAPACITY_SKIP", 0)
-        result["sampled_fraction"] = result["sampled"] / result["eligible"] if result["eligible"] else None
-        result["sampled_completion_fraction"] = result["compared"] / result["sampled"] if result["sampled"] else None
+        result["sampled_original_errors"] = result.get("meter.shadow.sampling.baseline.failures", 0)
+        sampled_successful = result["sampled"] - result["sampled_original_errors"]
+        result["sampled_fraction"] = sampled_successful / result["eligible"] if result["eligible"] else None
+        result["sampled_completion_fraction"] = result["compared"] / sampled_successful if sampled_successful else None
         result["saturated"] = result.get("meter.shadow.outcomes.SATURATED", 0)
         result["timed_out"] = result.get("meter.shadow.outcomes.TIMED_OUT", 0)
         result["transport_failed"] = result.get("meter.shadow.outcomes.REMOTE_TRANSPORT_FAILED", 0)
         result["circuit_blocked"] = result.get("meter.shadow.outcomes.REMOTE_CIRCUIT_OPEN", 0)
         result["http_attempts"] = result.get("meter.shadow.remote.http.attempts", 0)
         result["submitted"] = result.get("meter.shadow.candidates.submitted", 0)
-        result["comparison_opportunities_lost"] = result["eligible"] - result["compared"]
+        result["comparison_opportunities"] = result["eligible"] - result["fixed_skipped"]
+        result["comparison_opportunities_lost"] = result["comparison_opportunities"] - result["compared"]
+        result["original_errors"] = result["failed"]
+        result["generator_unoffered"] = result["generator_dropped"] + result["generator_missed_window"]
+        result["completed_after_window"] = result["completed"] - result["completed_in_window"]
         result["http_failure_reports"] = sum(result.get("meter.shadow.outcomes." + status, 0) for status in
                                              ("REMOTE_PROTOCOL_FAILED", "REMOTE_CONTRACT_MISMATCH", "REMOTE_TRANSPORT_FAILED"))
         result["collection_delivery_failures"] = result.get("meter.shadow.collection.failures", 0)
@@ -114,10 +120,10 @@ def rows(stdout):
         result["collection_trace_failures"] = result.get("meter.shadow.outcomes.COLLECTION_FAILED", 0)
         result["outcomes"] = sum(value for key, value in result.items() if key.startswith("meter.shadow.outcomes."))
         result["unreported_outcomes"] = result["outcomes"] - result["reports"]
-        result["missing_outcomes"] = result["sampled"] - result["outcomes"]
-        result["unclassified_eligible"] = result["eligible"] - (result["sampled"] + result["fixed_skipped"]
-                                                                + result["adaptive_skipped"]
-                                                                + result["report_capacity_skipped"])
+        # The separate, intentionally failing preflight runs before the meter boundary.
+        result["missing_outcomes"] = sampled_successful - result["outcomes"]
+        result["unclassified_eligible"] = result["eligible"] - (
+            sampled_successful + result["fixed_skipped"] + result["adaptive_skipped"] + result["report_capacity_skipped"])
         result["arrivals_reconciled"] = result["scheduled"] == (result["started"] + result["generator_dropped"]
                                                                 + result["generator_missed_window"])
         if "circuit_events" in result:
@@ -359,6 +365,8 @@ def main():
     parser.add_argument("--out", type=Path, required=True, help="JSON result file")
     parser.add_argument("--quick", action="store_true", help="Short run covering all modes and stress/recovery")
     parser.add_argument("--central", metavar="VERSION", help="Use only public Maven Central artifacts in a fresh cache")
+    parser.add_argument("--jar", type=Path, help="Use a specific built order-sample jar with this generator")
+    parser.add_argument("--soak-seconds", type=int, help="One 30–300 second steady phase per mode plus stress and recovery")
     parser.add_argument("--breaker", action="store_true", help="Compare breaker OFF and ON with continuous phases")
     parser.add_argument("--adaptive", action="store_true", help="Compare fixed and adaptive sampling with continuous phases")
     parser.add_argument("--delivery", action="store_true", help="Exercise paused and sustained ReportCollector delivery")
@@ -374,8 +382,13 @@ def main():
         parser.error("--delivery-baseline and --delivery-case require --delivery")
     if args.central and (not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", args.central) or args.delivery):
         parser.error("--central requires a public X.Y.Z release and does not support --delivery")
-    jars = [] if args.central else list((ROOT / "order-sample/target").glob("order-sample-*.jar"))
-    if not args.central and len(jars) != 1:
+    if args.jar and (args.central or args.delivery):
+        parser.error("--jar is for normal, adaptive or breaker load against a built artifact")
+    if args.soak_seconds is not None and (not 30 <= args.soak_seconds <= 300
+            or any((args.quick, args.breaker, args.adaptive, args.delivery))):
+        parser.error("--soak-seconds requires 30–300 seconds and the normal load profile")
+    jars = [args.jar] if args.jar else list((ROOT / "order-sample/target").glob("order-sample-*.jar"))
+    if not args.central and (len(jars) != 1 or not jars[0].is_file()):
         parser.error("Build the project first with mvn clean verify")
     args.out.parent.mkdir(parents=True, exist_ok=True)
     results = []
@@ -392,8 +405,10 @@ def main():
         return
     settings = {
         "quick": args.quick,
+        "soak_seconds_per_mode": args.soak_seconds,
         "java": java_version,
         "os": platform.platform(),
+        "generator_sha256": hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
         "sample_rate": 1.0,
         "absolute_tolerance_ns": 1_000_000,
         "relative_tolerance": 0.20,
@@ -425,7 +440,7 @@ def main():
                     if member.startswith(("BOOT-INF/classes/", "BOOT-INF/lib/")):
                         jar.extract(member, temp)
             classpath = os.pathsep.join(str(temp / entry) for entry in ("classes", "BOOT-INF/classes", "BOOT-INF/lib/*"))
-            settings["artifacts"] = {"origin": "local-reactor", "sample_jar": jars[0].name,
+            settings["artifacts"] = {"origin": "supplied-jar" if args.jar else "local-reactor", "sample_jar": jars[0].name,
                                      "sha256": hashlib.sha256(jars[0].read_bytes()).hexdigest()}
         subprocess.run(["javac", "-cp", classpath, "-d", str(temp / "classes"), str(SOURCE)],
                        cwd=temp, env=env, check=True, timeout=120)
@@ -445,8 +460,11 @@ def main():
                            mode, profile, str(CONTRACT)]
                 if args.quick:
                     command.append("quick")
+                elif args.soak_seconds is not None and profile == "normal":
+                    command.append(str(args.soak_seconds))
                 print(f"Running {mode} {profile}", flush=True)
-                stdout, stderr, status = run(command, temp, env, timeout=180 if args.central else 65)
+                timeout = (args.soak_seconds or 0) + (180 if args.central else 65)
+                stdout, stderr, status = run(command, temp, env, timeout=timeout)
                 if stderr:
                     print(stderr, end="")
                 stage = list(rows(stdout))
@@ -461,7 +479,8 @@ def main():
                 results.extend(stage)
                 args.out.write_text(json.dumps({"status": "incomplete", "settings": settings, "phases": results},
                                               indent=2) + "\n", encoding="utf-8")
-                expected = 5 if args.adaptive else 6 if args.breaker else (2 if args.quick else 6) if profile == "normal" else 4
+                expected = 5 if args.adaptive else 6 if args.breaker else (
+                    2 if args.quick or args.soak_seconds is not None else 6) if profile == "normal" else 4
                 if status or len(stage) != expected:
                     print(stdout)
                     raise RuntimeError(f"{mode} {profile}: exit={status}, recorded phases={len(stage)}/{expected}")

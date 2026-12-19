@@ -45,7 +45,7 @@ import org.springframework.core.type.AnnotatedTypeMetadata;
 @AutoConfiguration
 @EnableConfigurationProperties({ShadowProperties.class, RemoteProperties.class, AdaptiveSamplingProperties.class,
         HtmlReportProperties.class, CandidateProtectionProperties.class, ExternalReplayProperties.class,
-        DifferenceProperties.class})
+        DifferenceProperties.class, ComparisonProperties.class})
 @Import({ShadowStepAdvisor.ProxyConfiguration.class, ShadowAutoConfiguration.LocalMethodConfiguration.class})
 public class ShadowAutoConfiguration {
     private static final Logger LOG = LoggerFactory.getLogger(ShadowAutoConfiguration.class);
@@ -76,19 +76,24 @@ public class ShadowAutoConfiguration {
 
     @Bean
     @ConditionalOnMissingBean
-    ValueComparator shadowValueComparator(DifferenceProperties differences) {
-        return new RecordValueComparator(differences);
+    ValueComparator shadowValueComparator(DifferenceProperties differences, ComparisonProperties comparison) {
+        return new RecordValueComparator(differences, comparison.comparator());
     }
 
     @Bean
     @ConditionalOnMissingBean(ReportCollector.class)
-    ReportCollector.Detailed shadowReportCollector() {
-        return (report, differences) -> LOG.info(
-                "shadow status={} valueCompared={} valueExcluded={} mismatches={} timeCompared={} timeExcluded={} regressions={} requiredStepGaps={} stepBindingMismatches={} externalReplay={} differences={}",
-                report.status(), report.valueCounts().comparable(), report.valueCounts().excluded(),
-                count(report, Verdict.MISMATCH), report.timeCounts().comparable(), report.timeCounts().excluded(),
-                count(report, Verdict.REGRESSION), report.requiredStepGaps().size(), report.stepBindingMismatches().size(),
-                report.externalReplay(), differences);
+    ReportCollector.WithRules shadowReportCollector() {
+        return (report, differences, appliedRules) -> {
+            LOG.info(
+                    "shadow status={} valueCompared={} valueExcluded={} mismatches={} timeCompared={} timeExcluded={} regressions={} requiredStepGaps={} stepBindingMismatches={} externalReplay={} differences={}",
+                    report.status(), report.valueCounts().comparable(), report.valueCounts().excluded(),
+                    count(report, Verdict.MISMATCH), report.timeCounts().comparable(), report.timeCounts().excluded(),
+                    count(report, Verdict.REGRESSION), report.requiredStepGaps().size(), report.stepBindingMismatches().size(),
+                    report.externalReplay(), differences);
+            if (!appliedRules.isEmpty()) {
+                LOG.info("shadow appliedRules={}", appliedRules);
+            }
+        };
     }
 
     @Bean(destroyMethod = "close")
@@ -130,18 +135,18 @@ public class ShadowAutoConfiguration {
         ShadowMetrics metrics = meters.getIfAvailable();
         HtmlReportObserver observer = htmlReport.getIfAvailable();
         ReportCollector reporting = metrics == null && observer == null ? collector
-                : (ReportCollector.Detailed) (report, differences) -> {
+                : (ReportCollector.WithRules) (report, differences, appliedRules) -> {
                     try {
                         try {
                             if (metrics != null) {
                                 metrics.collect(report);
                             }
                         } finally {
-                            collector.collect(report, differences);
+                            collector.collect(report, differences, appliedRules);
                         }
                     } finally {
                         if (observer != null) {
-                            observer.collect(report, differences);
+                            observer.collect(report, differences, appliedRules);
                         }
                     }
                 };

@@ -25,7 +25,7 @@ import local.shadow.Report.Verdict;
 import local.shadow.Shadow.SamplingDecision;
 import local.shadow.TimingDistribution.Stats;
 
-public final class HtmlValidationReport implements ReportCollector.Detailed {
+public final class HtmlValidationReport implements ReportCollector.WithRules {
     private static final int MAX_TRACKED_FIELDS = 128;
     private static final int TOP_FIELDS = 10;
     private static final Pattern SAFE_PATH = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*){0,3}");
@@ -54,6 +54,11 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
     private final Criteria criteria;
     private final int capacity;
     private final Scope finalScope;
+    private final QualityGate.Criteria qualityCriteria;
+    private final Scope qualityScope;
+    private final Map<ComparisonRules.Applied, Long> appliedRules = new LinkedHashMap<>();
+    private long omittedRuleOccurrences;
+    private long withoutUsableValue;
     private final Map<String, Scope> steps = new LinkedHashMap<>();
     private final Map<String, Long> fieldCounts = new LinkedHashMap<>();
     private long omittedFieldOccurrences;
@@ -65,7 +70,14 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
 
     public HtmlValidationReport(String work, String baselineVersion, String candidateVersion, String executionMode,
                                 Criteria criteria, int pairedTimingCapacity, Mode finalMode, Map<String, Mode> stepModes) {
-        if (pairedTimingCapacity < 1 || (stepModes.size() + 1L) * pairedTimingCapacity > 1_000_000
+        this(work, baselineVersion, candidateVersion, executionMode, criteria, pairedTimingCapacity, finalMode,
+                stepModes, null);
+    }
+
+    public HtmlValidationReport(String work, String baselineVersion, String candidateVersion, String executionMode,
+                                Criteria criteria, int pairedTimingCapacity, Mode finalMode, Map<String, Mode> stepModes,
+                                QualityGate.Criteria qualityCriteria) {
+        if (pairedTimingCapacity < 1 || (stepModes.size() + (qualityCriteria == null ? 1L : 2L)) * pairedTimingCapacity > 1_000_000
                 || stepModes.size() > 100) {
             throw new IllegalArgumentException("Invalid validation scope or timing capacity");
         }
@@ -76,6 +88,8 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
         this.criteria = Objects.requireNonNull(criteria);
         capacity = pairedTimingCapacity;
         finalScope = new Scope("최종", "final", Objects.requireNonNull(finalMode));
+        this.qualityCriteria = qualityCriteria;
+        qualityScope = qualityCriteria == null ? null : new Scope("최종", "quality", Mode.BOTH);
         stepModes.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .forEach(entry -> steps.put(entry.getKey(), new Scope(entry.getKey(), "step." + entry.getKey(), Objects.requireNonNull(entry.getValue()))));
     }
@@ -86,12 +100,33 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
     }
 
     @Override
-    public synchronized void collect(Report report, List<Report.FieldChange> differences) {
+    public void collect(Report report, List<Report.FieldChange> differences) {
+        collect(report, differences, List.of());
+    }
+
+    @Override
+    public synchronized void collect(Report report, List<Report.FieldChange> differences,
+                                     List<ComparisonRules.Applied> applied) {
         observed++;
+        for (var rule : applied) {
+            if (appliedRules.size() >= MAX_TRACKED_FIELDS && !appliedRules.containsKey(rule)) {
+                omittedRuleOccurrences++;
+            } else {
+                appliedRules.merge(rule, 1L, Long::sum);
+            }
+        }
         if (report.externalReplay()) {
             externalReplayComparisons++;
         }
         Check end = report.finalCheck();
+        if (qualityScope != null && report.status() == Status.COMPARED) {
+            if (end != null && (end.value() == Verdict.MATCH || end.value() == Verdict.MISMATCH)
+                    && report.steps().stream().allMatch(step -> step.structure() == Report.Structure.MATCHED)) {
+                qualityScope.recordVerdicts(end, capacity);
+            } else {
+                withoutUsableValue++;
+            }
+        }
         if (end != null) {
             finalScope.record(end, capacity);
             if (end.value() == Verdict.MISMATCH) {
@@ -157,14 +192,15 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
                 shadow.collectorFailureCount(), shadow.sampledBaselineFailureCount(), shadow.outstandingReportCount(),
                 shadow.reportDrainTimeoutCount(), externalReplayComparisons, finalScope.copy(),
                 steps.values().stream().map(Scope::copy).toList(), Map.copyOf(fieldCounts), omittedFieldOccurrences,
-                mismatchesWithoutFields);
+                mismatchesWithoutFields, Map.copyOf(appliedRules), omittedRuleOccurrences,
+                qualityScope == null ? null : qualityScope.copy(), withoutUsableValue);
     }
 
     /** Call after the comparison workload has settled, from an administrative or batch thread. */
     public Decision write(Path output, Shadow shadow) throws IOException {
         synchronized (publicationLock) {
             Assessment data = assessment(shadow);
-            String html = render(data.snapshot, data.decision, data.holds, data.insufficient);
+            String html = render(data.snapshot, data.decision, data.holds, data.insufficient, data.qualityGate);
             String exposition = prometheus(data.snapshot, data.decision);
             writeAtomically(output, html);
             prometheusSnapshot = exposition;
@@ -189,7 +225,28 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
         List<String> holds = new ArrayList<>();
         List<String> insufficient = new ArrayList<>();
         Decision decision = assess(snapshot, holds, insufficient);
-        return new Assessment(snapshot, decision, holds, insufficient);
+        return new Assessment(snapshot, decision, holds, insufficient, qualityGate(snapshot));
+    }
+
+    private Map<String, Object> qualityGate(Snapshot snapshot) {
+        Scope scope = snapshot.quality;
+        if (scope == null) {
+            return Map.of();
+        }
+        scope.calculateStats();
+        long selected = snapshot.sampling.get(SamplingDecision.SELECTED);
+        long adaptive = snapshot.sampling.get(SamplingDecision.ADAPTIVE_SKIP);
+        long capacitySkips = snapshot.sampling.get(SamplingDecision.REPORT_CAPACITY_SKIP);
+        boolean settled = snapshot.pending == 0 && snapshot.drainTimeouts == 0 && snapshot.collectorFailures == 0
+                && snapshot.observed == snapshot.delivered && snapshot.observed == snapshot.emitted()
+                && snapshot.emitted() + snapshot.baselineFailures == selected
+                && snapshot.compared() == scope.values() + snapshot.withoutUsableValue;
+        var counts = new QualityGate.Counts(selected + adaptive + capacitySkips,
+                snapshot.sampling.get(SamplingDecision.FIXED_SKIP), adaptive, capacitySkips, snapshot.blocked(),
+                snapshot.baselineFailures, snapshot.failures(), snapshot.collectorFailures, snapshot.withoutUsableValue,
+                scope.matches, scope.mismatches);
+        return QualityGate.assess(qualityCriteria, counts,
+                new QualityGate.Timings(scope.timingPairs, scope.baseline, scope.candidate), settled);
     }
 
     private static void writeAtomically(Path output, String contents) throws IOException {
@@ -203,7 +260,8 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
         }
     }
 
-    private record Assessment(Snapshot snapshot, Decision decision, List<String> holds, List<String> insufficient) {
+    private record Assessment(Snapshot snapshot, Decision decision, List<String> holds, List<String> insufficient,
+                              Map<String, Object> qualityGate) {
     }
 
     private Map<String, Object> jsonSummary(Assessment assessment) {
@@ -229,7 +287,22 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
         summary.put("tracked_field_paths", data.fieldCounts.size());
         summary.put("omitted_field_occurrences", data.omittedFieldOccurrences);
         summary.put("final_mismatches_without_fields", data.mismatchesWithoutFields);
+        if (!data.rules.isEmpty()) {
+            summary.put("applied_rules", ruleEntries(data).stream().map(entry -> Map.of(
+                    "path", entry.getKey().path(), "kind", entry.getKey().kind(), "reports", entry.getValue())).toList());
+            summary.put("omitted_rule_occurrences", data.omittedRuleOccurrences);
+        }
+        if (!assessment.qualityGate.isEmpty()) {
+            summary.put("quality_gate", assessment.qualityGate);
+        }
         return summary;
+    }
+
+    private static List<Map.Entry<ComparisonRules.Applied, Long>> ruleEntries(Snapshot data) {
+        return data.rules.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey(Comparator.comparing(ComparisonRules.Applied::path)
+                        .thenComparing(ComparisonRules.Applied::kind)))
+                .toList();
     }
 
     private static Map<String, Object> jsonScope(Scope scope) {
@@ -372,7 +445,8 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
                             Map<SamplingDecision, Long> sampling, long delivered, long collectorFailures,
                             long baselineFailures, long pending, long drainTimeouts, long externalReplayComparisons,
                             Scope end, List<Scope> steps, Map<String, Long> fieldCounts, long omittedFieldOccurrences,
-                            long mismatchesWithoutFields) {
+                            long mismatchesWithoutFields, Map<ComparisonRules.Applied, Long> rules,
+                            long omittedRuleOccurrences, Scope quality, long withoutUsableValue) {
         List<Map.Entry<String, Long>> topFields() {
             return fieldCounts.entrySet().stream()
                     .sorted(Comparator.<Map.Entry<String, Long>, Long>comparing(Map.Entry::getValue).reversed()
@@ -521,7 +595,8 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
-    private String render(Snapshot data, Decision decision, List<String> holds, List<String> insufficient) {
+    private String render(Snapshot data, Decision decision, List<String> holds, List<String> insufficient,
+                          Map<String, Object> qualityGate) {
         StringBuilder html = new StringBuilder("""
                 <!doctype html><html lang="ko"><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -566,6 +641,18 @@ public final class HtmlValidationReport implements ReportCollector.Detailed {
         data.outcomes.forEach((key, count) -> metric(html, key.name(), count));
         data.sampling.forEach((key, count) -> metric(html, key.name(), count));
         html.append("</dl></details></section>");
+        if (!qualityGate.isEmpty()) {
+            html.append("<section id=\"quality-gate\"><h2>품질 게이트 · ").append(qualityGate.get("decision"))
+                    .append("</h2><p>기준 위반 ").append(qualityGate.get("violations"))
+                    .append("</p><p>미확인 ").append(qualityGate.get("unknown")).append("</p></section>");
+        }
+        if (!data.rules.isEmpty()) {
+            html.append("<section id=\"comparison-rules\"><h2>적용한 비교 규칙</h2><dl>");
+            ruleEntries(data).forEach(entry -> metric(html, escape(entry.getKey().path()) + " · "
+                    + entry.getKey().kind(), entry.getValue()));
+            metric(html, "규칙 집계에서 누락된 관측", data.omittedRuleOccurrences);
+            html.append("</dl></section>");
+        }
         for (Scope scope : data.scopes()) {
             renderScope(html, scope);
         }

@@ -109,7 +109,7 @@ jobs:
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           cp "order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-boot3.jar"
 
-      - name: Build the released 0.3.0 and 0.4.0 order samples on Boot 3 and JDK 17
+      - name: Build the released 0.3.0, 0.4.0 and 0.5.0 order samples on Boot 3 and JDK 17
         run: |
           set -euo pipefail
           build_release() {
@@ -126,6 +126,7 @@ jobs:
           }
           build_release 0.3.0 1bf472545cd051db46a985eb28d040e4caf60868
           build_release 0.4.0 48be6cce9a29dd157eb89492fd10526de0dcb1a6
+          build_release 0.5.0 4e9b6de22c029b3ccaa1c36275652e3695de2e99
 
       - name: Set up JDK 21
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
@@ -160,9 +161,9 @@ jobs:
             --boot3-jar "$RUNNER_TEMP/order-rest-boot3.jar" \
             --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
 
-      - name: Verify bidirectional REMOTE wire compatibility with Spring Shadow 0.3.0 and 0.4.0
+      - name: Verify bidirectional REMOTE wire compatibility with Spring Shadow 0.3.0, 0.4.0 and 0.5.0
         run: |
-          for version in 0.3.0 0.4.0; do
+          for version in 0.3.0 0.4.0 0.5.0; do
             python3 -u order-rest-sample/scripts/verify-http.py \
               --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
               --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
@@ -183,7 +184,7 @@ jobs:
       - name: Verify remote bean bindings
         run: python3 scripts/verify-shadow-beans.py
 
-      - name: Verify HTML reports and metrics
+      - name: Verify HTML reports, metrics, quality gates and CI exit codes
         run: python3 scripts/verify-validation-report.py --out "$RUNNER_TEMP/shadow-validation-${GITHUB_RUN_ATTEMPT}"
 
       - name: Set up JDK 25
@@ -196,6 +197,10 @@ jobs:
         run: |
           mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
             -pl shadow-core,shadow-spring-boot-starter -am clean test
+
+      - name: Verify the Boot 4 order REST application on JDK 25
+        run: |
+          python3 order-rest-sample/scripts/verify-http.py +            --java "$JAVA_HOME/bin/java" --java-major 25 --boot 4.2.0
 
       - name: Verify Gradle consumer on JDK 25
         run: |

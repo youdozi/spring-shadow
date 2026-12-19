@@ -343,6 +343,60 @@ SOURCE의 `Tomcat started on port 18841`과 `Started OrderRestApplication`이 �
 - 시간은 각 JVM의 단조 시계로 잰 경과 시간입니다. `TO-BE − AS-IS`가 절대 허용치와 `AS-IS × 상대 허용률`을 **모두 초과**할 때 퇴행입니다. 같은 값은 허용합니다. LOCAL 정책의 기본 허용치는 1ms와 20%입니다. 전체 콜백, 구간, 큐 대기 및 REMOTE HTTP 왕복은 서로 다른 측정입니다. 후보 제출부터 기한을 재고, 대기 중 만료된 후보는 시작하지 않습니다. 이미 실행 중인 후보에 대한 취소는 인터럽트 요청이며, SOURCE가 타임아웃돼도 TARGET 작업이 이미 시작됐다면 계속 실행될 수 있습니다.
 - 값 일치율의 분모는 `MATCH + MISMATCH`, 시간 퇴행률의 분모는 `WITHIN_TOLERANCE + REGRESSION`입니다. 제외·오류·비활성은 별도 집계하며 빈 분모는 공란입니다. 비교기 오류, 제외된 구간, 재생 요청의 시간은 유효한 해당 축의 표본으로 사용하지 않습니다. 표집에서 생략된 건과 비교를 마치지 못한 건도 별도로 봅니다.
 
+## 비교 규칙
+
+불변 결과 레코드, Java 배열, 리스트에 규칙을 선언할 수 있습니다. 점으로 이은 경로는 레코드 컴포넌트, `[]`는 모든 요소, `$`는 결과 전체를 가리킵니다. 결과 자체가 배열이면 요소는 `$[]`입니다. 같은 경로는 최종값과 구간값 각각의 루트를 기준으로 평가합니다. 서로 다른 경로를 최대 64개 설정할 수 있습니다.
+
+```yaml
+shadow:
+  comparison:
+    rules:
+      - {path: requestId, kind: IGNORE}
+      - {path: totals.shippingCents, kind: NUMERIC_TOLERANCE, numeric-tolerance: 1}
+      - {path: calculatedAt, kind: TIME_TOLERANCE, time-tolerance: 20ms}
+      - {path: items, kind: UNORDERED}
+```
+
+Core에서는 `new ComparisonRules(List.of(Rule.ignore("requestId"), Rule.numeric("totals.shippingCents", BigDecimal.ONE), Rule.time("calculatedAt", Duration.ofMillis(20)), Rule.unordered("items")))`를 `Shadow`의 `ValueComparator`로 넘깁니다. 선언에는 `local.shadow.ComparisonRules.Rule`을 가져옵니다. Starter에 앱의 `ValueComparator` 빈이 있으면 해당 빈을 우선합니다.
+
+숫자와 시간 허용치는 절대 차이에 적용하며 경계값을 포함합니다. 숫자는 표준 Java의 유한 숫자 타입을 지원합니다. 시간은 `Instant`, `OffsetDateTime`, `ZonedDateTime`이 나타내는 시점 또는 두 `Duration`의 차이를 비교합니다. 순서 무시는 요소를 일대일로 짝지어 허용 범위가 겹칠 때도 중복 수를 보존합니다. 순서를 무시할 배열과 리스트는 한 비교에 최대 128개 요소를 허용합니다. 평가 한도를 넘거나 레코드 컴포넌트에 접근하지 못하면 `COMPARATOR_FAILED`로 집계합니다. 지원 범위 밖의 값 형식은 기본 비교를 적용합니다. REMOTE는 SOURCE의 기존 숫자 투영 결과에 규칙을 적용합니다. 이 경우 `$` 경로의 숫자 허용치를 사용하고 양쪽 투영 계약을 맞춥니다.
+
+로그와 집계 리포트에는 일치한 경우에도 실제 평가한 규칙 종류와 선언 경로를 남깁니다. JSON의 `applied_rules`는 리포트 한 건에 같은 규칙을 한 번만 셉니다. 결과값, 반복 키, 허용치 값은 규칙 목록에 담지 않습니다. 합성 호출을 한 뒤 예상 경로가 기록되는지 확인하세요.
+
+## CI 품질 게이트
+
+기존 리포트와 선택형 품질 게이트를 켜고 한 업무에 맞는 기준을 설정합니다. 비율은 0~100 단위입니다. p95 증가율 상한은 100보다 클 수 있고 개선을 요구할 때는 −100까지 음수를 사용할 수 있습니다.
+
+```yaml
+shadow:
+  html-report:
+    enabled: true
+    quality-gate:
+      enabled: true
+      minimum-valid-comparisons: 30
+      minimum-match-percent: 99
+      maximum-error-percent: 1
+      maximum-p95-increase-percent: 5
+      maximum-missing-percent: 2
+```
+
+| 지표 | 포함 범위와 계산 |
+| --- | --- |
+| 유효 건수와 일치율 | `COMPARED` 상태, 최종 `MATCH` 또는 `MISMATCH`, 한쪽 누락이나 중복으로 제외된 구간 없음의 세 조건을 만족한 리포트를 한 건으로 셉니다. 일치율의 분모는 유효 비교입니다. |
+| 오류율 | 표집된 원본의 예외와 후보 실패, 시간 초과, REMOTE 전송·프로토콜 오류 등 비교 오류를 합해 비교 기회로 나눕니다. 포화, 열린 차단기와 종료 상태로 막힌 건은 누락에 반영합니다. 수집기 실패는 별도 표시하고 그 구간은 판정 근거가 불충분합니다. |
+| 비교 누락률 | 비교 기회에서 유효 비교를 뺀 건수를 비교 기회로 나눕니다. 기회에는 선택된 건과 고정 표집 뒤 적응형 표집·리포트 용량으로 제외된 건을 포함합니다. 고정 표집 제외, 비활성 호출과 생성기가 보내지 못한 요청은 분모에서 뺍니다. 오류 건도 유효 비교가 없으므로 누락률에 포함되며, 오류를 뺀 나머지는 `missing_without_error`로 표시합니다. |
+| p95 증가율 | 유효한 최종 비교의 짝지은 실행 시간으로 `100 × (후보 p95 − 원본 p95) / 원본 p95`를 계산합니다. 최소 표본 기준을 충족하고 유효 비교마다 시간 쌍이 있어야 합니다. 재생 요청에는 시간 쌍이 없습니다. 원본 p95가 0이거나 쌍이 없거나 히스토그램 오차 범위가 기준을 걸치면 미확인으로 남깁니다. 큐 대기와 HTTP 왕복은 별도 지표입니다. |
+
+부하를 중단해 원본 호출이 끝나고 미처리 리포트가 0건이 된 뒤 관리 스레드에서 `observer.writeJson(path, shadow)`를 호출합니다. 수집기 가동 시점부터 누적한 자료로 판정합니다. 기준에 닿으면 충족입니다. 확인된 위반이 있으면 `FAIL`, 확인된 위반 없이 표본이나 자료가 부족하면 `INCONCLUSIVE`, 모두 충족하면 `PASS`입니다. 일치율이 높아도 누락률을 넘으면 실패합니다. 기존 HTML 결정과 API는 기존 기준을 유지하며 품질 게이트가 실행 설정이나 트래픽을 자동 변경하지 않습니다.
+
+```sh
+mvn clean verify
+python3 scripts/verify-validation-report.py --out ./validation-results
+python3 scripts/check-quality-gate.py ./validation-results/local/pass.json
+```
+
+CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘깁니다. 명령은 표준 출력에 스키마 1 JSON을 쓰고 PASS는 0, FAIL은 1, INCONCLUSIVE는 2, 리포트 누락·형식 오류·미지원 버전은 3으로 종료합니다. 샘플은 세 판정을 확인할 `empty.json`, `pass.json`, `hold.json`을 만듭니다. 전환 판단에는 입력 대표성, 후보 격리와 롤백 검증도 필요합니다.
+
 ## HTML과 Grafana
 
 LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞추고, `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
@@ -492,7 +546,9 @@ JSON Lines 결과와 함께 커밋, JDK, 실행 머신과 동시 작업을 기�
 python3 scripts/run-shadow-load.py --central 0.4.0 --quick --out /tmp/spring-shadow-central-0.4.0.json
 ```
 
-새 임시 Maven 저장소에 공개 Central의 Starter와 전이 의존성 Core를 내려받습니다. 출력은 두 JAR의 SHA-256, Boot 3.5.16, Java, OS, 단계별 건수와 지연 시간을 기록합니다. 입력은 합성 데이터이며 REMOTE는 검증기가 띄운 루프백 TARGET만 호출합니다. 0.4.0 공개본 결과에는 이 아티팩트를 사용합니다. `--central` 없이 실행하면 로컬 리액터 산출물로 측정하며 결과에도 출처를 표시합니다. 0.5.0 공개 후 같은 명령의 버전을 `0.5.0`으로 바꿔 검증하세요. 짧은 로컬 실행은 해당 머신에서의 정확성과 부하별 동작 확인에 사용합니다.
+새 임시 Maven 저장소에 공개 Central의 Starter와 전이 의존성 Core를 내려받습니다. 출력은 두 JAR의 SHA-256, Boot 3.5.16, Java, OS, 단계별 건수와 지연 시간을 기록합니다. 입력은 합성 데이터이며 REMOTE는 검증기가 띄운 루프백 TARGET만 호출합니다. `--central` 없이 빌드한 예제를 사용하거나 `--jar path/to/order-sample.jar`로 따로 빌드한 기준본을 지정할 수 있습니다. `--soak-seconds 60`은 각 모드에서 초당 120건의 지속 구간을 실행한 뒤 별도의 부하·회복 구간을 측정합니다. 같은 머신에서 다른 작업을 멈추고 산출물을 차례로 검증하세요. 생성기는 동시 호출 수에 상한을 두고 요청을 보내지 못한 건과 창이 닫힌 뒤 완료한 건을 나누어 기록합니다.
+
+공개 0.5.0의 짧은 검증에서 원본 호출 2,100건을 예정했고 2,090건을 완료했습니다. 예기치 않은 원본 오류는 0건이고, 요청 창 안에 2,076건이 끝났습니다. LOCAL 부하 구간에서 생성기가 10건을 보내지 못했고 14건은 창이 닫힌 뒤 끝났습니다. 비교 기회 손실 995건은 LOCAL 부하의 포화 420건·시간 초과 70건, REMOTE 부하의 포화 207건·시간 초과 16건·전송 실패 277건, REMOTE 부하 예열의 시간 초과 5건입니다. 개별 전송 실패의 원인을 좁히려면 SOURCE와 TARGET의 요청별 추적이 필요합니다. 각 구간 전 의도한 잘못된 원본 호출로 예외 전달도 따로 확인했습니다.
 
 macOS arm64, Boot 3.5.16, Zulu JDK 21.0.1에서 공개 0.4.0의 짧은 시험은 18개 단계에서 예정한 원본 호출 2,100건 중 2,090건을 완료했고, 모두 예상값을 반환했습니다. 생성기가 4건을 건너뛰고 6건은 요청 시간 창을 놓쳤습니다. 정상 초당 50건 단계에서 LOCAL·REMOTE 각각 50건을 모두 비교했습니다. 후보 지연을 주입한 초당 500건 단계에서는 LOCAL 포화 429건·시간 초과 62건, REMOTE 포화 415건·시간 초과 54건·전송 실패 30건을 기록했습니다. 1초 회복 단계의 비교 건수는 각각 25/25건과 17/25건입니다. 다른 작업이 실행 중인 개발 머신에서 합성 루프백 트래픽을 사용한 결과입니다.
 

@@ -572,6 +572,7 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 - Reuse `shadow.sample-rate`, `shadow.timeout`, `shadow.workers` and `shadow.queue-capacity` for sampling and bounded background comparisons. Enable per-operation LOCAL circuit breakers through `shadow.circuit-breaker.local-operations`.
 - Change admission through the application-owned `Shadow.configureRuntime` API. See the [runtime controls](docs/guide.en.md#runtime-controls).
 - Export aggregate HTML and JSON. The [report guide](docs/guide.en.md#html-and-grafana) explains denominators, withheld values and timing coverage.
+- The 0.6.0 development version adds [comparison rules](docs/guide.en.md#comparison-rules) and an opt-in [CI quality gate](docs/guide.en.md#quality-gate-for-ci) that checks coverage as well as matches.
 
 ## Troubleshooting
 

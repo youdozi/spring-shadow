@@ -67,6 +67,30 @@ class HtmlValidationReportTest {
     }
 
     @Test
+    void recordsOnlyAppliedRuleIdentitiesInBothReports() throws Exception {
+        var collector = report(new Criteria(1, 100, 0, 0), 2, Mode.VALUE, Map.of());
+        var rule = new ComparisonRules(List.of(ComparisonRules.Rule.ignore("accessToken")));
+        var settings = new ShadowSettings(true, 1, Duration.ofSeconds(10), 1, 1, 8,
+                new Policy(Mode.VALUE, Duration.ZERO, 0), Map.of());
+        record Result(String accessToken) {}
+        try (var engine = new Shadow(settings, rule, collector)) {
+            var original = new Result("synthetic-private-baseline");
+            assertEquals(original, engine.compare("rule", () -> original, () -> new Result("synthetic-private-candidate")));
+            awaitIdle(engine);
+            Path json = output.resolve("rule.json");
+            Path html = output.resolve("rule.html");
+            collector.writeJson(json, engine);
+            collector.write(html, engine);
+            for (Path file : List.of(json, html)) {
+                String content = Files.readString(file);
+                assertTrue(content.contains("accessToken"));
+                assertTrue(content.contains("IGNORE"));
+                assertFalse(content.contains("synthetic-private"));
+            }
+        }
+    }
+
+    @Test
     void improvementBoundaryAndZeroBaseline() throws Exception {
         var end = report(new Criteria(1, 100, 0, 20), 2, Mode.BOTH, Map.of());
         try (var shadow = shadow(end, Mode.BOTH, Map.of())) {
@@ -174,6 +198,10 @@ class HtmlValidationReportTest {
             return match ? input : 2;
         });
         assertEquals(1, result);
+        awaitIdle(shadow);
+    }
+
+    private void awaitIdle(Shadow shadow) throws InterruptedException {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3);
         while (shadow.outstandingReportCount() != 0 && System.nanoTime() < deadline) {
             Thread.sleep(1);
