@@ -171,6 +171,22 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 스킬은 소스 체크아웃과 릴리스 소스 ZIP에 포함됩니다. 소스 루트에서 저장소 스킬을 지원하는 에이전트를 열고 `$spring-shadow 주문 REST 예제를 검증해줘`처럼 호출하세요. 직접 불러올 때는 [스킬 파일](../.agents/skills/spring-shadow/SKILL.md)을 사용합니다.
 
+#### Gemini CLI에서 스킬 찾기
+
+Git 체크아웃이나 압축을 푼 소스 ZIP의 루트에서 `gemini skills list`를 실행하세요. Gemini CLI 0.74.1은 작업공간 신뢰 정책이 허용하고 스킬 기능이 활성화된 경우 `.agents/skills/`의 `spring-shadow`를 바로 찾습니다. 소스를 검토한 뒤 Gemini CLI에서 해당 폴더를 신뢰할지 결정하세요. [Gemini CLI 0.74.1](https://github.com/google-gemini/gemini-cli/releases/tag/v0.74.1) · [스킬 안내](https://geminicli.com/docs/cli/skills/) · [폴더 신뢰 설정](https://geminicli.com/docs/cli/trusted-folders/)
+
+Gemini CLI 0.26.0은 `.gemini/skills/`에서 프로젝트 스킬을 찾습니다. 위에서 검증한 버전으로 업데이트하면 바로 검색할 수 있습니다. 0.26.0을 계속 쓴다면 Linux·macOS·WSL에서 아래 명령으로 체크아웃이나 압축을 푼 ZIP 안의 기존 스킬을 연결할 수 있습니다. 해당 루트에서 실행하며 이미 같은 이름의 항목이 있으면 그대로 둡니다.
+
+```sh
+test ! -L .gemini && test ! -L .gemini/skills &&
+mkdir -p .gemini/skills &&
+test ! -e .gemini/skills/spring-shadow &&
+test ! -L .gemini/skills/spring-shadow &&
+ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
+```
+
+`gemini skills list`를 다시 실행해 `spring-shadow [Enabled]`를 확인하세요. 목록 조회는 로컬에서 이뤄집니다. Gemini로 예제를 실행하려면 유효한 Gemini CLI 로그인과 스킬 또는 도구가 요청하는 승인이 필요합니다. [Gemini CLI 로그인](https://geminicli.com/docs/get-started/authentication/)
+
 ### 수동으로 요청 보내기
 
 소스 저장소 루트에서 로컬 모듈로 주문 REST 예제를 빌드한 뒤 LOCAL로 실행합니다. 기본 포트 18841을 이미 사용 중이면 `--server.port=<빈 포트>`로 바꾸고 curl URL도 맞춥니다.
