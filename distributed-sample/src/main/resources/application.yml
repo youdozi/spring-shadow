@@ -12,6 +12,7 @@ shadow:
   sample-rate: 1.0
   timeout: 3s
   remote-connection-preparation: true
+  remote-preparation-timeout: 5s
   tracing:
     enabled: true
   metrics:

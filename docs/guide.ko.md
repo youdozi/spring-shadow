@@ -411,7 +411,7 @@ python3 scripts/verify-replay-compatibility.py
 
 ## Boot 3 분산 예제
 
-Docker와 Compose가 있는 환경에서 저장소 루트 기준으로 실행합니다. 앱 컨테이너는 Boot 3.5.16과 Java 17을 사용합니다. SOURCE는 호스트 루프백 18080번, Grafana는 13000번 포트에 연결합니다. TARGET과 Prometheus는 Compose 네트워크에 있습니다.
+Docker와 Compose가 있는 환경에서 저장소 루트 기준으로 실행합니다. 앱 컨테이너는 Boot 3.5.16과 Java 17을 사용합니다. SOURCE는 호스트 루프백 18080번, Grafana는 13000번 포트에 연결합니다. 포트가 사용 중이면 `SHADOW_DEMO_SOURCE_PORT` 또는 `SHADOW_DEMO_GRAFANA_PORT`를 내보낸 뒤 Compose와 검증기를 실행하세요. TARGET과 Prometheus는 Compose 네트워크에 있습니다.
 
 ```sh
 docker compose -f distributed-sample/compose.yml up --build -d
@@ -439,6 +439,7 @@ TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | 기본 65,536바이트, 32,768 UUID. TARGET은 실행 중이거나 완료 후 60초 이내에 같은 UUID를 409로 거부하고, 한도가 차면 새 요청에 503을 반환합니다. |
 | `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE에서 기본 false, 3회, 1s. 연속 전송 실패로 열리면 `REMOTE_CIRCUIT_OPEN`으로 보고하고, 개방 시간이 지나면 실제 다음 표집 송신의 한 건으로 탐색합니다. 값 불일치는 전송 실패가 아닙니다. |
 | `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | 모두 기본 false. `remote-head-optimization`을 켜면 SOURCE는 HEAD 요청 객체만 재사용합니다. 재생 계약 확인이 필요한 비교마다 HEAD를 보내고, 응답이 `204`이며 계약 헤더가 일치할 때만 비교 POST를 보냅니다. `remote-async-http`는 SOURCE에 전용 HTTP I/O 실행기를 둡니다. `remote-connection-preparation`은 양쪽에서 켰을 때 인증된 연결 준비를 수행합니다. `shadow.remote-preparation-connections` 기본값은 1이고 범위는 1~16입니다. |
+| `shadow.remote-preparation-timeout` | 후보 실행 제한과 별개인 시작 시 연결 진단 제한입니다. 100ms~10s를 설정할 수 있고 기본값은 `shadow.timeout`과 1s 중 작은 값입니다. Compose 예제는 TLS 시작을 위해 5s를 사용합니다. |
 | `shadow.tracing.enabled` | `true`로 켜고 앱에 단일 또는 우선 `OpenTelemetry` 빈을 제공하면 요청과 비교 스팬을 생성하며 REMOTE에서 W3C `traceparent`를 전달합니다. SDK·샘플러·내보내기는 앱에서 관리합니다. |
 
 ## 런타임 제어

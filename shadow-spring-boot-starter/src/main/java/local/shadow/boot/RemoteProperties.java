@@ -2,6 +2,7 @@ package local.shadow.boot;
 
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.time.Duration;
 
 import org.springframework.beans.propertyeditors.URIEditor;
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -14,7 +15,7 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
                         @DefaultValue("false") boolean remoteHeadOptimization,
                         @DefaultValue("false") boolean remoteAsyncHttp,
                         @DefaultValue("false") boolean remoteConnectionPreparation,
-                        @DefaultValue("1") int remotePreparationConnections) {
+                        @DefaultValue("1") int remotePreparationConnections, Duration remotePreparationTimeout) {
     enum ExecutionMode { LOCAL, REMOTE }
 
     enum Role { SOURCE, TARGET }
@@ -102,6 +103,10 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
         }
         if (maxPayloadBytes < 256 || maxPayloadBytes > 1_048_576) {
             throw new IllegalArgumentException("Invalid shadow.max-payload-bytes");
+        }
+        if (remotePreparationTimeout != null && (remotePreparationTimeout.compareTo(Duration.ofMillis(100)) < 0
+                || remotePreparationTimeout.compareTo(Duration.ofSeconds(10)) > 0)) {
+            throw new IllegalArgumentException("Invalid shadow.remote-preparation-timeout (expected 100ms..10s)");
         }
     }
 

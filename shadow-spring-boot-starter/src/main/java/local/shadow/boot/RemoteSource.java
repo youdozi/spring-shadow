@@ -8,6 +8,7 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -42,6 +43,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
     private final ManagedHttpClient client;
     private final boolean prepareConnection;
     private final int preparationConnections;
+    private final Duration preparationTimeout;
     private final HttpConnectionPreparation preparation = new HttpConnectionPreparation();
     private volatile boolean closed;
     private final ThreadPoolExecutor httpIo;
@@ -86,6 +88,8 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
         asyncHttp = properties.remoteAsyncHttp();
         prepareConnection = properties.remoteConnectionPreparation();
         preparationConnections = properties.remotePreparationConnections();
+        preparationTimeout = properties.remotePreparationTimeout() == null
+                ? HttpConnectionPreparation.defaultBudget(settings.timeout()) : properties.remotePreparationTimeout();
         httpIo = asyncHttp ? executor(Math.min(settings.workers(), 2), Math.max(settings.workers(), settings.queueCapacity()),
                 "shadow-remote-io-") : null;
         var http = HttpClient.newBuilder().proxy(HttpClient.Builder.NO_PROXY)
@@ -190,7 +194,7 @@ public final class RemoteSource implements AutoCloseable, SmartInitializingSingl
             shadow.prestartRemoteWorkers();
         }
         if (prepareConnection && !registrations.isEmpty() && settings.sampleRate() > 0) {
-            preparation.start(client, url, settings.timeout(), preparationConnections, credential);
+            preparation.start(client, url, preparationTimeout, preparationConnections, credential);
         }
     }
 

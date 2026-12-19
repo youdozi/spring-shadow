@@ -2,6 +2,7 @@ package local.shadow.boot;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.util.Throwables.getStackTrace;
+import static org.awaitility.Awaitility.await;
 
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -68,7 +69,8 @@ class RemoteQuickstartTest {
     @Test
     void requiresExactlyOneMatchingCredentialOnRequestsAndConnectionChecks(@TempDir Path directory) throws Exception {
         var reports = new LinkedBlockingQueue<Report>();
-        var configured = withContract(directory).withPropertyValues("shadow.remote-connection-preparation=true");
+        var configured = withContract(directory).withPropertyValues("shadow.remote-connection-preparation=true",
+                "shadow.remote-preparation-timeout=3s");
         configured.withPropertyValues("shadow.role=TARGET", "shadow.target.api-key=" + token)
                 .withUserConfiguration(TargetOperation.class)
                 .run(target -> {
@@ -77,11 +79,17 @@ class RemoteQuickstartTest {
                                     "shadow.timeout=3s")
                             .withBean(ReportCollector.class, () -> reports::add)
                             .withUserConfiguration(SourceOperation.class);
-                    source.withPropertyValues("shadow.target.api-key=" + token).run(context -> compare(context, reports));
+                    source.withPropertyValues("shadow.target.api-key=" + token).run(context -> {
+                        compare(context, reports);
+                        await().untilAsserted(() -> assertThat(context.getBean(RemoteSource.class).connectionPreparation().status())
+                                .isEqualTo(HttpConnectionPreparation.Status.SUCCEEDED));
+                    });
                     source.withPropertyValues("shadow.target.token=" + token).run(context -> {
                         assertThat(context.getBean(Calculation.class).operation().compare(100)).isEqualTo(90);
                         assertThat(reports.poll(5, TimeUnit.SECONDS)).isNotNull()
                                 .extracting(Report::status).isEqualTo(Report.Status.REMOTE_AUTHENTICATION_FAILED);
+                        await().untilAsserted(() -> assertThat(context.getBean(RemoteSource.class).connectionPreparation().status())
+                                .isEqualTo(HttpConnectionPreparation.Status.AUTHENTICATION_FAILED));
                     });
                     var client = HttpClient.newHttpClient();
                     for (String path : new String[] { RemoteWire.PATH, HttpConnectionPreparation.PATH }) {
@@ -154,6 +162,9 @@ class RemoteQuickstartTest {
                         "shadow.target.token=" + token, "shadow.target.api-key=" + token)
                 .run(context -> assertThat(getStackTrace(context.getStartupFailure()))
                         .contains("Configure exactly one").doesNotContain(token));
+        remote.withPropertyValues("shadow.role=SOURCE", "shadow.target.port=18732",
+                        "shadow.target.token=" + token, "shadow.remote-preparation-timeout=11s")
+                .run(context -> assertThat(context.getStartupFailure()).hasStackTraceContaining("shadow.remote-preparation-timeout"));
     }
 
     private ApplicationContextRunner withContract(Path directory) throws Exception {

@@ -411,7 +411,7 @@ Three additional tests require the historical `spring-shadow-nested-json-source.
 
 ## Distributed Boot 3 example
 
-Run from the repository root with Docker and Compose. The app containers use Spring Boot 3.5.16 and Java 17. SOURCE and Grafana are exposed on host loopback at ports 18080 and 13000. TARGET and Prometheus stay on the Compose network.
+Run from the repository root with Docker and Compose. The app containers use Spring Boot 3.5.16 and Java 17. SOURCE and Grafana are exposed on host loopback at ports 18080 and 13000. If a port is in use, export `SHADOW_DEMO_SOURCE_PORT` or `SHADOW_DEMO_GRAFANA_PORT` for both Compose and the verifier. TARGET and Prometheus stay on the Compose network.
 
 ```sh
 docker compose -f distributed-sample/compose.yml up --build -d
@@ -439,6 +439,7 @@ The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | Default to 65,536 bytes and 32,768 UUIDs. TARGET returns 409 for an active UUID or a repeat within 60 seconds of completion and 503 for a new UUID when the registry is full. |
 | `shadow.circuit-breaker.enabled`, `failure-threshold`, `open-duration` | SOURCE defaults to disabled, 3 failures, and 1s. Consecutive transport failures open the circuit and blocked candidates report `REMOTE_CIRCUIT_OPEN`. Once the interval elapses, one subsequent sampled send probes the target. Value mismatches do not count as transport failures. |
 | `shadow.remote-head-optimization`, `remote-async-http`, `remote-connection-preparation` | All default to false. With `remote-head-optimization`, SOURCE reuses only the HEAD request object. It sends a HEAD for each comparison that requires a replay contract check and sends the comparison POST only after receiving `204` with matching contract headers. `remote-async-http` gives SOURCE a dedicated HTTP I/O executor. `remote-connection-preparation` enables authenticated connection preparation when set on both peers. `shadow.remote-preparation-connections` defaults to 1 and allows 1–16. |
+| `shadow.remote-preparation-timeout` | Optional startup probe budget of 100ms–10s, separate from the candidate timeout. The default is the lesser of `shadow.timeout` and 1s. The Compose sample uses 5s for TLS startup. |
 | `shadow.tracing.enabled` | Set to true and provide a unique or primary `OpenTelemetry` bean to record request and comparison spans and propagate W3C `traceparent` in REMOTE. The application manages the SDK, sampler, and exporter. |
 
 ## Runtime controls

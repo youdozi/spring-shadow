@@ -40,7 +40,7 @@ services:
     volumes:
       - source-tls:/demo-tls:ro
     ports:
-      - "127.0.0.1:18080:8080"
+      - "127.0.0.1:${SHADOW_DEMO_SOURCE_PORT:-18080}:8080"
     healthcheck:
       test: ["CMD", "curl", "--fail", "--silent", "--output", "/dev/null", "http://127.0.0.1:8080/actuator/health"]
       interval: 2s
@@ -61,7 +61,7 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
-      - "127.0.0.1:13000:3000"
+      - "127.0.0.1:${SHADOW_DEMO_GRAFANA_PORT:-13000}:3000"
 volumes:
   source-tls:
   target-tls:

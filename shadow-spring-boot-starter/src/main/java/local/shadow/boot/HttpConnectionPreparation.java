@@ -17,7 +17,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
     public static final String PATH = "/_shadow/v1/connection-ready";
     public static final String HEADER = "Shadow-Connection-Ready";
     static final int MAX_CONNECTIONS = 16;
-    private static final Duration MAX_TIMEOUT = Duration.ofSeconds(1);
+    private static final Duration DEFAULT_MAX_TIMEOUT = Duration.ofSeconds(1);
 
     public enum Status { NOT_REQUESTED, RUNNING, SUCCEEDED, INCOMPATIBLE, TIMED_OUT, FAILED, CLOSED, AUTHENTICATION_FAILED }
 
@@ -27,6 +27,10 @@ public final class HttpConnectionPreparation implements AutoCloseable {
     private Thread worker;
 
     HttpConnectionPreparation() {}
+
+    static Duration defaultBudget(Duration timeout) {
+        return timeout.compareTo(DEFAULT_MAX_TIMEOUT) < 0 ? timeout : DEFAULT_MAX_TIMEOUT;
+    }
 
     synchronized boolean start(ManagedHttpClient client, URI origin, Duration timeout, int connections, RemoteCredential credential) {
         if (connections < 1 || connections > MAX_CONNECTIONS) {
@@ -38,7 +42,7 @@ public final class HttpConnectionPreparation implements AutoCloseable {
         long start = System.nanoTime();
         result = new Result(Status.RUNNING, 0, 0);
         worker = RemoteThreads.daemon("shadow-http-prepare", () -> prepare(client, origin.resolve(PATH),
-                        timeout.compareTo(MAX_TIMEOUT) < 0 ? timeout : MAX_TIMEOUT, start, connections, credential));
+                        timeout, start, connections, credential));
         worker.start();
         return true;
     }

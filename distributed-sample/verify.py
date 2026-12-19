@@ -1,18 +1,16 @@
 #!/usr/bin/env python3
 import argparse
 import json
+import os
 from pathlib import Path
 import re
 import subprocess
 import time
-from urllib.error import URLError
 from urllib.parse import urlencode
 from urllib.request import ProxyHandler, Request, build_opener
 
 
 ROOT = Path(__file__).resolve().parent
-SOURCE = "http://127.0.0.1:18080"
-GRAFANA = "http://127.0.0.1:13000"
 LOCAL_HTTP = build_opener(ProxyHandler({}))
 
 
@@ -29,27 +27,27 @@ def await_result(label, operation):
         try:
             if operation():
                 return
-        except (URLError, TimeoutError, ValueError) as error:
+        except (OSError, ValueError) as error:
             last = str(error)
         time.sleep(1)
     raise SystemExit(f"{label} failed ({last or 'condition not met'})")
 
 
-def outcome_count(status):
-    metrics = request(f"{SOURCE}/actuator/prometheus")
+def outcome_count(source, status):
+    metrics = request(f"{source}/actuator/prometheus")
     return sum(float(value) for value in re.findall(
         rf'^shadow_outcomes_total\{{[^\n]*status="{status}"[^\n]*\}} ([\d.eE+-]+)$', metrics, re.M))
 
 
-def prometheus_has_mismatch():
+def prometheus_has_mismatch(grafana):
     query = 'shadow_checks_total{job="shadow",role="source",scope="final",axis="value",verdict="MISMATCH"}'
-    result = json.loads(request(f"{GRAFANA}/api/datasources/proxy/uid/shadow-prometheus/api/v1/query?"
+    result = json.loads(request(f"{grafana}/api/datasources/proxy/uid/shadow-prometheus/api/v1/query?"
                                 + urlencode({"query": query})))
     return any(float(row["value"][1]) >= 1 for row in result["data"]["result"])
 
 
-def quote():
-    result = json.loads(request(f"{SOURCE}/quote?amount=100", {
+def quote(source):
+    result = json.loads(request(f"{source}/quote?amount=100", {
         "Authorization": "Bearer synthetic-business-credential",
         "X-Shadow-Api-Key": "synthetic-unrelated-key",
     }))
@@ -62,24 +60,33 @@ def main():
     parser.add_argument("--fault-demo", action="store_true", help="Stop and restart the local demo TARGET")
     parser.add_argument("--project-name", default="distributed-sample", help="Compose project name for --fault-demo")
     args = parser.parse_args()
-    await_result("SOURCE readiness", lambda: json.loads(request(f"{SOURCE}/actuator/health"))["status"] == "UP")
-    await_result("Connection preparation", lambda: json.loads(request(f"{SOURCE}/demo/preflight"))["status"] != "RUNNING")
-    preparation = json.loads(request(f"{SOURCE}/demo/preflight"))["status"]
+    try:
+        source_port = int(os.environ.get("SHADOW_DEMO_SOURCE_PORT") or "18080")
+        grafana_port = int(os.environ.get("SHADOW_DEMO_GRAFANA_PORT") or "13000")
+        if not all(1 <= port <= 65535 for port in (source_port, grafana_port)):
+            raise ValueError()
+    except ValueError:
+        parser.error("SHADOW_DEMO_SOURCE_PORT and SHADOW_DEMO_GRAFANA_PORT must be ports from 1 to 65535")
+    source = f"http://127.0.0.1:{source_port}"
+    grafana = f"http://127.0.0.1:{grafana_port}"
+    await_result("SOURCE readiness", lambda: json.loads(request(f"{source}/actuator/health"))["status"] == "UP")
+    await_result("Connection preparation", lambda: json.loads(request(f"{source}/demo/preflight"))["status"] != "RUNNING")
+    preparation = json.loads(request(f"{source}/demo/preflight"))["status"]
     if preparation != "SUCCEEDED":
         raise SystemExit(f"Connection preparation: {preparation}. Check TARGET TLS and the REMOTE credential.")
-    compared = outcome_count("COMPARED")
-    quote()
-    await_result("Successful comparison", lambda: outcome_count("COMPARED") > compared)
+    compared = outcome_count(source, "COMPARED")
+    quote(source)
+    await_result("Successful comparison", lambda: outcome_count(source, "COMPARED") > compared)
     await_result("Provisioned Grafana dashboard", lambda: json.loads(
-        request(f"{GRAFANA}/api/dashboards/uid/spring-shadow"))["dashboard"]["uid"] == "spring-shadow")
-    await_result("Prometheus final mismatch", prometheus_has_mismatch)
+        request(f"{grafana}/api/dashboards/uid/spring-shadow"))["dashboard"]["uid"] == "spring-shadow")
+    await_result("Prometheus final mismatch", lambda: prometheus_has_mismatch(grafana))
     if args.fault_demo:
         compose = ["docker", "compose", "-p", args.project_name, "-f", str(ROOT / "compose.yml")]
-        failures = outcome_count("REMOTE_TRANSPORT_FAILED")
+        failures = outcome_count(source, "REMOTE_TRANSPORT_FAILED")
         subprocess.run([*compose, "stop", "target"], check=True, timeout=30)
         try:
-            quote()
-            await_result("TARGET down result", lambda: outcome_count("REMOTE_TRANSPORT_FAILED") > failures)
+            quote(source)
+            await_result("TARGET down result", lambda: outcome_count(source, "REMOTE_TRANSPORT_FAILED") > failures)
         finally:
             subprocess.run([*compose, "start", "target"], check=True, timeout=30)
     print("Verified HTTPS/API Key preparation, AS-IS total, REMOTE mismatch, and Grafana/Prometheus.")
