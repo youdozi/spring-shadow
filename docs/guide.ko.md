@@ -418,7 +418,7 @@ docker compose -f distributed-sample/compose.yml up --build -d
 python3 distributed-sample/verify.py --fault-demo
 ```
 
-검증기는 인증된 연결 진단, AS-IS 견적, Prometheus에 수집된 최종값 불일치, Grafana 대시보드를 확인합니다. `--fault-demo`는 TARGET을 중지한 뒤 SOURCE 응답과 전송 실패 리포트를 확인하고 TARGET을 다시 시작합니다. SOURCE의 `/demo/preflight`로 시작 시 연결 결과를 보고, 두 컨테이너의 로그에서 OpenTelemetry 스팬을 확인하세요. `docker compose -f distributed-sample/compose.yml down --volumes`로 예제 컨테이너와 TLS 볼륨을 정리합니다.
+검증기는 인증된 연결 진단, AS-IS 견적, Prometheus에 수집된 최종값 불일치, Grafana 대시보드를 확인합니다. `--fault-demo`는 TARGET을 중지한 뒤 SOURCE가 기존 견적을 반환하고 전송 실패나 시간 초과를 기록하는지 확인한 후 TARGET을 다시 시작합니다. SOURCE의 `/demo/preflight`로 시작 시 연결 결과를 보고, 두 컨테이너의 로그에서 OpenTelemetry 스팬을 확인하세요. `docker compose -f distributed-sample/compose.yml down --volumes`로 예제 컨테이너와 TLS 볼륨을 정리합니다.
 
 두 피어에 REMOTE 전용 자격 증명을 한 종류씩 동일하게 설정합니다. `shadow.target.token`은 `Authorization: Bearer`, `shadow.target.api-key`는 `X-Shadow-Api-Key`를 사용합니다. 비밀 저장소가 제공하는 설정값을 사용하세요. SOURCE는 자체 설정과 트레이스 스팬으로 Shadow 헤더를 생성합니다. TARGET은 비교 본문을 읽거나 후보를 실행하기 전에 인증합니다. 헤더 누락, 불일치, 중복, 두 종류 혼용은 HTTP 403으로 거부되며 SOURCE는 `REMOTE_AUTHENTICATION_FAILED`를 기록합니다. 0.4.0 피어와 섞어 배포할 때는 양쪽 업그레이드가 끝날 때까지 기존 루프백 HTTP와 Bearer 설정을 사용하세요.
 

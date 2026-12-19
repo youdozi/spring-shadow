@@ -33,10 +33,11 @@ def await_result(label, operation):
     raise SystemExit(f"{label} failed ({last or 'condition not met'})")
 
 
-def outcome_count(source, status):
+def outcome_count(source, *statuses):
     metrics = request(f"{source}/actuator/prometheus")
-    return sum(float(value) for value in re.findall(
-        rf'^shadow_outcomes_total\{{[^\n]*status="{status}"[^\n]*\}} ([\d.eE+-]+)$', metrics, re.M))
+    observed = re.findall(
+        r'^shadow_outcomes_total\{[^\n]*status="([A-Z_]+)"[^\n]*\} ([\d.eE+-]+)$', metrics, re.M)
+    return sum(float(value) for status, value in observed if status in statuses)
 
 
 def prometheus_has_mismatch(grafana):
@@ -82,11 +83,13 @@ def main():
     await_result("Prometheus final mismatch", lambda: prometheus_has_mismatch(grafana))
     if args.fault_demo:
         compose = ["docker", "compose", "-p", args.project_name, "-f", str(ROOT / "compose.yml")]
-        failures = outcome_count(source, "REMOTE_TRANSPORT_FAILED")
+        outage_statuses = ("REMOTE_TRANSPORT_FAILED", "TIMED_OUT")
+        failures = outcome_count(source, *outage_statuses)
         subprocess.run([*compose, "stop", "target"], check=True, timeout=30)
         try:
             quote(source)
-            await_result("TARGET down result", lambda: outcome_count(source, "REMOTE_TRANSPORT_FAILED") > failures)
+            await_result("TARGET down result", lambda: outcome_count(source, *outage_statuses) > failures)
+            print("Verified that a TARGET outage leaves the AS-IS quote available.")
         finally:
             subprocess.run([*compose, "start", "target"], check=True, timeout=30)
     print("Verified HTTPS/API Key preparation, AS-IS total, REMOTE mismatch, and Grafana/Prometheus.")
