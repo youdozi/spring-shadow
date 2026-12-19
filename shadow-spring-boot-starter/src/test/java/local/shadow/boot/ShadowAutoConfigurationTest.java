@@ -67,6 +67,30 @@ class ShadowAutoConfigurationTest {
     }
 
     @Test
+    void opensOnlyTheFailingLocalOperationAndAllowsARecoveryProbe() {
+        var reports = new LinkedBlockingQueue<Report>();
+        runner.withPropertyValues("shadow.enabled=true", "shadow.circuit-breaker.enabled=true",
+                "shadow.circuit-breaker.local-operations[0]=order",
+                "shadow.circuit-breaker.failure-threshold=1", "shadow.circuit-breaker.open-duration=1s")
+                .withBean(ReportCollector.class, () -> reports::add)
+                .run(context -> {
+                    Shadow shadow = context.getBean(Shadow.class);
+                    assertThat(shadow.compare("order", () -> 1, () -> { throw new IOException("candidate"); })).isOne();
+                    assertThat(reports.poll(5, TimeUnit.SECONDS).status()).isEqualTo(Report.Status.CANDIDATE_FAILED);
+                    assertThat(shadow.compare("order", () -> 2, () -> 3)).isEqualTo(2);
+                    assertThat(reports.poll(5, TimeUnit.SECONDS).status()).isEqualTo(Report.Status.LOCAL_CIRCUIT_OPEN);
+                    assertThat(shadow.compare("other", () -> 4, () -> 4)).isEqualTo(4);
+                    assertThat(reports.poll(5, TimeUnit.SECONDS).status()).isEqualTo(COMPARED);
+                    org.awaitility.Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                        shadow.compare("order", () -> 5, () -> 5);
+                        return reports.poll(1, TimeUnit.SECONDS).status() == COMPARED;
+                    });
+                    assertThat(shadow.compare("order", () -> 6, () -> 6)).isEqualTo(6);
+                    assertThat(reports.poll(5, TimeUnit.SECONDS).status()).isEqualTo(COMPARED);
+                });
+    }
+
+    @Test
     void localCallbacksUseTheDefaultPolicyAndPreserveTheOriginalException() {
         var reports = new LinkedBlockingQueue<Report>();
         runner.withPropertyValues("shadow.enabled=true")

@@ -1,12 +1,14 @@
 package local.shadow.boot;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.function.LongSupplier;
 
 import local.shadow.RemoteTrace.Attempt;
 import local.shadow.RemoteTrace.Circuit;
 import local.shadow.RemoteTrace.Health;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 final class RemoteCircuitBreaker implements Circuit {
@@ -14,8 +16,19 @@ final class RemoteCircuitBreaker implements Circuit {
 
     @ConfigurationProperties("shadow.circuit-breaker")
     record Settings(@DefaultValue("false") boolean enabled, @DefaultValue("3") int failureThreshold,
-                    @DefaultValue("1s") Duration openDuration) {
+                    @DefaultValue("1s") Duration openDuration, List<String> localOperations) {
+        Settings(boolean enabled, int failureThreshold, Duration openDuration) {
+            this(enabled, failureThreshold, openDuration, List.of());
+        }
+
+        @ConstructorBinding
         Settings {
+            localOperations = localOperations == null ? List.of() : List.copyOf(localOperations);
+            if (localOperations.size() > 64 || localOperations.stream().anyMatch(
+                    operation -> operation.isBlank() || operation.length() > 256)
+                    || localOperations.stream().distinct().count() != localOperations.size()) {
+                throw new IllegalArgumentException("Set shadow.circuit-breaker.local-operations to up to 64 distinct operation IDs");
+            }
             if (failureThreshold < 1 || openDuration.isZero() || openDuration.isNegative()
                     || openDuration.compareTo(Duration.ofNanos(Long.MAX_VALUE)) > 0) {
                 throw new IllegalArgumentException("Invalid shadow.circuit-breaker failure-threshold or open-duration");

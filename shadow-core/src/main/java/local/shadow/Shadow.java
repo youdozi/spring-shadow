@@ -100,6 +100,7 @@ public final class Shadow implements AutoCloseable {
     private final ShadowSettings settings;
     private final boolean localComparisons;
     private final boolean annotationEnabled;
+    private final Map<String, RemoteTrace.Circuit> localCircuits;
     private final Supplier<LocalContract> localContract;
     private final ValueComparator comparator;
     private final ReportCollector collector;
@@ -220,23 +221,34 @@ public final class Shadow implements AutoCloseable {
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
                   ExternalReplay.Settings externalReplay, boolean annotationEnabledByDefault) {
+        this(settings, comparator, collector, localComparisons, localContract, adaptiveSampling, telemetry,
+                blockedCandidateBoundaries, externalReplay, annotationEnabledByDefault, Map.of());
+    }
+
+    /** Associates circuit breakers with the configured LOCAL operation IDs. */
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
+                  ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
+                  ExternalReplay.Settings externalReplay, boolean annotationEnabledByDefault,
+                  Map<String, ? extends RemoteTrace.Circuit> localCircuits) {
         this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
                 localComparisons, localContract, adaptiveSampling, telemetry, blockedCandidateBoundaries, externalReplay,
-                annotationEnabledByDefault);
+                annotationEnabledByDefault, localCircuits);
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                    LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
                    Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry) {
         this(settings, comparator, collector, clock, sampler, localComparisons, localContract, adaptiveSampling,
-                telemetry, Set.of(), null, false);
+                telemetry, Set.of(), null, false, Map.of());
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                    LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
                    Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry,
                    Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay,
-                   boolean annotationEnabledByDefault) {
+                   boolean annotationEnabledByDefault, Map<String, ? extends RemoteTrace.Circuit> localCircuits) {
+        this.localCircuits = Map.copyOf(localCircuits);
         this.localComparisons = localComparisons;
         this.localContract = localContract;
         this.settings = Objects.requireNonNull(settings);
@@ -329,19 +341,27 @@ public final class Shadow implements AutoCloseable {
     private <I, O, E extends Exception> O compareRequest(String operation, I immutableInput, Sampling sampling,
             Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate, boolean enabled) throws E {
         double probability = localComparisons ? probability(sampling) : 0;
-        Selection selection = localComparisons ? select(null, probability, false, enabled) : Selection.DISABLED;
+        RemoteTrace.Circuit circuit = localCircuits.isEmpty() || operation == null ? null : localCircuits.get(operation);
+        Selection selection = localComparisons ? select(circuit, probability, false, enabled) : Selection.DISABLED;
         try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
                 return executeUnmeasured(immutableInput, baseline);
             }
-            return compareLocal(operation, immutableInput, baseline, candidate, slot);
+            if (selection == Selection.CIRCUIT_FAILED) {
+                O result = executeBaseline(slot, () -> executeUnmeasured(immutableInput, baseline));
+                if (slot.accepted) {
+                    slot.publish(failure(operation, Status.LOCAL_CIRCUIT_FAILED, null, false));
+                }
+                return result;
+            }
+            return compareLocal(operation, immutableInput, baseline, candidate, slot, circuit);
         } finally {
             release(selection);
         }
     }
 
     private <I, O, E extends Exception> O compareLocal(String operation, I immutableInput, Operation<I, O, E> baseline,
-            Operation<I, O, ? extends Exception> candidate, ReportSlot slot) throws E {
+            Operation<I, O, ? extends Exception> candidate, ReportSlot slot, RemoteTrace.Circuit circuit) throws E {
         LocalContract contract = localContract == null ? null : localContract.get();
         if (localContract != null && (contract == null || !contract.operation().equals(operation))) {
             O result = executeBaseline(slot, () -> executeUnmeasured(immutableInput, baseline));
@@ -374,7 +394,7 @@ public final class Shadow implements AutoCloseable {
             slot.publish(failure(operation, Status.COLLECTION_FAILED, null, false));
         } else {
             Snapshot baselineSnapshot = snapshot(original, policy);
-            submit(new Job(operation, null, bindingMismatches(source, sourceReasons, Map.of()), tape) {
+            submit(new Job(operation, null, bindingMismatches(source, sourceReasons, Map.of()), tape, circuit) {
                 @Override
                 Delivery runCandidate() {
                     Execution<O> alternative;
@@ -1064,16 +1084,17 @@ public final class Shadow implements AutoCloseable {
             job.publish(failure(job.operation, Status.CLOSED, null, false));
             return;
         }
-        if (job instanceof RemoteJob remote && remote.circuit != null) {
+        RemoteTrace.Circuit circuit = job instanceof RemoteJob remote ? remote.circuit : job.localCircuit;
+        if (circuit != null) {
             boolean rejected;
             try {
-                rejected = remote.circuit.rejectAdmission();
+                rejected = circuit.rejectAdmission();
             } catch (RuntimeException | LinkageError | AssertionError failure) {
-                job.publish(failure(job.operation, Status.REMOTE_CIRCUIT_FAILED, null, false));
+                job.publish(failure(job.operation, job.circuitFailure(), null, false));
                 return;
             }
             if (rejected) {
-                job.publish(failure(job.operation, Status.REMOTE_CIRCUIT_OPEN, null, false));
+                job.publish(failure(job.operation, job.circuitOpen(), null, false));
                 return;
             }
         }
@@ -1167,13 +1188,27 @@ public final class Shadow implements AutoCloseable {
             return;
         }
         job.deadline.cancel(false);
-        if (job instanceof RemoteJob remote) {
-            try {
+        try {
+            if (job instanceof RemoteJob remote) {
                 remote.completeAttempt(report.status() == Status.TIMED_OUT ? Health.FAILURE : Health.IGNORED);
-            } catch (RuntimeException | LinkageError | AssertionError ignored) {
-                // A circuit callback cannot prevent publication of an already settled result.
+            } else if (job.localAttempt != null) {
+                job.localAttempt.complete(switch (report.status()) {
+                    case TIMED_OUT, CANDIDATE_FAILED -> Health.FAILURE;
+                    case COMPARED, COMPARATOR_FAILED, REQUIRED_STEPS_MISSING, STEP_BINDING_MISMATCH -> Health.SUCCESS;
+                    default -> Health.IGNORED;
+                });
+            }
+        } catch (RuntimeException | LinkageError | AssertionError ignored) {
+            // A circuit callback cannot prevent publication of an already settled result.
+        }
+        if (job.async) {
+            if (!job.activeAsync) {
+                waitingAsync.remove(job);
+            } else if (!cancel || !job.asyncStarted || closed) {
+                job.releaseAsyncWorker();
             }
         }
+        job.publish(report, differences);
         if (cancel) {
             job.task.cancel(true);
             candidates.remove(job.task);
@@ -1181,14 +1216,6 @@ public final class Shadow implements AutoCloseable {
                 remote.request.cancel(true);
             }
         }
-        if (job.async) {
-            if (job.activeAsync) {
-                activeAsync--;
-            } else {
-                waitingAsync.remove(job);
-            }
-        }
-        job.publish(report, differences);
         if (job.async) {
             drainAsync();
         }
@@ -1572,21 +1599,38 @@ public final class Shadow implements AutoCloseable {
         final AtomicReference<UUID> id;
         final List<StepBindingMismatch> sourceMismatches;
         final ExternalReplay.Tape tape;
+        final RemoteTrace.Circuit localCircuit;
+        RemoteTrace.Attempt localAttempt;
         final Context context = telemetry.current();
         volatile Long httpNanos;
         final FutureTask<Void> task = new FutureTask<>(this::run, null);
         boolean async;
         boolean activeAsync;
+        boolean asyncStarted;
         long submittedAt;
         Long queueNanos;
         ScheduledFuture<?> deadline;
 
         Job(String operation, AtomicReference<UUID> id, List<StepBindingMismatch> sourceMismatches,
             ExternalReplay.Tape tape) {
+            this(operation, id, sourceMismatches, tape, null);
+        }
+
+        Job(String operation, AtomicReference<UUID> id, List<StepBindingMismatch> sourceMismatches,
+            ExternalReplay.Tape tape, RemoteTrace.Circuit localCircuit) {
             this.operation = operation;
+            this.localCircuit = localCircuit;
             this.id = id;
             this.sourceMismatches = sourceMismatches;
             this.tape = tape;
+        }
+
+        Status circuitOpen() {
+            return localCircuit == null ? Status.REMOTE_CIRCUIT_OPEN : Status.LOCAL_CIRCUIT_OPEN;
+        }
+
+        Status circuitFailure() {
+            return localCircuit == null ? Status.REMOTE_CIRCUIT_FAILED : Status.LOCAL_CIRCUIT_FAILED;
         }
 
         void publish(Report report) {
@@ -1630,6 +1674,19 @@ public final class Shadow implements AutoCloseable {
                     return;
                 }
                 queueNanos = elapsed;
+                asyncStarted = async;
+                if (localCircuit != null) {
+                    try {
+                        localAttempt = localCircuit.acquire();
+                    } catch (RuntimeException | LinkageError | AssertionError failure) {
+                        finish(this, failure(operation, circuitFailure(), queueNanos, false), false);
+                        return;
+                    }
+                    if (localAttempt == null) {
+                        finish(this, failure(operation, circuitOpen(), queueNanos, false), false);
+                        return;
+                    }
+                }
             }
             if (async) {
                 try (var ignored = ShadowTelemetry.restore(context)) {
@@ -1652,8 +1709,16 @@ public final class Shadow implements AutoCloseable {
                     } else {
                         finish(this, delivery.report(), false, delivery.differences());
                     }
+                } else if (async && activeAsync) {
+                    releaseAsyncWorker();
+                    drainAsync();
                 }
             }
+        }
+
+        void releaseAsyncWorker() {
+            activeAsync = false;
+            Shadow.this.activeAsync--;
         }
 
         private Delivery runWithContext() {

@@ -131,6 +131,10 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
         CompletionStage<Reply> execute(UUID id, I input, Transmission transmission);
     }
 
+    /**
+     * Calls completion once the exchange settles, including after cancellation when it had already started.
+     * An exchange that ignores cancellation retains its concurrency slot until completion.
+     */
     @FunctionalInterface
     public interface AsyncDispatch<I> {
         void execute(UUID id, I input, Transmission transmission, BiConsumer<Reply, Throwable> completion);

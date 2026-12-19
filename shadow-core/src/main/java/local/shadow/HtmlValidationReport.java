@@ -224,7 +224,10 @@ public final class HtmlValidationReport implements ReportCollector {
                             Scope end, List<Scope> steps) {
         long emitted() { return outcomes.values().stream().mapToLong(Long::longValue).sum(); }
         long compared() { return outcomes.get(Status.COMPARED); }
-        long blocked() { return outcomes.get(Status.SATURATED) + outcomes.get(Status.REMOTE_CIRCUIT_OPEN) + outcomes.get(Status.CLOSED); }
+        long blocked() {
+            return outcomes.get(Status.SATURATED) + outcomes.get(Status.REMOTE_CIRCUIT_OPEN)
+                    + outcomes.get(Status.LOCAL_CIRCUIT_OPEN) + outcomes.get(Status.CLOSED);
+        }
         long failures() { return emitted() - compared() - blocked(); }
         long skipped() { return sampling.entrySet().stream().filter(entry -> entry.getKey() != SamplingDecision.SELECTED)
                 .mapToLong(Map.Entry::getValue).sum(); }

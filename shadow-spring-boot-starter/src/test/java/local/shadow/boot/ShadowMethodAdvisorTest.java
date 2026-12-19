@@ -124,7 +124,7 @@ class ShadowMethodAdvisorTest {
 
     @Test
     void boundsNestedFieldPreviewsAndKeepsLogsSingleLine() {
-        var comparator = new RecordValueComparator(new DifferenceProperties(List.of("nested.text")));
+        var comparator = new RecordValueComparator(new DifferenceProperties(List.of("nested.text"), List.of()));
         var changes = comparator.differences("test", new Envelope(new Text("\n" + "x".repeat(200))),
                 new Envelope(new Text(null)));
         assertThat(changes).hasSize(1);
@@ -135,8 +135,22 @@ class ShadowMethodAdvisorTest {
     }
 
     @Test
+    void masksSensitiveNamesAndConfiguredSubtreesEvenWhenAllowlisted() {
+        var before = new SecretEnvelope("old-token", new Text("old-value"));
+        var after = new SecretEnvelope("new-token", new Text("new-value"));
+        var comparator = new RecordValueComparator(new DifferenceProperties(
+                List.of("accessToken", "privateDetails.text"), List.of("privateDetails")));
+        assertThat(comparator.differences("test", before, after)).containsExactly(
+                new Report.FieldChange("accessToken", null, null),
+                new Report.FieldChange("privateDetails.text", null, null));
+    }
+
+    record SecretEnvelope(String accessToken, Text privateDetails) {
+    }
+
+    @Test
     void capsReportedFields() {
-        var comparator = new RecordValueComparator(new DifferenceProperties(List.of()));
+        var comparator = new RecordValueComparator(new DifferenceProperties(List.of(), List.of()));
         var before = new Many(1, 1, 1, 1, 1, 1, 1, 1, 1);
         var after = new Many(2, 2, 2, 2, 2, 2, 2, 2, 2);
         assertThat(comparator.differences("test", before, after)).hasSize(8);
