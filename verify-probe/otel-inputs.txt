@@ -1,0 +1,6 @@
+921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a io/opentelemetry/opentelemetry-api/1.68.0/opentelemetry-api-1.68.0.jar
+a813c9a92b82a4ffa3a62e88216a9e9ef9a407fcd41614fe596b2895167ed638 io/opentelemetry/opentelemetry-api/1.49.0/opentelemetry-api-1.49.0.jar
+7c97af7795603e5e1d4c94d2454be59002c9d9e2f297897fb12ccccaf62f8c0b io/opentelemetry/opentelemetry-api/1.19.0/opentelemetry-api-1.19.0.jar
+9ca2a322fbe6736c610086e2fecec8d292daca6fd755bd5670f751bb373c2b70 io/opentelemetry/opentelemetry-context/1.68.0/opentelemetry-context-1.68.0.jar
+17de3c85b341240b3b216c43adbd244c9fbd39c9e5448306d56460f80599a76b io/opentelemetry/opentelemetry-context/1.49.0/opentelemetry-context-1.49.0.jar
+5e4e0d63fe4571444404a1e11c4ffb4d29919a7e7d7a2cd46047402cf0aeec04 io/opentelemetry/opentelemetry-context/1.19.0/opentelemetry-context-1.19.0.jar

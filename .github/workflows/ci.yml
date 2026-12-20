@@ -1,279 +1,92 @@
 name: CI
-run-name: ${{ inputs.recovery_sha && format('Main CI recovery for {0}', inputs.recovery_sha) || github.event.pull_request.title || github.event.head_commit.message || 'CI' }}
+run-name: Isolated 0.8.0 candidate 120 requests/s verification
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
-    types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
-    inputs:
-      recovery_sha:
-        description: Expected main commit for auto-merge recovery
-        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.recovery_sha && github.run_id || '' }}
-  cancel-in-progress: true
+  group: shadow-080-independent-load
+  cancel-in-progress: false
 
 jobs:
-  regression:
-    name: Regression tests
+  probe:
+    if: github.repository == 'youdozi/spring-shadow' && github.ref == 'refs/heads/verify/080-independent-load' && github.actor == 'youdozi'
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 85
     steps:
-      - name: Verify recovery dispatch targets the exact main commit
-        if: github.event_name == 'workflow_dispatch' && inputs.recovery_sha != ''
-        env:
-          RECOVERY_SHA: ${{ inputs.recovery_sha }}
-        run: |
-          if [[ "$GITHUB_ACTOR_ID" != 41898282 || "$GITHUB_REF" != refs/heads/main || "$GITHUB_SHA" != "$RECOVERY_SHA" ]]; then
-            echo "::error::Recovery CI requires a GitHub Actions dispatch for the expected main commit."
-            exit 1
-          fi
-
-      - name: Check out source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
-          ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
         with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Python 3.13
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: '3.13'
-
-      - name: Test quality gate report validation
-        run: python3 -m unittest discover -s scripts -p test_check_quality_gate.py
-
-      - name: Verify Java 17 libraries and Spring Boot 3 consumers
+          distribution: corretto
+          java-version: '17.0.8.8.1'
+      - name: Rebuild and verify exact benchmark JAR inputs
+        shell: bash
         run: |
           set -euo pipefail
-          source="$RUNNER_TEMP/shadow-central-source"
-          bundle="$RUNNER_TEMP/shadow-compatibility.zip"
-          mkdir "$source"
-          git archive HEAD | tar -xf - -C "$source"
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          (
-            cd "$source"
-            python3 scripts/central/bundle.py prepare "$version"
-            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-              -Pcentral-release -pl shadow-core,shadow-spring-boot-starter -am clean verify
-            python3 scripts/central/bundle.py stage "$version" "$bundle"
-          )
-          python3 scripts/verify-compatibility.py "$bundle" --shadow-version "$version" \
-            --annotations --maven-settings .github/maven-settings.xml --boot 3.0.0 --boot 3.5.16
-          echo "SHADOW_COMPAT_VERSION=$version" >> "$GITHUB_ENV"
-
-      - name: Verify Gradle consumers on JDK 17
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --gradle-only --java-major 17 --boot 3.5.16 --boot 4.2.0
-
-      - name: Verify the order REST demo and JSON contract on Boot 3 and JDK 17
-        env:
-          MAVEN_ARGS: --strict-checksums --settings .github/maven-settings.xml
-        run: |
-          set -euo pipefail
-          echo "ORDER_JAVA_17=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
-          python3 order-rest-sample/scripts/test_verify_http.py
-          python3 order-rest-sample/scripts/verify-http.py --demo --json > "$RUNNER_TEMP/shadow-demo.json"
-          code=0
-          JAVA_HOME="$RUNNER_TEMP/missing-jdk" python3 order-rest-sample/scripts/verify-http.py \
-            --demo --json > "$RUNNER_TEMP/shadow-demo-preflight.json" || code=$?
-          test "$code" = 3
-          python3 - "$RUNNER_TEMP/shadow-demo.json" "$RUNNER_TEMP/shadow-demo-preflight.json" <<'PY'
-          import json
-          from pathlib import Path
-          import sys
-
-          demo, failed = [json.loads(Path(path).read_text()) for path in sys.argv[1:]]
-          assert (demo["schema_version"], demo["status"], demo["stage"], demo["exit_code"]) == (1, "passed", "complete", 0)
-          assert demo["versions"]["java"].split(".")[0] == "17" and demo["versions"]["spring_boot"].startswith("3.")
-          assert demo["checks"] == {
-              "local": {"match": 3, "expected_shipping_mismatch": 1, "invalid_http_400": 10},
-              "disabled": {"original_without_report": 2},
-              "remote": {"match": 1, "expected_shipping_mismatch": 1,
-                         "expected_remote_transport_failed": 1, "invalid_http_400": 10},
-          }
-          assert (failed["status"], failed["stage"], failed["exit_code"]) == ("preflight_failed", "preflight", 3)
-          assert all(check is None for check in failed["checks"].values()) and failed["next_action"]
-          PY
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          cp "order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-boot3.jar"
-
-      - name: Build the released order samples on Boot 3 and JDK 17
-        run: |
-          set -euo pipefail
-          build_release() {
-            local version=$1 release=$2 source="$RUNNER_TEMP/shadow-release-$1"
-            git fetch --no-tags --depth=1 origin "$release"
-            mkdir "$source"
-            git archive "$release" | tar -xf - -C "$source"
-            (
-              cd "$source"
-              mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-                -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
-            )
-            cp "$source/order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/order-rest-$version.jar"
-          }
-          build_release 0.3.0 1bf472545cd051db46a985eb28d040e4caf60868
-          build_release 0.4.0 48be6cce9a29dd157eb89492fd10526de0dcb1a6
-          build_release 0.5.0 4e9b6de22c029b3ccaa1c36275652e3695de2e99
-          build_release 0.6.0 dabee39be4b10bbdf5a5cf22432d5d54385a3716
-          build_release 0.6.1 b8bfb6de2754d1dbc6839ba9bdb1644a914a22c8
-          build_release 0.7.0 3a120385d631dc452b78667556ae8f37053d6b7a
-
-      - name: Verify distributed readiness on Boot 3 and JDK 17
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -Preadiness-redis -pl distributed-sample -am -DskipTests package
-          python3 distributed-sample/verify-readiness.py \
-            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
-            --out "$RUNNER_TEMP/shadow-readiness-boot3"
-
-      - name: Verify the Boot 4 order REST application on JDK 17
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -pl order-rest-sample -am -DskipTests clean package
-          python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 17 --boot 4.2.0
-
-      - name: Set up JDK 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
-
-      - name: Build and run Maven tests
-        run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
-
-      - name: Verify the staged libraries with Spring Boot 4
-        run: |
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" --shadow-version "$version" \
-            --maven-settings .github/maven-settings.xml --boot 4.2.0
-
-      - name: Verify Gradle consumers on JDK 21
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 21 --boot 3.5.16 --boot 4.2.0 \
-            --wrong-java "$ORDER_JAVA_17"
-
-      - name: Test Maven Central publisher offline
-        run: python3 -m unittest discover -s scripts/central -p 'test_*.py'
-
-      - name: Verify order REST in LOCAL and REMOTE
-        run: python3 order-rest-sample/scripts/verify-http.py
-
-      - name: Verify bidirectional mixed-version REMOTE orders
-        run: |
-          python3 -u order-rest-sample/scripts/verify-http.py \
-            --boot3-jar "$RUNNER_TEMP/order-rest-boot3.jar" \
-            --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
-
-      - name: Verify bidirectional REMOTE wire compatibility with released Spring Shadow versions
-        run: |
-          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0; do
-            python3 -u order-rest-sample/scripts/verify-http.py \
-              --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
-              --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
+          base=d8f53e41946e98cbfe09b0918be49cafe60ba957
+          legacy=3a120385d631dc452b78667556ae8f37053d6b7a
+          candidate=78b87acf31ff41cc4cfbebd99b86a7544aaef419
+          test "$(git rev-parse HEAD^)" = "$base"
+          test "$(git rev-parse "$base^{tree}")" = "$(git rev-parse "$candidate^{tree}")"
+          mkdir -p verify-probe/inputs/dependencies verify-probe/evidence "$RUNNER_TEMP/sources/"{legacy,improved}
+          printf '%s\n' "$GITHUB_SHA" "$base" "$legacy" "$candidate" > verify-probe/evidence/source-revisions.txt
+          git archive "$legacy" | tar -xf - -C "$RUNNER_TEMP/sources/legacy"
+          git archive "$candidate" | tar -xf - -C "$RUNNER_TEMP/sources/improved"
+          for label in legacy improved; do
+            (cd "$RUNNER_TEMP/sources/$label" && mvn -B -ntp -C --settings .github/maven-settings.xml -pl shadow-core -am -DskipTests package)
+            python3 "verify-probe/repack.py" "verify-probe/$label-layout.json" "$RUNNER_TEMP/sources/$label"/shadow-core/target/shadow-core-*.jar "verify-probe/inputs/$label.jar"
           done
-
-      - name: Verify LOCAL order contracts
-        run: python3 scripts/verify-local-shadow.py
-
-      - name: Verify remote order comparisons and meters
-        run: python3 scripts/verify-remote.py --warmup 2 --runs 5
-
-      - name: Verify remote contract compatibility
-        run: python3 scripts/verify-shadow-contract.py
-
-      - name: Verify remote method bindings
-        run: python3 scripts/verify-shadow-bindings.py
-
-      - name: Verify remote bean bindings
-        run: python3 scripts/verify-shadow-beans.py
-
-      - name: Verify the Boot 3 order REST application on JDK 21
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
-          python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 21 --boot 3.5.16
-
-      - name: Verify HTML reports, metrics, quality gates and CI exit codes
+          cd verify-probe
+          sha256sum -c inputs.sha256 | tee evidence/libraries-verified.txt
+          while read -r sha path; do
+            file="inputs/dependencies/${path##*/}"
+            curl --fail --silent --show-error --retry 2 -o "$file" "https://repo.maven.apache.org/maven2/$path"
+            echo "$sha  $file" | sha256sum -c | tee -a evidence/libraries-verified.txt
+          done < otel-inputs.txt
+          mkdir classes
+          javac --release 17 -cp inputs/improved.jar -d classes ShadowSoak.java
+          sha256sum ShadowSoak.java run.py verify-independent.py classes/*.class > harness.sha256
+          cp harness.sha256 evidence/harness.sha256
+          uname -sm > evidence/environment.txt
+          nproc >> evidence/environment.txt
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: zulu
+          java-version: '21.0.1'
+      - name: Require a 90-second pilot with every slot observed
+        working-directory: verify-probe
+        shell: bash
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/shadow-quality-gates-${GITHUB_RUN_ATTEMPT}"
-          for timing in exact approximate; do
-            options=()
-            if [[ "$timing" == approximate ]]; then
-              options+=(--timing-capacity 4)
-            fi
-            reports="$RUNNER_TEMP/shadow-validation-$GITHUB_RUN_ATTEMPT-$timing"
-            python3 scripts/verify-validation-report.py --out "$reports" "${options[@]}"
-            for mode in local remote; do
-              for phase in empty pass hold; do
-                cp -- "$reports/$mode/$phase.json" "$evidence-$timing-$mode-$phase.json"
-              done
-            done
-          done
-
-      - name: Archive verified synthetic Java quality gate reports
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+          java -version 2>> evidence/environment.txt
+          python3 run.py 90 pilot
+          python3 verify-independent.py pilot > evidence/pilot/verification.json
+          python3 -c 'import json; r=json.load(open("evidence/pilot/verification.json")); print(*r["deviations"],sep="\n"); assert r["verdict"]=="pass", "Pilot missed its empirical rate gate"'
+      - name: Verify 61 minutes in the same runner after a passing pilot
+        working-directory: verify-probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 run.py 3660 soak
+          python3 verify-independent.py soak > evidence/soak/verification.json
+          python3 -c 'import json; r=json.load(open("evidence/soak/verification.json")); print(*r["deviations"],sep="\n"); assert r["verdict"]=="pass", "Soak missed its empirical rate gate"'
+      - name: Preserve raw timing and verification evidence
+        if: always()
+        shell: bash
+        run: |
+          mkdir -p verify-probe/evidence
+          cd verify-probe/evidence
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+      - name: Upload verification evidence only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: shadow-quality-gates-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/shadow-quality-gates-${{ github.run_attempt }}-*.json
+          name: spring-shadow-080-independent-120
+          path: verify-probe/evidence/
           if-no-files-found: error
-          retention-days: 14
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
-
-      - name: Verify the core and starter on JDK 25
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -pl shadow-core,shadow-spring-boot-starter -am clean test
-
-      - name: Verify the Boot 4 order REST application on JDK 25
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -pl order-rest-sample -am -DskipTests clean package
-          python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 25 --boot 4.2.0
-
-      - name: Verify the Boot 3 order REST application on JDK 25
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
-          python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 25 --boot 3.5.16
-
-      - name: Verify Gradle consumer on JDK 25
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 25 --boot 4.2.0
-
-      - name: Verify distributed Boot 3 example, TLS, and dashboard
-        run: |
-          trap 'docker compose -f distributed-sample/compose.yml down --volumes' EXIT
-          docker compose -f distributed-sample/compose.yml up --build -d
-          if ! python3 distributed-sample/verify.py --fault-demo; then
-            docker compose -f distributed-sample/compose.yml logs
-            exit 1
-          fi
-
-      - name: Verify distributed readiness on Boot 4 and JDK 25
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -Preadiness-redis -Dspring-boot.version=4.2.0 -Dshadow.boot.baseline=4.2.0 \
-            -pl distributed-sample -am -DskipTests package
-          python3 distributed-sample/verify-readiness.py \
-            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
-            --out "$RUNNER_TEMP/shadow-readiness-boot4"
