@@ -124,7 +124,7 @@ public class ValidationSample {
         private final Path output;
         private final long snapshotPauseMillis;
         private final Map<String, List<Timing>> timings = new TreeMap<>();
-        private volatile Map<String, Map<String, List<Double>>> expectedTimings = Map.of();
+        private volatile Map<String, Map<String, List<Long>>> observedTimings = Map.of();
         private volatile Map<String, Long> expectedRegressions = Map.of();
         private volatile State state = new State(0, "IDLE");
 
@@ -171,9 +171,9 @@ public class ValidationSample {
             return report.prometheusSnapshot();
         }
 
-        @GetMapping("/sample/expected-timings")
-        Map<String, Map<String, List<Double>>> expectedTimings() {
-            return expectedTimings;
+        @GetMapping("/sample/observed-timings")
+        Map<String, Map<String, List<Long>>> observedTimings() {
+            return observedTimings;
         }
 
         @GetMapping("/sample/expected-regressions")
@@ -236,16 +236,6 @@ public class ValidationSample {
             }
         }
 
-        private static List<Double> timingStats(List<Timing> pairs, boolean baseline) {
-            List<Long> nanos = pairs.stream().map(timing -> baseline ? timing.baselineNanos() : timing.candidateNanos())
-                    .sorted().toList();
-            int size = nanos.size();
-            double meanMillis = nanos.stream().mapToLong(Long::longValue).sum() / (size * 1_000_000.0);
-            return List.of(meanMillis, nanos.get((size - 1) / 2) / 1_000_000.0,
-                    nanos.get(size - size / 20 - 1) / 1_000_000.0, nanos.get(size - size / 100 - 1) / 1_000_000.0,
-                    nanos.get(size - 1) / 1_000_000.0);
-        }
-
         private void awaitIdle() throws InterruptedException {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
             while (shadow.outstandingReportCount() > 0 && System.nanoTime() < deadline) {
@@ -265,14 +255,16 @@ public class ValidationSample {
             if (report.writeJson(output.resolve(name + ".json"), shadow) != decision) {
                 throw new AssertionError("HTML and JSON decisions differ for " + name);
             }
-            Map<String, Map<String, List<Double>>> independentlyMeasured = new TreeMap<>();
+            Map<String, Map<String, List<Long>>> independentlyMeasured = new TreeMap<>();
             Map<String, Long> independentlyCounted = new TreeMap<>();
             timings.forEach((scope, pairs) -> {
-                independentlyMeasured.put(scope, Map.of("as-is", timingStats(pairs, true), "to-be", timingStats(pairs, false)));
+                independentlyMeasured.put(scope, Map.of(
+                        "as-is", pairs.stream().map(Timing::baselineNanos).toList(),
+                        "to-be", pairs.stream().map(Timing::candidateNanos).toList()));
                 independentlyCounted.put(scope, pairs.stream()
                         .filter(pair -> pair.candidateNanos() - pair.baselineNanos() > 12_000_000).count());
             });
-            expectedTimings = independentlyMeasured;
+            observedTimings = independentlyMeasured;
             expectedRegressions = independentlyCounted;
             if (snapshotPauseMillis > 0) {
                 Thread.sleep(snapshotPauseMillis);

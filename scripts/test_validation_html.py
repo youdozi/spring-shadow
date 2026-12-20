@@ -4,7 +4,7 @@ import unittest
 from validation_html import metric_key, parse_report, verify_rendered
 
 
-def run_mutation_tests(source, scopes, batches):
+def run_mutation_tests(source, scopes, batches, expected_p99, expected_p99_bounds):
     class GeneratedReportTest(unittest.TestCase):
         def test_rejects_missing_duplicate_and_changed_axis_counts(self):
             for axis, kind, label in (("value", "disabled", "값 비활성"), ("time", "disabled", "시간 비활성"),
@@ -68,6 +68,30 @@ def run_mutation_tests(source, scopes, batches):
             self.assertIn(heading, source)
             with self.assertRaisesRegex(AssertionError, "one decision heading"):
                 parse_report(source.replace(heading, heading * 2, 1), scopes)
+
+        def test_rejects_changed_p99(self):
+            row = re.search(r'<tr><th scope="row">p99</th><td>([0-9.]+)</td>', source)
+            self.assertIsNotNone(row)
+            changed = row[0].replace(row[1], f"{(expected_p99 + 1) / 1_000_000:.6f}")
+            key = metric_key("execution_milliseconds", scope="final", side="as-is", statistic="p99")
+            with self.assertRaisesRegex(AssertionError, "differs from expected"):
+                verify_rendered(parse_report(source.replace(row[0], changed, 1), scopes), key, expected_p99 / 1_000_000)
+
+        def test_rejects_changed_approximation_evidence(self):
+            key = metric_key("quantiles_approximate", scope="final")
+            note = '<p class="note">p50·p95·p99와 해당 개선율은 근사치입니다.</p>'
+            if expected_p99_bounds is None:
+                self.assertNotIn(key, parse_report(source, scopes))
+                return
+            with self.assertRaisesRegex(AssertionError, "approximation note"):
+                parse_report(source.replace(note, "", 1), scopes)
+            low, high = expected_p99_bounds
+            bounds = f"p99 · AS-IS {low}–{high} ·"
+            self.assertIn(bounds, source)
+            broken = source.replace(bounds, f"p99 · AS-IS {low}–{high + 1} ·", 1)
+            key = metric_key("quantile_bound_milliseconds", scope="final", side="as-is", statistic="p99", bound="upper")
+            with self.assertRaisesRegex(AssertionError, "differs from expected"):
+                verify_rendered(parse_report(broken, scopes), key, high / 1_000_000)
 
     suite = unittest.defaultTestLoader.loadTestsFromTestCase(GeneratedReportTest)
     result = unittest.TestResult()

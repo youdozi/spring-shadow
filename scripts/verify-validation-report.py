@@ -141,7 +141,6 @@ def verify_html_and_scrape(display, text, batches, remote, regressions):
             require(math.isclose(stats["평균"][index], expected, abs_tol=0.000001), f"{scope}/{side} mean")
             values = [stats[key][index] for key in ("p50", "p95", "p99", "최대")]
             require(values == sorted(values), f"{scope}/{side} percentile order")
-            require(values[-1] == values[-2], f"{scope}/{side} nearest-rank p99 for ≤34 pairs")
         for _, (left, right, change) in stats.items():
             require(abs(float(change[:-1]) - 100 * (left - right) / left) < 0.002, f"{scope} improvement")
         scopes[scope] = stats
@@ -284,16 +283,42 @@ def phase_checks(prom, reports, job, finish):
             require(diagnostics["step.discount", "required_BOTH"] == 2, f"{job}/{phase} both required missing")
 
 
+def expected_timing(samples, approximate):
+    nanos = sorted(samples)
+    stats = {"mean": sum(nanos) / len(nanos), "max": nanos[-1]}
+    bounds = {}
+    for percentile in (50, 95, 99):
+        name = f"p{percentile}"
+        value = nanos[(percentile * len(nanos) + 99) // 100 - 1]
+        if approximate:
+            # Above 127 ns each power-of-two interval is split into 64 equal buckets.
+            width = 1 << max(0, value.bit_length() - 7)
+            start = value // width * width
+            lower, upper = max(start, nanos[0]), min(start + width - 1, nanos[-1])
+        else:
+            lower = upper = value
+        bounds[name] = lower, upper
+        stats[name] = (lower + upper) // 2
+    return stats, bounds
+
+
+def improvement(baseline, candidate):
+    return 100 * (baseline - candidate) / baseline
+
+
 def verify_snapshot_panels(panels, grafana_rows, args, ports, reports, batches, end, prom, time_bounds, regressions):
     records = []
     summary = {}
+    mutation_tests = {}
     prefix = "shadow_validation_snapshot_"
     flow = {"COMPARED": 17, "DELIVERED": 20, "SKIPPED": 1, "FAILED": 3, "OBSERVED": 20}
     outcomes = {"COMPARED": 17, "REQUIRED_STEPS_MISSING": 2, "CANDIDATE_FAILED": 1}
     sampling = {"FIXED_SKIP": 1, "SELECTED": 20}
     for mode, job, port in zip(("local", "remote"), SERVICES, ports):
-        reference_timings = read_json(at(port, "/sample/expected-timings"))
+        observed_timings = read_json(at(port, "/sample/observed-timings"))
         display = reports[mode]["hold"]
+        snapshot = json.loads((args.out / mode / "hold.json").read_text())
+        json_scopes = {scope["scope"]: scope for scope in snapshot["scopes"]}
         start_period, end_period = html_period(display)
         output = request(at(port, "/sample/snapshot"))
         compared = set()
@@ -360,19 +385,35 @@ def verify_snapshot_panels(panels, grafana_rows, args, ports, reports, batches, 
                           scope=scope, axis=axis, kind=kind)
                 check(4, "axis_percent", 100 * numerator / total, scope=scope, axis=axis)
                 check(11, "axis_enabled", 1, shown=False, scope=scope, axis=axis)
-            check(12, "quantiles_approximate", 0, shown=False, scope=scope)
-            for index, statistic in enumerate(STATISTICS):
-                left, right = (reference_timings[scope][side][index] for side in ("as-is", "to-be"))
+            approximate = total > (args.timing_capacity if args.timing_capacity is not None else 10_000)
+            samples = observed_timings[scope]
+            require(all(len(samples[side]) == total for side in ("as-is", "to-be")), f"{job}/{scope} timing sample count")
+            baseline, baseline_bounds = expected_timing(samples["as-is"], approximate)
+            candidate, candidate_bounds = expected_timing(samples["to-be"], approximate)
+            json_scope = json_scopes[scope]
+            require((json_scope["timing_pairs"], json_scope["p95_approximate"], json_scope["baseline_p95_ns"],
+                     json_scope["candidate_p95_ns"]) == (total, approximate, baseline["p95"], candidate["p95"]),
+                    f"{job}/{scope} JSON timing statistics")
+            check(12, "quantiles_approximate", int(approximate), shown=approximate, scope=scope)
+            for statistic in STATISTICS:
+                left, right = baseline[statistic], candidate[statistic]
                 for side, independent in (("as-is", left), ("to-be", right)):
-                    check(5, "execution_milliseconds", independent, scope=scope, statistic=statistic, side=side)
-                check(6, "improvement_percent", 100 * (left - right) / left, scope=scope, statistic=statistic)
+                    check(5, "execution_milliseconds", independent / 1_000_000,
+                          scope=scope, statistic=statistic, side=side)
+                check(6, "improvement_percent", improvement(left, right), scope=scope, statistic=statistic)
                 if statistic.startswith("p"):
-                    for bound in ("lower", "upper"):
-                        for side, independent in (("as-is", left), ("to-be", right)):
-                            check(13, "quantile_bound_milliseconds", independent, shown=False, scope=scope,
+                    for index, bound in enumerate(("lower", "upper")):
+                        for side, bounds in (("as-is", baseline_bounds), ("to-be", candidate_bounds)):
+                            check(13, "quantile_bound_milliseconds", bounds[statistic][index] / 1_000_000,
+                                  shown=approximate, scope=scope,
                                   statistic=statistic, side=side, bound=bound)
-                        check(14, "improvement_bound_percent", 100 * (left - right) / left, shown=False, scope=scope,
+                        limit = improvement(baseline_bounds[statistic][index], candidate_bounds[statistic][1 - index])
+                        check(14, "improvement_bound_percent", limit, shown=approximate, scope=scope,
                               statistic=statistic, bound=bound)
+            if scope == "final":
+                html = (args.out / mode / "hold.html").read_text()
+                mutation_tests[mode] = run_mutation_tests(
+                    html, SCOPE_LABELS, batches, baseline["p99"], baseline_bounds["p99"] if approximate else None)
         require(compared == display.keys(), f"Unchecked displayed HTML metrics {job}: {display.keys() - compared}")
         if prom:
             # Check that no other series in the dashboard was left out of the comparison.
@@ -396,7 +437,7 @@ def verify_snapshot_panels(panels, grafana_rows, args, ports, reports, batches, 
         writer.writerow(("service", "metric", "scope", "dimensions", "independent_expected", "expected_period_bounds_epoch_s",
                          "html", "html_status", "prometheus_exposition", "prometheus_promql", "grafana_query"))
         writer.writerows(records)
-    return summary
+    return summary, mutation_tests
 
 
 PANEL_METRICS = {1: "period_seconds", 2: "decision", 3: "axis_count", 4: "axis_percent", 5: "execution_milliseconds",
@@ -424,6 +465,8 @@ def pipeline(args, scratch, processes):
                             "--shadow.comparison.rules[0].kind=NUMERIC_TOLERANCE",
                             "--shadow.comparison.rules[0].numeric-tolerance=0",
                             f"--sample.output={args.out / ('local' if name == 'local' else 'remote')}"])
+            if args.timing_capacity is not None:
+                options.append(f"--shadow.html-report.timing-capacity={args.timing_capacity}")
             if args.prometheus:
                 options.append("--sample.snapshot-pause-millis=1800")
         launch[port] = time.time() - 0.001
@@ -472,7 +515,6 @@ def pipeline(args, scratch, processes):
     text = [request(at(port, "/actuator/prometheus")) for port in ports]
     exact(text[2], "shadow_remote_target_captures_total", 19 * batches)
     reports = {}
-    mutation_tests = {}
     for mode, job in zip(("local", "remote"), SERVICES):
         reports[mode] = {}
         for phase in (*PHASES, "hold"):
@@ -487,6 +529,10 @@ def pipeline(args, scratch, processes):
                 verify_rendered(reports[mode][phase], metric_key("outcomes", status=status), count)
             require(snapshot["timed_out"] == snapshot["outcomes"]["TIMED_OUT"], "JSON timeout tally differs")
             if phase in ("empty", "pass", "hold"):
+                require((snapshot["work"], snapshot["baseline_version"], snapshot["candidate_version"],
+                         snapshot["top_field_differences"], snapshot["tracked_field_paths"])
+                        == ("합성 주문 정산", "sample-as-is", "sample-to-be", [], 0),
+                        f"{mode} {phase}: expected synthetic report without collected field paths")
                 verdict, code = {"empty": ("INCONCLUSIVE", 2), "pass": ("PASS", 0), "hold": ("FAIL", 1)}[phase]
                 report_file = args.out / mode / f"{phase}.json"
                 checked = subprocess.run([sys.executable, ROOT / "scripts/check-quality-gate.py", report_file],
@@ -495,6 +541,10 @@ def pipeline(args, scratch, processes):
                 require((result["schema_version"], result["decision"], result["exit_code"], checked.returncode)
                         == (1, verdict, code, code), f"{mode} {phase}: quality gate exit contract differs")
                 gate = snapshot["quality_gate"]
+                samples = gate["metrics"]["timing_pairs"]
+                capacity = args.timing_capacity if args.timing_capacity is not None else 10_000
+                require(gate["metrics"]["p95_approximate"] is (samples > capacity),
+                        f"{mode} {phase}: quality gate timing mode differs")
                 if phase == "empty":
                     require(gate["metrics"]["opportunities"] == 0 and "applied_rules" not in snapshot,
                             "Empty quality gate reports opportunities or applied rules")
@@ -516,8 +566,6 @@ def pipeline(args, scratch, processes):
                     if scope[field] is not None:
                         key = metric_key("execution_milliseconds", scope=scope["scope"], side=side, statistic="p95")
                         verify_rendered(reports[mode][phase], key, scope[field] / 1_000_000)
-            if phase == "hold":
-                mutation_tests[mode] = run_mutation_tests(html, SCOPE_LABELS, batches)
         phase_checks(prom, reports[mode], job, end if prom else None)
     invalid = subprocess.run([sys.executable, ROOT / "scripts/check-quality-gate.py", args.out / "missing.json"],
                              capture_output=True, text=True, check=False)
@@ -526,7 +574,7 @@ def pipeline(args, scratch, processes):
     }, "Quality gate input failure exit contract differs")
     metrics = {"batches": batches, "local": verify_html_and_scrape(reports["local"]["hold"], text[0], batches, False, regressions[SERVICES[0]]),
                "remote": verify_html_and_scrape(reports["remote"]["hold"], text[1], batches, True, regressions[SERVICES[1]]),
-               "remote_target_captures": 19 * batches, "html_mutation_tests": mutation_tests}
+               "remote_target_captures": 19 * batches}
     snapshot_panels = dashboard_queries(prom, start, end, SNAPSHOT_DASHBOARD) if prom else None
     bounds = {mode: (launch[port], ready[port], *window)
               for mode, port, window in zip(("local", "remote"), ports, windows)}
@@ -589,8 +637,8 @@ def pipeline(args, scratch, processes):
             raise RuntimeError(completed.stderr)
         metrics["browser"] = json.loads(completed.stdout)
         grafana_rows = metrics["browser"].pop("snapshotRows")
-    metrics["comparison"] = verify_snapshot_panels(snapshot_panels, grafana_rows, args, ports, reports, batches,
-                                                   end if prom else None, prom, bounds, regressions)
+    metrics["comparison"], metrics["html_mutation_tests"] = verify_snapshot_panels(
+        snapshot_panels, grafana_rows, args, ports, reports, batches, end if prom else None, prom, bounds, regressions)
     (args.out / "checks.json").write_text(json.dumps(metrics, ensure_ascii=False, indent=2) + "\n")
     print(f"Verified {batches} batch(es) in LOCAL and separate SOURCE/TARGET JVMs")
 
@@ -599,6 +647,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", type=Path, required=True, help="New output directory")
     parser.add_argument("--java", default="java")
+    parser.add_argument("--timing-capacity", type=int, help="Override the report's exact timing capacity")
     version = ET.parse(ROOT / "pom.xml").findtext("{*}version")
     parser.add_argument("--jar", type=Path,
                         default=ROOT / "validation-sample/target" / f"validation-sample-{version}.jar")
@@ -607,6 +656,8 @@ def main():
     parser.add_argument("--chrome", type=Path)
     parser.add_argument("--playwright", type=Path, help="Absolute path to an installed playwright-core module")
     args = parser.parse_args()
+    if args.timing_capacity is not None and args.timing_capacity < 1:
+        parser.error("--timing-capacity must be positive")
     if (args.grafana_home and not args.prometheus) or bool(args.chrome) != bool(args.playwright):
         parser.error("Grafana needs Prometheus. Chrome needs playwright-core.")
     args.out = args.out.resolve()

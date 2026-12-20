@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Reject contradictory quality-gate PASS reports and preserve the reader's exit codes.
+- Verify exact and histogram percentile estimates and bounds in LOCAL and REMOTE, and retain synthetic Java quality-gate JSON in CI for replay.
+- Honor HTTP 429 `Retry-After` within a bounded retry budget when downloading Central reference files.
+- Verify REMOTE exchanges with 0.6.0 in both directions.
+
 ## 0.6.0
 
 - Add exact-path comparison rules for ignored fields, inclusive numeric and time tolerances, and duplicate-preserving unordered arrays and lists. Report applied rule identities without result values.

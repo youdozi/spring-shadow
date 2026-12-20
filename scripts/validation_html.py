@@ -183,6 +183,24 @@ def parse_report(source, scope_labels):
                 put("execution_milliseconds", cell, scope=scope, side=side, statistic=statistic)
             if cells[2] != "—":
                 put("improvement_percent", cells[2], scope=scope, statistic=statistic)
+        notes = [p for p in item.find("p") if p.text() == "p50·p95·p99와 해당 개선율은 근사치입니다."]
+        ranges = [detail for detail in item.find("details") if any(
+            summary.text() == "참값 범위 (ns) 및 개선율 범위" for summary in detail.find("summary"))]
+        if notes or ranges:
+            exactly_one(notes, f"{scope} approximation note")
+            put("quantiles_approximate", "1", scope=scope)
+            details = exactly_one(ranges, f"{scope} quantile ranges")
+            for entry in details.find("li"):
+                match = re.fullmatch(r"(p50|p95|p99) · AS-IS (\d+)–(\d+) · TO-BE (\d+)–(\d+) · 개선율 "
+                                     r"(-?\d+\.\d{3}%) ~ (-?\d+\.\d{3}%)", entry.text())
+                require(match is not None, f"Invalid HTML quantile range {scope}: {entry.text()}")
+                statistic, left_low, left_high, right_low, right_high, low, high = match.groups()
+                for bound, left, right, improvement in (("lower", left_low, right_low, low),
+                                                        ("upper", left_high, right_high, high)):
+                    for side, nanos in (("as-is", left), ("to-be", right)):
+                        put("quantile_bound_milliseconds", f"{int(nanos) / 1_000_000:.6f}",
+                            scope=scope, statistic=statistic, side=side, bound=bound)
+                    put("improvement_bound_percent", improvement, scope=scope, statistic=statistic, bound=bound)
     require(found == set(scope_labels), f"Missing HTML scopes {scope_labels.keys() - found}")
     return display
 
@@ -202,6 +220,7 @@ def verify_rendered(display, key, expected):
     name, _ = key
     rendered = display[key]
     actual = displayed_number(name, rendered)
-    tolerance = {"execution_milliseconds": 0.00000051, "axis_percent": 0.00051, "improvement_percent": 0.00051}
+    tolerance = {"execution_milliseconds": 0.00000051, "axis_percent": 0.00051,
+                 "improvement_percent": 0.00051, "improvement_bound_percent": 0.00051}
     require(abs(actual - expected) <= tolerance.get(name, 0), f"HTML {key}: {rendered} differs from expected {expected}")
     return rendered

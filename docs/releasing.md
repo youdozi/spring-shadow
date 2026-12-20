@@ -43,6 +43,8 @@ To verify a public version independently of publication, select **Actions → Ve
 
 Gradle checks plugin resolution before building the sample. If the Plugin Portal's lookup of a transitive plugin POM receives HTTP 429 from Maven Central, the verifier waits 5 seconds and then 15 seconds before retrying, for three attempts total. The logs show the original error and each wait or final stop. Other plugin errors, app build errors and HTTP test failures stop immediately. Gradle ZIP download retries are separate.
 
+Direct Central reference POM and JAR downloads retry HTTP 429 for up to three attempts per file. The verifier honors `Retry-After` in seconds or as an HTTP date, or uses exponential backoff with jitter. Each file has a total wait budget of 60 seconds. Other errors and rate limits from a redirected URL are returned immediately.
+
 ## Maven Central 배포
 
 1. **Actions → Maven Central build → Run workflow**에서 `main`을 선택합니다. 루트 POM 버전으로 패키지를 만들고 임시 키로 ZIP, 체크섬과 서명 8개를 검사합니다. 이 실행에서는 업로드나 배포 자격 증명 사용이 발생하지 않습니다.
@@ -68,6 +70,8 @@ Gradle checks plugin resolution before building the sample. If the Plugin Portal
 게시와 별개로 검증하려면 **Actions → Verify published Maven Central consumers → Run workflow**에서 `main`을 선택하고 이미 공개된 버전과 현재 `main`의 정확한 커밋 SHA를 입력하세요. 소비 앱 검증에 실패했을 때도 이 워크플로를 다시 실행하면 됩니다.
 
 Gradle은 앱 빌드 전에 플러그인 의존성을 확인합니다. Plugin Portal을 경유한 Maven Central의 전이 플러그인 POM 조회가 HTTP 429를 받으면 5초와 15초를 차례로 기다려 총 세 번까지 시도합니다. 로그에는 원본 오류와 대기 시간 또는 중단 이유가 남습니다. 다른 플러그인 오류와 앱 빌드·HTTP 테스트 실패는 즉시 중단되며, Gradle ZIP 다운로드 재시도는 별도로 동작합니다.
+
+공개 파일을 대조하기 위해 Central에서 POM·JAR을 직접 받을 때 HTTP 429가 오면 파일마다 최대 세 번 시도합니다. 초 또는 HTTP 날짜로 받은 `Retry-After`를 따르고, 유효한 헤더가 없으면 지수 백오프에 무작위 편차를 적용합니다. 누적 대기 한도는 파일당 60초입니다. 다른 오류나 리디렉션된 주소의 429는 즉시 반환합니다.
 
 ## Prepare GitHub source publication
 
