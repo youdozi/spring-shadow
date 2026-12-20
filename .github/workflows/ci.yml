@@ -53,6 +53,9 @@ jobs:
         with:
           python-version: '3.13'
 
+      - name: Test quality gate report validation
+        run: python3 -m unittest discover -s scripts -p test_check_quality_gate.py
+
       - name: Verify Java 17 libraries and Spring Boot 3 consumers
         run: |
           set -euo pipefail
