@@ -2,9 +2,15 @@
 
 ## Unreleased
 
+## 0.7.0
+
 - Add opt-in bounded adaptive sampling for LOCAL and REMOTE SOURCE, with gradual feedback from load and comparison errors.
 - Report cutover readiness from total-target coverage, valid comparisons, match and error rates, and paired execution p95. Validate READY evidence in CI.
 - Add hourly report trends, Grafana coverage and exclusion panels, and 0.6.1 mixed-version REMOTE checks.
+
+### Upgrade
+
+- Align Starter and any explicitly declared Core dependency at `0.7.0`. Keep the application’s Spring Boot version and verify LOCAL behavior before updating REMOTE peers. Enable feedback-based sampling and cutover readiness explicitly. Check coverage on representative traffic before planning a cutover.
 
 ## 0.6.1
 
