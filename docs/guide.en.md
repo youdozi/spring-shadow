@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.7.0`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.8.0`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.8.0`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -35,7 +35,7 @@ Save this as `pom.xml` in the temporary app.
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.7.0</version>
+            <version>0.8.0</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -65,13 +65,13 @@ All three runs print `quote=450`. The default run reports `status=COMPARED`, `mi
 
 ## Install
 
-Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Once version `0.7.0` appears on Maven Central, add the dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
+Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Once version `0.8.0` appears on Maven Central, add the dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -85,7 +85,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.7.0")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.8.0")
 }
 ```
 
@@ -97,25 +97,25 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.7.0'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.8.0'
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.7.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.7.0/shadow-spring-boot-starter-0.7.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.7.0/shadow-core-0.7.0.pom)
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.8.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.8.0/shadow-spring-boot-starter-0.8.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.8.0/shadow-core-0.8.0.pom)
 
 For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.8.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.8.0`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
-Update the Maven or Gradle Starter dependency to `0.7.0`. If you also declare Core explicitly, use `0.7.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
+Update the Maven or Gradle Starter dependency to `0.8.0`. If you also declare Core explicitly, use `0.8.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
 To roll back from 0.2.3, restore 0.2.2 for both dependencies and rerun your LOCAL and REMOTE checks. For a rollback to 0.1.3, restore the previous runtime and configuration together. Central 0.1.3 requires Java 21 and was verified with Boot 4.2.0. If you migrated to Java 17 or Boot 3, restore the previous stack before running 0.1.3. For a rolling upgrade or rollback with external HTTP replay, follow [the peer compatibility checks below](#upgrade-and-rollback-across-replay-peers).
 
 ## Compatibility
 
-Spring Shadow 0.7.0 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
+Spring Shadow 0.8.0 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
 
 | Spring Boot | Tested JDK | Isolated consumer |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.8.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
+  jar=order-rest-sample/target/order-rest-sample-0.8.0.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -412,7 +412,7 @@ The validation app includes an [adaptive profile](../validation-sample/src/main/
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.8.0-SNAPSHOT.jar \
+java -jar validation-sample/target/validation-sample-0.8.0.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # Run from a second terminal after the app starts.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -628,14 +628,34 @@ Record the commit, JDK, machine and concurrent activity with the JSON Lines outp
 
 The 0.4.0-SNAPSHOT core soak ran for 3,600 seconds on an Apple M2 with 16 GiB RAM, macOS 27.2.1 arm64 and Zulu JDK 21.0.1. Each of the four paths completed 276,500 calls. Direct p95 was 1.799 µs. Disabled, LOCAL async and REMOTE async p95 were 11.199, 52.099 and 46.899 µs respectively, increases of 9.400, 50.300 and 45.100 µs. Every original result was preserved. LOCAL reported 2,737 candidate failures and 1 timeout. REMOTE reported 2,736 transport failures and 18 timeouts. Minute samples showed 18.9–54.0 MiB of used JVM heap and 30–35 total threads. Shadow threads stayed at 12 and reached zero on close. The loopback test excludes application HTTP request handling, production traffic, and native memory measurements. Early local builds and tests shared the machine with the soak.
 
-For the 0.7.0 feedback controller, use `scripts/ShadowSoak.java 3600 150 adaptive` with the same classpath setup. Fixed and adaptive LOCAL engines receive the same synthetic inputs across normal, overload, recovery and protected phases. The protected phase checks that every selected candidate is blocked before the guarded dependency. The log separates unoffered calls, rate exclusions, capacity skips and terminal statuses. It also reports original request p95 and paired execution p95. A scheduling delay can reduce the realized offer rate. This test measures the library call path in one JVM.
+To exercise feedback-based sampling, use `scripts/ShadowSoak.java 3600 150 adaptive` with the same classpath setup. Fixed and adaptive LOCAL engines receive the same synthetic inputs across normal, overload, recovery and protected phases. The protected phase checks that every selected candidate is blocked before the guarded dependency. The log separates unoffered calls, rate exclusions, capacity skips and terminal statuses. It also reports original request p95 and paired execution p95. A scheduling delay can reduce the realized offer rate. This test measures the library call path in one JVM.
+
+### 0.8.0 capacity and distributed verification
+
+A Linux x86_64 GitHub-hosted runner with Zulu JDK 21.0.1 ran a 90-second pilot and a 61-minute synthetic LOCAL comparison. The runner verified the two benchmark JAR hashes and assigned separate CPU pairs to the JVMs. Each fixed and adaptive path started 439,200 requests over three 1,220-second measurement windows, with 120 starts in every measured second and 12 in every 100 ms bucket. There were no missed or substituted slots, original errors, or original calls finishing after their measurement window. Roughly 250–285 ms of report drainage and setup separated successive windows. [Workflow and raw timing evidence](https://github.com/youdozi/spring-shadow/actions/runs/50628064773)
+
+In overload, fixed sampling completed 18 valid comparisons out of 146,400 requests in each JVM. The 0.7.0 and 0.8.0 candidate adaptive paths completed 52.27% and 55.40%, with 1,745 and 1 comparison timeouts and original call p95 of 9.30 µs and 9.00 µs, respectively. The candidate also skipped 716 queued comparisons at admission. The sampled rate returned to 95% after 30.25 seconds for 0.7.0 and 11.65 seconds for the candidate. These are synthetic LOCAL library-call results for the specified runner and workload.
+
+The earlier 61-minute synthetic LOCAL comparison ran the same three sampling approaches on a macOS arm64 host with Zulu JDK 21.0.1. The driver targeted 120 requests/s per variant and realized about 97–102 requests/s. Each variant preserved every original result and recorded zero original errors. All variants completed every comparison offered during the normal phase.
+
+| Overload metric | Fixed sampling (two controls) | 0.7.0 adaptive | 0.8.0 candidate adaptive |
+| --- | --- | --- | --- |
+| Valid comparisons / offered | 929 / 118,797 and 934 / 118,764 | 60,907 / 118,764 | 60,089 / 118,797 |
+| Valid comparison coverage | 0.78–0.79% | 51.28% | 50.58% |
+| Comparison timeouts | 117,830–117,868 | 1,001 | 2 |
+| Original call p95 | 20.2–21.0 µs | 24.4 µs | 26.1 µs |
+| Time to recover to a 95% sampling rate | — | 30.4 s | 15.6 s |
+
+The candidate recovered faster and timed out fewer comparisons while overload coverage decreased by 0.70 percentage points and original p95 increased by 1.7 µs relative to 0.7.0 adaptive. Paired candidate execution p95 was about 34.5 ms for both adaptive runs. These are library-call measurements on a synthetic LOCAL workload. Evaluate application HTTP latency, workload mix and cutover criteria on representative traffic.
+
+The separate three-application Redis test uses real Boot processes and Redis 7.4. It exercises an application instance stopping and restarting, duplicate instance identity, and a case where an individual mismatch invalidates aggregate READY. It pauses and resumes the same Redis container and verifies that readiness becomes INCONCLUSIVE and then recovers to READY while original responses continue. Redis restart, failover and persistent-state recovery are outside the test scope.
 
 ### Public Central load verification
 
 Use Python 3, Maven 3.9+, and JDK 21 for this harness. The libraries and the distributed example still support JDK 17.
 
 ```sh
-python3 scripts/run-shadow-load.py --central 0.7.0 --quick --out /tmp/spring-shadow-central-0.7.0.json
+python3 scripts/run-shadow-load.py --central 0.8.0 --quick --out /tmp/spring-shadow-central-0.8.0.json
 ```
 
 The runner resolves the Starter and its transitive Core directly from public Maven Central in a fresh temporary Maven repository. It records both JAR hashes, Boot 3.5.16, Java, OS, and per-phase counts and latency. Only synthetic inputs exercise the libraries. REMOTE traffic is confined to the harness's own loopback TARGET. Without `--central` the runner uses the built reactor sample. Use `--jar path/to/order-sample.jar` to run the same generator against an independently built baseline. Use `--soak-seconds 60` for a 120 calls/s steady phase per mode followed by the separate stress and recovery workload. Run artifacts sequentially on the same idle host. The caller generator bounds in-flight calls and reports unoffered requests and post-window completions separately.

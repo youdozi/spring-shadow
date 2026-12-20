@@ -4,17 +4,17 @@
 
 Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE)을 비교합니다. 호출자에게는 기존 구현의 결과나 예외를 그대로 전달합니다. 기존 호출이 성공하고 표집된 경우 후보를 실행해 비교 보고를 비동기로 전달합니다. 아래 주문 견적은 **45,000원**을 응답으로 돌려주면서 후보가 배송비를 더해 **48,000원**을 계산한 차이를 보여줍니다.
 
-이 체크아웃의 0.8.0-SNAPSHOT은 후보 큐 사용률과 처리량에 따라 표집률을 조정합니다. 선택적으로 인스턴스별 시간창 증거를 모아 분산 전환 준비도를 확인할 수 있습니다. [적응형 표집](docs/guide.ko.md#적응형-표집과-전환-준비-판정) · [분산 전환 준비 시간창](docs/guide.ko.md#분산-전환-준비-시간창)
+Spring Shadow 0.8.0은 후보 큐 사용률과 처리량에 따라 표집률을 조정합니다. 선택적으로 인스턴스별 시간창 증거를 모아 분산 전환 준비도를 확인할 수 있습니다. [적응형 표집](docs/guide.ko.md#적응형-표집과-전환-준비-판정) · [분산 전환 준비 시간창](docs/guide.ko.md#분산-전환-준비-시간창) · [0.8.0 검증 결과](docs/guide.ko.md#080-부하-및-분산-검증)
 
 ## 5분 안에 첫 비교
 
-JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. Maven Central에 0.7.0이 반영되면 아래 Starter 의존성으로 예제를 실행할 수 있습니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 사용하세요. [Maven Central 0.7.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.7.0)
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. Maven Central에 0.8.0이 반영되면 아래 Starter 의존성으로 예제를 실행할 수 있습니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.8.0`을 사용하세요. [Maven Central 0.8.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.8.0)
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -54,7 +54,7 @@ public class Pricing {
 
 ## 설치
 
-Spring Shadow 0.7.0의 최소 요구 사항은 Spring Boot 3(Starter)와 JDK 17입니다. Maven Central에 공개된 0.2.0은 macOS arm64에서 Boot 4.2.0과 OpenJDK 25.0.2로 검증했습니다. Maven 3.9.12와 Gradle 9.9.4로 각각 설치하고 실행했습니다. [0.2.0 JDK 25 공개본 검증](docs/guide.ko.md#jdk-25-공개본-검증) · [지원 환경](docs/guide.ko.md#지원-환경) · [Central 공개본 자동 검증](docs/releasing.md#공개본-소비-앱-검증)
+Spring Shadow 0.8.0의 최소 요구 사항은 Spring Boot 3(Starter)와 JDK 17입니다. Maven Central에 공개된 0.2.0은 macOS arm64에서 Boot 4.2.0과 OpenJDK 25.0.2로 검증했습니다. Maven 3.9.12와 Gradle 9.9.4로 각각 설치하고 실행했습니다. [0.2.0 JDK 25 공개본 검증](docs/guide.ko.md#jdk-25-공개본-검증) · [지원 환경](docs/guide.ko.md#지원-환경) · [Central 공개본 자동 검증](docs/releasing.md#공개본-소비-앱-검증)
 
 아래 전체 예제는 Boot 4.2.0과 JDK 21을 사용합니다. 0.1.3에서 옮길 때는 [업그레이드와 롤백](docs/guide.ko.md#업그레이드와-롤백)을 참고하세요.
 
@@ -64,7 +64,7 @@ Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -78,7 +78,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.7.0")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.8.0")
 }
 ```
 
@@ -90,11 +90,11 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.7.0'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.8.0'
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.7.0`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.7.0/shadow-spring-boot-starter-0.7.0.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.7.0/shadow-core-0.7.0.pom)
+스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.8.0`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.8.0/shadow-spring-boot-starter-0.8.0.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.8.0/shadow-core-0.8.0.pom)
 
 Central 의존성으로 별도 앱을 만들고 첫 요청을 보내려면 [주문 서비스 연결](#주문-서비스-연결)과 [LOCAL 실행](#local)을 따라가세요.
 
@@ -108,13 +108,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 사용합니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 `local.shadow:shadow-spring-boot-starter:0.8.0`을 사용합니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
 ```
 
 ## 주문 서비스 연결
@@ -148,7 +148,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
         <dependency>
             <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.7.0</version>
+            <version>0.8.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
