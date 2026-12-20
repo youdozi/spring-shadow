@@ -47,8 +47,35 @@ class AdaptiveSamplingTest {
         sampler.observe(TimeUnit.SECONDS.toNanos(8), false, false, 0.8);
         sampler.observe(TimeUnit.SECONDS.toNanos(9), false, false, 0.8);
         sampler.observe(TimeUnit.SECONDS.toNanos(10), false, null, 0.8);
-        assertEquals(0.23, sampler.rate(), 0.000001);
+        assertEquals(0.2, sampler.rate());
+        sampler.observe(TimeUnit.SECONDS.toNanos(11), false, false, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(12), false, false, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(13), false, false, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(14), false, false, 0.8);
+        assertEquals(0.248, sampler.rate(), 0.000001);
         assertEquals(1, sampler.increases());
+    }
+
+    @Test
+    void queueGrowthUsesCompletedThroughputBeforeTheReservationGateFills() {
+        var sampler = new AdaptiveSampler(settings(true, 1, 33), OPTIONS, new AdaptiveSampling.Feedback(0.05, 1, .02));
+        for (int i = 0; i < 20; i++) {
+            long now = TimeUnit.MILLISECONDS.toNanos(i * 10L);
+            sampler.offer(now, 0, 0, 1, 1, 1);
+            if (i < 10) {
+                sampler.observe(now, false, false, 1);
+            }
+        }
+        sampler.offer(TimeUnit.MILLISECONDS.toNanos(200), 8, 0, 1, 1, 1);
+        assertEquals(.475, sampler.rate(), 0.000001);
+        assertTrue(sampler.reserve(8, 0));
+        sampler.release();
+        for (int i = 0; i < 8; i++) {
+            long now = TimeUnit.MILLISECONDS.toNanos(201 + i);
+            sampler.offer(now, 8, 0, 1, 1, sampler.rate());
+        }
+        assertEquals(1, sampler.decreases());
+        assertEquals(0, sampler.increases());
     }
 
     @Test

@@ -48,8 +48,8 @@ class ShadowSoak {
         if (seconds < 1 || seconds > 86_400 || rate < 1 || rate > 250) {
             throw new IllegalArgumentException("Use 1–86400 seconds and 1–250 requests/s per variant");
         }
-        if (args.length == 3 && args[2].equals("adaptive")) {
-            adaptiveExercise(seconds, rate);
+        if (args.length == 3 && Set.of("adaptive", "capacity").contains(args[2])) {
+            adaptiveExercise(seconds, rate, args[2].equals("capacity"));
             return;
         }
         if (args.length > 2) {
@@ -73,8 +73,10 @@ class ShadowSoak {
         }
     }
 
-    private static void adaptiveExercise(int seconds, int rate) throws InterruptedException {
-        if (seconds < 4) {
+    private static void adaptiveExercise(int seconds, int rate, boolean capacityOnly) throws InterruptedException {
+        var phases = capacityOnly ? List.of("normal", "overload", "recovery")
+                : List.of("normal", "overload", "recovery", "protected");
+        if (seconds < phases.size()) {
             throw new IllegalArgumentException("Allow at least one second per phase");
         }
         var settings = new ShadowSettings(true, 1, DEADLINE, 2, 32, 4, new Policy(Mode.BOTH, Duration.ZERO, 0), Map.of());
@@ -89,13 +91,12 @@ class ShadowSoak {
              var adaptive = new Shadow(settings, ValueComparator.DEEP_EQUALS, report -> adaptiveTiming.get().record(report),
                      true, null, new AdaptiveSampling(true, 3), null, guarded, null, false, Map.of(),
                      new AdaptiveSampling.Feedback(0.05, 1.0, 0.02))) {
-            String[] phases = {"normal", "overload", "recovery", "protected"};
-            for (int phase = 0; phase < phases.length; phase++) {
-                var name = phases[phase];
+            for (int phase = 0; phase < phases.size(); phase++) {
+                var name = phases.get(phase);
                 Shadow.Operation<Long, Long, RuntimeException> candidate = (value, trace) -> {
                     if (name.equals("overload")) {
                         LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
-                        if (value % 17 == 0) {
+                        if (!capacityOnly && value % 17 == 0) {
                             throw new IllegalStateException("Synthetic candidate failure");
                         }
                     } else if (name.equals("protected")) {
@@ -113,8 +114,9 @@ class ShadowSoak {
                 var fixedBefore = new Counters(fixed);
                 var adaptiveBefore = new Counters(adaptive);
                 double initialRate = adaptive.currentSampleRate();
-                int length = seconds / 4 + (phase == 3 ? seconds % 4 : 0);
-                exercise(calls, histograms, length, TimeUnit.SECONDS.toNanos(1) / rate);
+                int length = seconds / phases.size() + (phase == phases.size() - 1 ? seconds % phases.size() : 0);
+                var telemetry = capacityOnly ? new PhaseTelemetry(name, fixed, adaptive) : null;
+                exercise(calls, histograms, length, TimeUnit.SECONDS.toNanos(1) / rate, telemetry);
                 drain(fixed, adaptive);
                 int expected = length * rate;
                 long original = histograms.get(0).p95();
@@ -126,6 +128,40 @@ class ShadowSoak {
         resources("closed", started);
         if (shadowThreads() != 0) {
             throw new IllegalStateException("Engine threads did not exit");
+        }
+    }
+
+    private static final class PhaseTelemetry {
+        private final String phase;
+        private final Shadow fixed;
+        private final Shadow adaptive;
+        private final long initialValid;
+        private long nextSample;
+        private double previousRate = -1;
+        private int fixedPeak;
+        private int adaptivePeak;
+
+        PhaseTelemetry(String phase, Shadow fixed, Shadow adaptive) {
+            this.phase = phase;
+            this.fixed = fixed;
+            this.adaptive = adaptive;
+            initialValid = adaptive.deliveredValidComparisonCount();
+        }
+
+        void sample(long elapsed) {
+            fixedPeak = Math.max(fixedPeak, fixed.candidateQueueDepth());
+            adaptivePeak = Math.max(adaptivePeak, adaptive.candidateQueueDepth());
+            double rate = adaptive.currentSampleRate();
+            if (elapsed >= nextSample || rate != previousRate) {
+                System.out.printf("{\"phase_sample\":\"%s\",\"elapsed_ms\":%d,\"adaptive_rate\":%.6f,"
+                                + "\"fixed_peak_queue\":%d,\"adaptive_peak_queue\":%d,\"adaptive_valid\":%d}%n",
+                        phase, TimeUnit.NANOSECONDS.toMillis(elapsed), rate, fixedPeak, adaptivePeak,
+                        adaptive.deliveredValidComparisonCount() - initialValid);
+                if (elapsed >= nextSample) {
+                    nextSample += TimeUnit.SECONDS.toNanos(1);
+                }
+                previousRate = rate;
+            }
         }
     }
 
@@ -174,12 +210,12 @@ class ShadowSoak {
             if (phase.equals("protected") && (protectedCount == 0 || protectedCount != terminal)) {
                 throw new IllegalStateException("The protected phase did not block every selected candidate");
             }
-            System.out.printf("{\"phase\":\"%s\",\"variant\":\"%s\",\"offered\":%d,"
+            System.out.printf("{\"phase\":\"%s\",\"variant\":\"%s\",\"offered\":%d,\"original_errors\":%d,"
                             + "\"unoffered\":%d,\"valid\":%d,\"rate_exclusions\":%d,\"queue_skips\":%d,\"report_skips\":%d,"
                             + "\"original_control_p95_ns\":%d,\"original_p95_ns\":%d,\"start_rate\":%.4f,\"end_rate\":%.4f,"
                             + "\"timing_pairs\":%d,\"paired_baseline_p95_ns\":%s,\"paired_candidate_p95_ns\":%s,"
                             + "\"decreases\":%d,\"increases\":%d}%n",
-                    phase, variant, offered, Math.max(0, expected - offered), valid, excluded, queue, capacity,
+                    phase, variant, offered, errors, Math.max(0, expected - offered), valid, excluded, queue, capacity,
                     controlP95, original.p95(), initialRate, engine.currentSampleRate(),
                     timing.baseline.count, timing.baseline.p95OrNull(), timing.candidate.p95OrNull(),
                     current.decreases - decreases, current.increases - increases);
@@ -262,6 +298,11 @@ class ShadowSoak {
     }
 
     private static void exercise(List<LongUnaryOperator> calls, List<Histogram> histograms, int seconds, long period) {
+        exercise(calls, histograms, seconds, period, null);
+    }
+
+    private static void exercise(List<LongUnaryOperator> calls, List<Histogram> histograms, int seconds, long period,
+                                 PhaseTelemetry telemetry) {
         long started = System.nanoTime();
         long stop = started + TimeUnit.SECONDS.toNanos(seconds);
         long nextResource = started + TimeUnit.MINUTES.toNanos(1);
@@ -282,6 +323,9 @@ class ShadowSoak {
             if (histograms != null && tick >= nextResource) {
                 resources("running", started);
                 nextResource += TimeUnit.MINUTES.toNanos(1);
+            }
+            if (telemetry != null) {
+                telemetry.sample(tick - started);
             }
             long next = Math.min(tick + period, stop);
             for (long remaining; (remaining = next - System.nanoTime()) > 0;) {

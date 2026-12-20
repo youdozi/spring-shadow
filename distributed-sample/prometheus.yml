@@ -10,3 +10,7 @@ scrape_configs:
       - targets: ["target:8080"]
         labels:
           role: target
+  - job_name: shadow-readiness
+    metrics_path: /actuator/prometheus
+    static_configs:
+      - targets: ["readiness-a:8080", "readiness-b:8080", "readiness-c:8080"]

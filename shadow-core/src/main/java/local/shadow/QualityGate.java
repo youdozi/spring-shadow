@@ -34,7 +34,12 @@ public final class QualityGate {
                   long matches, long mismatches) {
     }
 
-    record Timings(long pairs, TimingDistribution.Stats baseline, TimingDistribution.Stats candidate) {
+    record Timings(long pairs, TimingDistribution.Quantile baseline, TimingDistribution.Quantile candidate,
+                   boolean approximate) {
+        Timings(long pairs, TimingDistribution.Stats baseline, TimingDistribution.Stats candidate) {
+            this(pairs, baseline == null ? null : baseline.p95(), candidate == null ? null : candidate.p95(),
+                    baseline != null && baseline.approximate());
+        }
     }
 
     static Map<String, Object> assess(Criteria criteria, Counts counts, Timings timings, boolean settled) {
@@ -71,11 +76,11 @@ public final class QualityGate {
         Ratio low = null;
         Ratio high = null;
         if (!settled || timings.pairs < criteria.minimumValidComparisons() || timings.pairs != valid
-                || baseline == null || candidate == null || baseline.p95().lower() == 0) {
+                || baseline == null || candidate == null || baseline.lower() == 0) {
             unknown.add("p95_unavailable");
         } else {
-            low = new Ratio(candidate.p95().lower() - baseline.p95().upper(), baseline.p95().upper());
-            high = new Ratio(candidate.p95().upper() - baseline.p95().lower(), baseline.p95().lower());
+            low = new Ratio(candidate.lower() - baseline.upper(), baseline.upper());
+            high = new Ratio(candidate.upper() - baseline.lower(), baseline.lower());
             if (low.compare(criteria.maximumP95IncreasePercent()) > 0) {
                 failures.add("p95_increase_percent");
             } else if (high.compare(criteria.maximumP95IncreasePercent()) > 0) {
@@ -103,9 +108,9 @@ public final class QualityGate {
         metrics.put("error_percent", settled ? error.percent() : null);
         metrics.put("comparison_missing_percent", settled ? loss.percent() : null);
         metrics.put("timing_pairs", timings.pairs);
-        metrics.put("baseline_p95_ns", baseline == null ? null : baseline.p95().estimate());
-        metrics.put("candidate_p95_ns", candidate == null ? null : candidate.p95().estimate());
-        metrics.put("p95_approximate", baseline != null && baseline.approximate());
+        metrics.put("baseline_p95_ns", baseline == null ? null : baseline.estimate());
+        metrics.put("candidate_p95_ns", candidate == null ? null : candidate.estimate());
+        metrics.put("p95_approximate", timings.approximate);
         metrics.put("p95_increase_lower_percent", low == null ? null : low.percent());
         metrics.put("p95_increase_upper_percent", high == null ? null : high.percent());
         return Map.of("schema_version", 1, "decision", decision, "violations", List.copyOf(failures),

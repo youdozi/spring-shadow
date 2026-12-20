@@ -1,4 +1,5 @@
 FROM maven:3.9.11-eclipse-temurin-17 AS build
+ARG SHADOW_DEMO_REDIS=false
 WORKDIR /src
 COPY pom.xml ./
 COPY shadow-core shadow-core
@@ -10,7 +11,8 @@ COPY remote-source-sample/pom.xml remote-source-sample/pom.xml
 COPY remote-target-sample/pom.xml remote-target-sample/pom.xml
 COPY validation-sample/pom.xml validation-sample/pom.xml
 COPY LICENSE ./
-RUN mvn -B -ntp -C -Dshadow.boot.baseline=3.5.16 -pl distributed-sample -am -DskipTests package \
+RUN mvn -B -ntp -C -Dshadow.boot.baseline=3.5.16 -Dshadow.demo.redis="$SHADOW_DEMO_REDIS" \
+      -pl distributed-sample -am -DskipTests package \
     && cp distributed-sample/target/distributed-sample-*.jar /demo.jar
 
 FROM eclipse-temurin:17-jre-jammy

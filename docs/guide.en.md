@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.7.0`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.7.0`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.7.0`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -107,7 +107,7 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.7.0`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.8.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
 Update the Maven or Gradle Starter dependency to `0.7.0`. If you also declare Core explicitly, use `0.7.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.7.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.7.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.7.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.7.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -405,14 +405,14 @@ Download `shadow-quality-gates-<run attempt>` from a successful CI run to replay
 
 Fixed sampling is the default. On LOCAL and REMOTE SOURCE, set `enabled: true` and at least one rate property under `shadow.adaptive-sampling` to enable feedback. The rate defaults are `min-rate: 0.01`, `max-rate: 1.0` and `target-error-rate: 0.01`. These are fractions. Enabling adaptive sampling with only `queue-reserve` keeps the 0.6.1 queue-based behavior.
 
-The controller starts at its configured maximum, capped by the engine and request sample rates. A one-second window with queue or report pressure, or a comparison error fraction above target, reduces the admission rate by 25% down to the configured minimum. Three observed clean windows raise the rate by five percentage points of the configured maximum. Idle windows supply no recovery evidence. Candidate mismatches are measured separately from errors. Queue limits, report capacity, deadlines and circuit admission remain in effect at the minimum rate. Circuit recovery probes can bypass adaptive thinning within the fixed sample rate and existing protection limits.
+The controller starts at the configured maximum, capped by the engine and request rates. It reacts to queue usage before the queue fills and uses successful completions relative to offered work to reduce the rate under pressure. Falling below the lower queue watermark and observing three consecutive healthy one-second windows permits a bounded increase. Empty windows and comparison errors interrupt recovery. Queue limits, report capacity, deadlines and circuit admission still apply at the minimum rate. Circuit probes can bypass adaptive thinning within the fixed sample rate and existing protection limits. A candidate mismatch still counts as throughput and separately affects readiness.
 
 The validation app includes an [adaptive profile](../validation-sample/src/main/resources/application-adaptive.yml) with an explicit rate range, error target and readiness criteria. Start it locally, trigger a synthetic batch with `POST /sample/run`, and use the settled JSON reports generated in the configured output directory. A single batch is useful for exploring the report and falls below the profile’s 100-comparison minimum.
 
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.7.0.jar \
+java -jar validation-sample/target/validation-sample-0.8.0-SNAPSHOT.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # Run from a second terminal after the app starts.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -432,6 +432,60 @@ For an integrated app, enable `shadow.html-report.enabled` and `shadow.html-repo
 The CI checker returns 0 for `READY`, 1 for `NOT_READY` when a limit is breached, 2 for `INCONCLUSIVE` when evidence is insufficient, and 3 for an invalid or contradictory report. A passing verdict requires a reconciled window, coverage and enough valid comparisons and timing pairs. Use the decision as review evidence. Traffic switching remains an operator action.
 
 Use `lost_comparisons` for targets lost after fixed and adaptive rate exclusions. Compare queue skips, timed-out work and report saturation with deliberate circuit blocks or `CANDIDATE_SIDE_EFFECT_BLOCKED` before interpreting losses. The JSON and HTML trend includes the latest 48 observed UTC hours by report collection time. Grafana charts valid delivery throughput relative to target arrivals and shows rate exclusions. A draining backlog can push the live ratio above 100%. Use the settled JSON for reconciled coverage. Reports aggregate bounded record-field paths and status codes. They omit field values. Custom comparators should return schema paths and avoid identifiers or user data in paths.
+
+## Distributed readiness windows
+
+Enable `shadow.readiness-windows` on LOCAL or REMOTE SOURCE instances. Each request is attributed to the UTC window in which it was offered. The system waits for the settlement interval, then freezes the result. Requests still pending at the deadline make the affected operation inconclusive. A process that started partway through a window cannot establish complete coverage for that window.
+
+```yaml
+shadow:
+  final-check:
+    mode: BOTH
+  readiness-windows:
+    enabled: true
+    backend: REDIS
+    deployment: quote-baseline-v1-candidate-v2
+    instance: shop-a
+    expected-instances: [shop-a, shop-b, shop-c]
+    operations: [quote]
+    window: 1m
+    settlement: 5s
+    refresh: 1s
+    history-windows: 10
+    minimum-valid-comparisons: 100
+    minimum-coverage-percent: 95
+    minimum-match-percent: 100
+    maximum-error-percent: 0
+    maximum-p95-increase-percent: 5
+```
+
+Use the same deployment name, roster, operation IDs, window, settlement, and decision thresholds across the group. Give each live instance a unique roster entry. Change the deployment name when a baseline, candidate, or comparison contract changes so the evidence stays isolated. Synchronize instance clocks. Add `spring-boot-starter-data-redis` for the REDIS backend and configure the application's `StringRedisTemplate` with a private Redis, TLS and credentials where needed, and bounded command and connect timeouts. Redis holds count and timing buckets under expiring keys. The instance lease prevents a second process with the same ID from contributing twice. Use a `settlement` long enough for baseline, candidate and report delivery to finish. A Redis outage or an expired instance lease removes that member's current readiness evidence. On restart, a member needs a complete window with fresh evidence.
+
+For one instance, choose `MEMORY` for in-process history without a dependency. Choose `FILE` with `history-directory` for history that survives application restarts. Point FILE at a private local directory on a filesystem that supports hard links. All backends keep a bounded number of accessible windows. FILE prunes expired windows owned by the active instance and REDIS expires its keys. The persisted evidence includes configured operation IDs, counts and timing buckets. Argument and result values, field differences, comparison IDs and credentials stay out of these records.
+
+Inject `ReadinessWindows` into an existing administrative interface or job. `latestJson()` serves a cached snapshot and `historyJson(startEpochMillis)` reads a retained window on the calling administrative thread. In CI, read the freshly retrieved report with the following command.
+
+```sh
+python3 scripts/check-quality-gate.py --distributed-readiness readiness.json
+```
+
+The reader checks the expected instance roster and recomputes pooled counts and p95 from merged timing buckets. Historical and expired reports cannot pass this live gate. The same minimum coverage applies per operation, per instance, and to each quarter of the window with offered requests. An unconfigured operation is counted under `_other` and prevents READY. Rates use their count denominators. Per-instance and per-operation decisions can block deployment readiness even when the pooled decision passes. Coverage within an operation does not establish the mix of request types or downstream paths. Include representative synthetic scenarios and inspect those paths separately.
+
+When coverage falls, compare fixed and adaptive-rate exclusions with queue and report skips, candidate failures and unsettled comparisons. For example, a 50% configured sample ceiling cannot provide 95% coverage. If queue skips or timeouts rise while the original is stable, lower `max-rate` until valid comparisons per second stabilize, then measure recovery over multiple windows. If queue pressure subsides and coverage remains low, examine the rate floor, error target and operation-level failure counts before raising the ceiling. Increasing the floor during sustained overload can increase lost comparisons. Treat a partial or missing instance as an evidence gap, check its lease, version and host health, and rerun the same workload after recovery.
+
+The synthetic Grafana profile starts three apps with Redis. Run the following, then offer sustained requests to all three ports for at least one full window. The dashboard at `http://127.0.0.1:13000/d/spring-shadow` shows coverage and readiness by Shadow instance.
+
+```sh
+docker compose -f distributed-sample/compose.yml --profile readiness up --build -d readiness-a readiness-b readiness-c prometheus grafana
+for tick in $(seq 1 130); do
+  for port in 18181 18182 18183; do
+    curl -fsS "http://127.0.0.1:${port}/demo/comparison?amount=100"
+  done
+  sleep 1
+done
+curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
+```
+
 
 ## HTML and Grafana
 

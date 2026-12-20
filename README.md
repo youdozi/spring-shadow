@@ -4,11 +4,11 @@
 
 Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE)을 비교합니다. 호출자에게는 기존 구현의 결과나 예외를 그대로 전달합니다. 기존 호출이 성공하고 표집된 경우 후보를 실행해 비교 보고를 비동기로 전달합니다. 아래 주문 견적은 **45,000원**을 응답으로 돌려주면서 후보가 배송비를 더해 **48,000원**을 계산한 차이를 보여줍니다.
 
-Spring Shadow 0.7.0은 설정한 범위에서 표집률을 조정하고 전환 준비 상태를 리포트로 제공합니다. [적응형 표집 설정과 CI 검증](docs/guide.ko.md#적응형-표집과-전환-준비-판정)
+이 체크아웃의 0.8.0-SNAPSHOT은 후보 큐 사용률과 처리량에 따라 표집률을 조정합니다. 선택적으로 인스턴스별 시간창 증거를 모아 분산 전환 준비도를 확인할 수 있습니다. [적응형 표집](docs/guide.ko.md#적응형-표집과-전환-준비-판정) · [분산 전환 준비 시간창](docs/guide.ko.md#분산-전환-준비-시간창)
 
 ## 5분 안에 첫 비교
 
-JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. Maven Central에 0.7.0이 반영되면 아래 Starter 의존성으로 예제를 실행할 수 있습니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.7.0`을 사용하세요. [Maven Central 0.7.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.7.0)
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. Maven Central에 0.7.0이 반영되면 아래 Starter 의존성으로 예제를 실행할 수 있습니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 사용하세요. [Maven Central 0.7.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.7.0)
 
 ```xml
 <dependency>
@@ -108,13 +108,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고, 앱에 `local.shadow:shadow-spring-boot-starter:0.7.0` 의존성을 추가합니다. 소스 저장소의 Maven 그룹 ID는 `local.shadow`입니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 사용합니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.7.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
 ```
 
 ## 주문 서비스 연결

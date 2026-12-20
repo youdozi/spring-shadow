@@ -8,12 +8,15 @@ import io.opentelemetry.sdk.OpenTelemetrySdk;
 import io.opentelemetry.sdk.trace.SdkTracerProvider;
 import io.opentelemetry.sdk.trace.export.BatchSpanProcessor;
 import local.shadow.boot.HttpConnectionPreparation;
+import local.shadow.Shadow;
+import local.shadow.boot.ReadinessWindows;
 import local.shadow.boot.RemoteContract;
 import local.shadow.boot.RemoteSource;
 import local.shadow.boot.RemoteTargetOperation;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -65,6 +68,33 @@ public class DistributedSample {
         @GetMapping("/demo/preflight")
         HttpConnectionPreparation.Result preflight() {
             return source.connectionPreparation();
+        }
+    }
+
+    @RestController
+    @ConditionalOnProperty(prefix = "shadow.demo", name = "readiness", havingValue = "true")
+    static class ReadinessDemo {
+        private final Shadow shadow;
+        private final ReadinessWindows readiness;
+        private final boolean mismatch;
+
+        ReadinessDemo(Shadow shadow, ReadinessWindows readiness,
+                      @Value("${shadow.demo.candidate-mismatch:false}") boolean mismatch) {
+            this.shadow = shadow;
+            this.readiness = readiness;
+            this.mismatch = mismatch;
+        }
+
+        @GetMapping("/demo/comparison")
+        Map<String, Long> compare(@RequestParam long amount) {
+            long result = shadow.compare("demo-quote", amount, (input, trace) -> input + 5,
+                    (input, trace) -> input + (mismatch ? 4 : 5));
+            return Map.of("total", result);
+        }
+
+        @GetMapping(value = "/demo/readiness", produces = "application/json")
+        String readiness(@RequestParam(required = false) Long start) {
+            return start == null ? readiness.latestJson() : readiness.historyJson(start);
         }
     }
 }

@@ -3,6 +3,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -56,6 +57,53 @@ class CheckQualityGateTest(unittest.TestCase):
         self.check_gate(gate, 3)
         gate["metrics"]["match_percent"] = 100
         self.check_gate(gate, 3)
+
+    def test_distributed_reader_recomputes_membership_coverage_and_merged_p95(self):
+        empty = {"counts": {}, "baseline": {}, "candidate": {}, "offered_by_slice": [0] * 4,
+                 "valid_by_slice": [0] * 4}
+
+        def assessment(offered, matches, mismatches, buckets, p95, decision="READY", violations=()):
+            counts = {"OPPORTUNITIES": offered, "MATCH": matches, "MISMATCH": mismatches}
+            evidence = {"counts": counts, "baseline": buckets, "candidate": buckets,
+                        "offered_by_slice": [offered, 0, 0, 0], "valid_by_slice": [matches + mismatches, 0, 0, 0]}
+            return {"decision": decision, "evidence": evidence, "violations": list(violations), "metrics": {
+                "opportunities": offered, "valid_comparisons": matches + mismatches, "matches": matches,
+                "mismatches": mismatches, "timing_pairs": matches + mismatches, "pending": 0, "baseline_p95_ns": p95,
+                "candidate_p95_ns": p95, "coverage_percent": 100,
+                "baseline_p95_lower_ns": p95, "baseline_p95_upper_ns": p95 + (p95 == 200),
+                "candidate_p95_lower_ns": p95, "candidate_p95_upper_ns": p95 + (p95 == 200),
+            }}
+
+        now = time.time_ns() // 1_000_000
+        end = now - now % 60_000
+        members = {}
+        for name, value in (("a", assessment(99, 99, 0, {"100": 99}, 100)),
+                            ("b", assessment(1, 0, 1, {"164": 1}, 200, "NOT_READY", ["match_percent"]))):
+            members[name] = {"state": "complete", "decision": value["decision"], "assessment": value,
+                             "operations": {"quote": value, "_other": empty}}
+        gate = {
+            "schema_version": 1, "deployment": "synthetic", "expected_instances": ["a", "b"], "operations": ["quote"],
+            "window_start_ms": end - 60_000, "window_end_ms": end, "settlement_ms": now - end,
+            "assessed_at_ms": now, "expires_at_ms": now + 60_000, "live": True, "decision": "NOT_READY",
+            "criteria": {"minimum_valid_comparisons": 1, "minimum_coverage_percent": 100,
+                         "minimum_match_percent": 95, "maximum_error_percent": 0, "maximum_p95_increase_percent": 5},
+            "aggregate": assessment(100, 99, 1, {"100": 99, "164": 1}, 100), "instances": members,
+        }
+
+        def read(code, **updates):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "window.json"
+                path.write_text(json.dumps({"distributed_readiness": {**gate, **updates}}), encoding="utf-8")
+                result = subprocess.run([sys.executable, READER, "--distributed-readiness", path],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, code, result.stdout)
+
+        read(1)
+        read(2, live=False)
+        read(3, decision="READY")
+        read(3, expected_instances=["a", "a", "b"])
+        read(3, instances={"a": members["a"]})
+        read(3, aggregate=assessment(100, 99, 1, {"100": 99, "164": 1}, 101))
 
     def test_each_threshold_is_inclusive(self):
         self.check_gate(passing_gate(), 0)
