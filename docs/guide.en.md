@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.6.1`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.6.1`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.7.0-SNAPSHOT`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.6.1`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -35,7 +35,7 @@ Save this as `pom.xml` in the temporary app.
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.6.1</version>
+            <version>0.7.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -107,7 +107,7 @@ For a complete app using Central, follow [Connect the order services](../README.
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.6.1`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.7.0-SNAPSHOT`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
 Update the Maven or Gradle Starter dependency to `0.6.1`. If you also declare Core explicitly, use `0.6.1` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.6.1` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.7.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.6.1.jar
+java -jar order-rest-sample/target/order-rest-sample-0.7.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.6.1.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.7.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.6.1.jar
+  jar=order-rest-sample/target/order-rest-sample-0.7.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -400,6 +400,38 @@ CI reads a trusted report from its own completed run. The command emits schema v
 Run the sample again with `--timing-capacity 4 --out ./validation-histogram-results` to exercise the histogram in LOCAL and REMOTE. Exact percentiles select the sample at the nearest rank. In histogram mode each estimate is the midpoint of a bucket clipped to the observed minimum and maximum. Even when the nearest rank selects the maximum, the bucket midpoint can be lower.
 
 Download `shadow-quality-gates-<run attempt>` from a successful CI run to replay the verdicts. It holds the Java-generated synthetic JSON reports for both modes and both timing settings. From the matching checkout, run `python3 scripts/check-quality-gate.py <downloaded-report.json>` and inspect `$?` immediately. Files ending in `-pass.json`, `-hold.json`, and `-empty.json` should return 0, 1, and 2 respectively.
+
+## Adaptive sampling and cutover readiness
+
+Fixed sampling is the default. On LOCAL and REMOTE SOURCE, set `enabled: true` and at least one rate property under `shadow.adaptive-sampling` to enable feedback. The rate defaults are `min-rate: 0.01`, `max-rate: 1.0` and `target-error-rate: 0.01`. These are fractions. Enabling adaptive sampling with only `queue-reserve` keeps the 0.6.1 queue-based behavior.
+
+The controller starts at its configured maximum, capped by the engine and request sample rates. A one-second window with queue or report pressure, or a comparison error fraction above target, reduces the admission rate by 25% down to the configured minimum. Three observed clean windows raise the rate by five percentage points of the configured maximum. Idle windows supply no recovery evidence. Candidate mismatches are measured separately from errors. Queue limits, report capacity, deadlines and circuit admission remain in effect at the minimum rate. Circuit recovery probes can bypass adaptive thinning within the fixed sample rate and existing protection limits.
+
+The validation app includes an [adaptive profile](../validation-sample/src/main/resources/application-adaptive.yml) with an explicit rate range, error target and readiness criteria. Start it locally, trigger a synthetic batch with `POST /sample/run`, and use the settled JSON reports generated in the configured output directory. A single batch is useful for exploring the report and falls below the profile’s 100-comparison minimum.
+
+```sh
+mvn -pl validation-sample -am package
+mkdir -p /tmp/shadow-readiness
+java -jar validation-sample/target/validation-sample-0.7.0-SNAPSHOT.jar \
+  --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
+# Run from a second terminal after the app starts.
+curl -fsS -X POST http://127.0.0.1:8080/sample/run
+# Wait for /sample/state to return DONE, then run this check.
+python3 scripts/check-quality-gate.py --readiness /tmp/shadow-readiness/hold.json
+```
+
+For an integrated app, enable `shadow.html-report.enabled` and `shadow.html-report.readiness.enabled`, collect during a representative interval, let the workload settle, then use `HtmlReportObserver.writeJson`. Read `readiness.metrics` with the criteria and reason codes. The older `quality_gate` retains its thresholds and denominator.
+
+| Evidence | Definition |
+| --- | --- |
+| Coverage | Valid comparisons divided by all enabled comparison targets, including fixed and adaptive rate exclusions. Disabled paths and requests never offered to the app are outside the denominator. |
+| Match rate | Share of valid comparisons that match on the final value and on observed value-enabled steps. A structural gap or unusable value excludes the request from the valid count. |
+| Error rate | Selected original failures and comparison errors divided by total targets. The report counts candidate saturation, circuit blocks, capacity losses and delivery failures separately. Original failures outside selected comparisons are outside this error count. |
+| Paired p95 | Execution p95 on both sides from the valid comparison population. The report requires timing pairs for every valid comparison and checks the conservative bound when p95 is approximate. Replay contributes no execution timing pairs. |
+
+The CI checker returns 0 for `READY`, 1 for `NOT_READY` when a limit is breached, 2 for `INCONCLUSIVE` when evidence is insufficient, and 3 for an invalid or contradictory report. A passing verdict requires a reconciled window, coverage and enough valid comparisons and timing pairs. Use the decision as review evidence. Traffic switching remains an operator action.
+
+Use `lost_comparisons` for targets lost after fixed and adaptive rate exclusions. Compare queue skips, timed-out work and report saturation with deliberate circuit blocks or `CANDIDATE_SIDE_EFFECT_BLOCKED` before interpreting losses. The JSON and HTML trend includes the latest 48 observed UTC hours by report collection time. Grafana can chart coverage and rate exclusions over the same Prometheus interval. Reports aggregate bounded record-field paths and status codes. They omit field values. Custom comparators should return schema paths and avoid identifiers or user data in paths.
 
 ## HTML and Grafana
 
@@ -541,6 +573,8 @@ java -Xms64m -Xmx128m -cp "shadow-core/target/classes:$(cat "$soak_work/classpat
 Record the commit, JDK, machine and concurrent activity with the JSON Lines output. Report the realized sample counts, each variant's p95 and the difference from the direct baseline's p95. The harness uses four candidate workers, a queue of 32, a 100 ms deadline and a no-op report collector. It rounds latencies up to the end of each 100 ns bucket. If the p95 rank reaches the overflow bucket (10 ms and above), the recorded maximum provides an upper bound. The target overheads are 1 ms for disabled Shadow and 5 ms for both background paths. Heap usage is JVM-wide and depends on GC timing. The per-minute thread counts include activity from the fixture and client, and the separate Shadow thread count must reach zero after close. The measurement covers the core method call and a synthetic transport, while the order REST verifier covers behavior through the application. Run an application-specific load separately when evaluating rollout.
 
 The 0.4.0-SNAPSHOT core soak ran for 3,600 seconds on an Apple M2 with 16 GiB RAM, macOS 27.2.1 arm64 and Zulu JDK 21.0.1. Each of the four paths completed 276,500 calls. Direct p95 was 1.799 µs. Disabled, LOCAL async and REMOTE async p95 were 11.199, 52.099 and 46.899 µs respectively, increases of 9.400, 50.300 and 45.100 µs. Every original result was preserved. LOCAL reported 2,737 candidate failures and 1 timeout. REMOTE reported 2,736 transport failures and 18 timeouts. Minute samples showed 18.9–54.0 MiB of used JVM heap and 30–35 total threads. Shadow threads stayed at 12 and reached zero on close. The loopback test excludes application HTTP request handling, production traffic, and native memory measurements. Early local builds and tests shared the machine with the soak.
+
+For the 0.7.0 feedback controller, use `scripts/ShadowSoak.java 3600 150 adaptive` with the same classpath setup. Fixed and adaptive LOCAL engines receive the same synthetic inputs across normal, overload, recovery and protected phases. The protected phase checks that every selected candidate is blocked before the guarded dependency. The log separates unoffered calls, rate exclusions, capacity skips and terminal statuses. It also reports original request p95 and paired execution p95. A scheduling delay can reduce the realized offer rate. This test measures the library call path in one JVM.
 
 ### Public Central load verification
 

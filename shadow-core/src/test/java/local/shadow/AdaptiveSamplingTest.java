@@ -32,6 +32,50 @@ class AdaptiveSamplingTest {
     private final AtomicReference<Double> draw = new AtomicReference<>(0.0);
 
     @Test
+    void adjustsBoundedProbabilityAfterErrorsAndRecoversOnObservedHealthyWindows() {
+        var sampler = new AdaptiveSampler(settings(true, 0.8, 4), OPTIONS, new AdaptiveSampling.Feedback(0.2, 0.6, 0.1));
+        assertEquals(0.6, sampler.rate());
+        sampler.observe(0, false, true, 0.8);
+        for (int second = 1; second <= 5; second++) {
+            sampler.observe(TimeUnit.SECONDS.toNanos(second), false, true, 0.8);
+        }
+        assertEquals(0.2, sampler.rate());
+        assertFalse(sampler.reserve(3, 0));
+        assertEquals(0.05, sampler.probability(0.05));
+        sampler.observe(TimeUnit.SECONDS.toNanos(6), false, false, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(7), false, null, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(8), false, false, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(9), false, false, 0.8);
+        sampler.observe(TimeUnit.SECONDS.toNanos(10), false, null, 0.8);
+        assertEquals(0.23, sampler.rate(), 0.000001);
+        assertEquals(1, sampler.increases());
+    }
+
+    @Test
+    void adaptiveRateExclusionsRemainDistinctFromFixedSamplingAndKeepOriginal() {
+        var decisions = new AtomicReference<Shadow.SamplingObservation>();
+        var comparison = new Shadow.Sampling(0.8, decisions::set);
+        var feedback = new AdaptiveSampling.Feedback(0.1, 0.5, 0.02);
+        try (var shadow = new Shadow(settings(true, 1, 4), ValueComparator.DEEP_EQUALS, reports::add,
+                clock::get, draw::get, OPTIONS, feedback)) {
+            draw.set(0.9);
+            int fixed = shadow.compare("order", 1, comparison, (value, trace) -> value,
+                    (value, trace) -> { throw new AssertionError("fixed skip"); });
+            assertEquals(1, fixed);
+            assertEquals(Shadow.Admission.FIXED_SKIP, decisions.get().admission());
+            draw.set(0.6);
+            int adaptive = shadow.compare("order", 2, comparison, (value, trace) -> value,
+                    (value, trace) -> { throw new AssertionError("adaptive skip"); });
+            assertEquals(2, adaptive);
+            assertEquals(Shadow.Admission.ADAPTIVE_SKIP, decisions.get().admission());
+            assertEquals(0.5, decisions.get().effectiveProbability());
+            assertEquals(1, shadow.adaptiveRateExclusionCount());
+            assertEquals(2, shadow.comparisonTargetCount());
+            assertEquals(0, shadow.candidateSubmissionCount());
+        }
+    }
+
+    @Test
     void admissionRecoversImmediatelyEvenWhenRecentRateIsZero() {
         var sampler = new AdaptiveSampler(settings(true, 1, 4), OPTIONS);
         assertEquals(1, sampler.rate());

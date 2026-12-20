@@ -10,11 +10,16 @@ import java.time.Duration;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongUnaryOperator;
+import local.shadow.AdaptiveSampling;
+import local.shadow.CandidateExecution;
+import local.shadow.CutoverReadiness;
 import local.shadow.Mode;
 import local.shadow.Policy;
 import local.shadow.RemoteTrace;
@@ -43,6 +48,13 @@ class ShadowSoak {
         if (seconds < 1 || seconds > 86_400 || rate < 1 || rate > 250) {
             throw new IllegalArgumentException("Use 1–86400 seconds and 1–250 requests/s per variant");
         }
+        if (args.length == 3 && args[2].equals("adaptive")) {
+            adaptiveExercise(seconds, rate);
+            return;
+        }
+        if (args.length > 2) {
+            throw new IllegalArgumentException("Unknown soak mode");
+        }
         var pool = new ThreadPoolExecutor(2, 2, 0, TimeUnit.NANOSECONDS, new ArrayBlockingQueue<>(32));
         var server = HttpServer.create(new InetSocketAddress(InetAddress.getByName("127.0.0.1"), 0), 32);
         server.setExecutor(pool);
@@ -58,6 +70,120 @@ class ShadowSoak {
         } finally {
             server.stop(0);
             pool.shutdownNow();
+        }
+    }
+
+    private static void adaptiveExercise(int seconds, int rate) throws InterruptedException {
+        if (seconds < 4) {
+            throw new IllegalArgumentException("Allow at least one second per phase");
+        }
+        var settings = new ShadowSettings(true, 1, DEADLINE, 2, 32, 4, new Policy(Mode.BOTH, Duration.ZERO, 0), Map.of());
+        var guarded = Set.of(CandidateExecution.Boundary.DATABASE);
+        var fixedTiming = new AtomicReference<PairedTiming>();
+        var adaptiveTiming = new AtomicReference<PairedTiming>();
+        long started = System.nanoTime();
+        System.out.printf("{\"java\":\"%s\",\"arch\":\"%s\",\"rate_per_variant\":%d}%n",
+                Runtime.version(), System.getProperty("os.arch"), rate);
+        try (var fixed = new Shadow(settings, ValueComparator.DEEP_EQUALS, report -> fixedTiming.get().record(report),
+                     true, null, AdaptiveSampling.DISABLED, null, guarded);
+             var adaptive = new Shadow(settings, ValueComparator.DEEP_EQUALS, report -> adaptiveTiming.get().record(report),
+                     true, null, new AdaptiveSampling(true, 3), null, guarded, null, false, Map.of(),
+                     new AdaptiveSampling.Feedback(0.05, 1.0, 0.02))) {
+            String[] phases = {"normal", "overload", "recovery", "protected"};
+            for (int phase = 0; phase < phases.length; phase++) {
+                var name = phases[phase];
+                Shadow.Operation<Long, Long, RuntimeException> candidate = (value, trace) -> {
+                    if (name.equals("overload")) {
+                        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
+                        if (value % 17 == 0) {
+                            throw new IllegalStateException("Synthetic candidate failure");
+                        }
+                    } else if (name.equals("protected")) {
+                        CandidateExecution.check(CandidateExecution.Boundary.DATABASE);
+                        throw new AssertionError("Protected dependency was reached");
+                    }
+                    return original(value);
+                };
+                var calls = List.<LongUnaryOperator>of(ShadowSoak::original,
+                        input -> fixed.compare("quote", input, (value, trace) -> original(value), candidate),
+                        input -> adaptive.compare("quote", input, (value, trace) -> original(value), candidate));
+                var histograms = List.of(new Histogram(), new Histogram(), new Histogram());
+                fixedTiming.set(new PairedTiming());
+                adaptiveTiming.set(new PairedTiming());
+                var fixedBefore = new Counters(fixed);
+                var adaptiveBefore = new Counters(adaptive);
+                double initialRate = adaptive.currentSampleRate();
+                int length = seconds / 4 + (phase == 3 ? seconds % 4 : 0);
+                exercise(calls, histograms, length, TimeUnit.SECONDS.toNanos(1) / rate);
+                drain(fixed, adaptive);
+                int expected = length * rate;
+                long original = histograms.get(0).p95();
+                fixedBefore.print("fixed", name, expected, histograms.get(1), original, fixedTiming.get(), 1, fixed);
+                adaptiveBefore.print("adaptive", name, expected, histograms.get(2), original,
+                        adaptiveTiming.get(), initialRate, adaptive);
+            }
+        }
+        resources("closed", started);
+        if (shadowThreads() != 0) {
+            throw new IllegalStateException("Engine threads did not exit");
+        }
+    }
+
+    private record PairedTiming(Histogram baseline, Histogram candidate) {
+        PairedTiming() {
+            this(new Histogram(1000), new Histogram(1000));
+        }
+
+        void record(Report report) {
+            if (CutoverReadiness.valueVerdict(report) != Report.Verdict.EXCLUDED && report.finalCheck().timing() != null) {
+                baseline.record(report.finalCheck().timing().baselineNanos());
+                candidate.record(report.finalCheck().timing().candidateNanos());
+            }
+        }
+    }
+
+    private record Counters(long targets, long rateExclusions, long admissionLoss, long capacityLoss,
+                            long baselineFailures, long collectorFailures, long decreases, long increases,
+                            Map<Report.Status, Long> statuses) {
+        Counters(Shadow engine) {
+            this(engine.comparisonTargetCount(), engine.adaptiveRateExclusionCount(),
+                    engine.samplingDecisionCount(Shadow.SamplingDecision.ADAPTIVE_SKIP),
+                    engine.samplingDecisionCount(Shadow.SamplingDecision.REPORT_CAPACITY_SKIP),
+                    engine.sampledBaselineFailureCount(), engine.collectorFailureCount(),
+                    engine.samplingAdjustmentCount(false), engine.samplingAdjustmentCount(true), outcomes(engine));
+        }
+
+        void print(String variant, String phase, int expected, Histogram original, long controlP95,
+                   PairedTiming timing, double initialRate, Shadow engine) {
+            var current = new Counters(engine);
+            long offered = current.targets - targets;
+            long excluded = current.rateExclusions - rateExclusions;
+            long queue = current.admissionLoss - admissionLoss - excluded;
+            long capacity = current.capacityLoss - capacityLoss;
+            long valid = current.statuses.get(Report.Status.COMPARED) - statuses.get(Report.Status.COMPARED);
+            long errors = current.baselineFailures - baselineFailures;
+            long deliveryErrors = current.collectorFailures - collectorFailures;
+            long terminal = current.statuses.entrySet().stream()
+                    .mapToLong(entry -> entry.getValue() - statuses.get(entry.getKey())).sum();
+            if (offered != original.count || offered != excluded + queue + capacity + terminal + errors
+                    || errors != 0 || deliveryErrors != 0 || timing.baseline.count != valid) {
+                throw new IllegalStateException("Unreconciled soak evidence");
+            }
+            long protectedCount = current.statuses.get(Report.Status.CANDIDATE_SIDE_EFFECT_BLOCKED)
+                    - statuses.get(Report.Status.CANDIDATE_SIDE_EFFECT_BLOCKED);
+            if (phase.equals("protected") && (protectedCount == 0 || protectedCount != terminal)) {
+                throw new IllegalStateException("The protected phase did not block every selected candidate");
+            }
+            System.out.printf("{\"phase\":\"%s\",\"variant\":\"%s\",\"offered\":%d,"
+                            + "\"unoffered\":%d,\"valid\":%d,\"rate_exclusions\":%d,\"queue_skips\":%d,\"report_skips\":%d,"
+                            + "\"original_control_p95_ns\":%d,\"original_p95_ns\":%d,\"start_rate\":%.4f,\"end_rate\":%.4f,"
+                            + "\"timing_pairs\":%d,\"paired_baseline_p95_ns\":%s,\"paired_candidate_p95_ns\":%s,"
+                            + "\"decreases\":%d,\"increases\":%d}%n",
+                    phase, variant, offered, Math.max(0, expected - offered), valid, excluded, queue, capacity,
+                    controlP95, original.p95(), initialRate, engine.currentSampleRate(),
+                    timing.baseline.count, timing.baseline.p95OrNull(), timing.candidate.p95OrNull(),
+                    current.decreases - decreases, current.increases - increases);
+            printOutcomes(phase + "/" + variant, statuses, engine);
         }
     }
 
@@ -220,15 +346,27 @@ class ShadowSoak {
     }
 
     private static final class Histogram {
-        private static final long BUCKET_NS = 100;
+        private final long bucketNanos;
         private final long[] buckets = new long[100_001];
         private long count;
         private long maximum;
 
+        Histogram() {
+            this(100);
+        }
+
+        Histogram(long bucketNanos) {
+            this.bucketNanos = bucketNanos;
+        }
+
         void record(long nanos) {
-            buckets[(int) Math.min(nanos / BUCKET_NS, buckets.length - 1)]++;
+            buckets[(int) Math.min(nanos / bucketNanos, buckets.length - 1)]++;
             count++;
             maximum = Math.max(maximum, nanos);
+        }
+
+        Long p95OrNull() {
+            return count == 0 ? null : p95();
         }
 
         long p95() {
@@ -237,7 +375,7 @@ class ShadowSoak {
             for (int i = 0; i < buckets.length; i++) {
                 total += buckets[i];
                 if (total >= rank) {
-                    return i == buckets.length - 1 ? maximum : i * BUCKET_NS + BUCKET_NS - 1;
+                    return i == buckets.length - 1 ? maximum : i * bucketNanos + bucketNanos - 1;
                 }
             }
             throw new IllegalStateException("No latency samples");

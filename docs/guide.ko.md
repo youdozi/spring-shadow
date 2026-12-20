@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.6.1`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.6.1`입니다. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.7.0-SNAPSHOT`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.6.1`입니다. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -35,7 +35,7 @@ cd "$app"
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.6.1</version>
+            <version>0.7.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -107,7 +107,7 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 ## 업그레이드와 롤백
 
-이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.6.1`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.7.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
 
 Maven 또는 Gradle의 Starter 의존성을 `0.6.1`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.6.1`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
@@ -130,7 +130,7 @@ Spring Shadow 0.6.1의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.6.1`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.7.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -256,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.6.1.jar
+java -jar order-rest-sample/target/order-rest-sample-0.7.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.6.1.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.7.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.6.1.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.6.1.jar
+  jar=order-rest-sample/target/order-rest-sample-0.7.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -400,6 +400,38 @@ CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘�
 `--timing-capacity 4 --out ./validation-histogram-results` 옵션으로 샘플을 다시 실행하면 LOCAL과 REMOTE에서 히스토그램을 확인할 수 있습니다. 정확 모드는 nearest-rank 방식으로 실제 표본을 고릅니다. 히스토그램에서는 관측 최솟값과 최댓값으로 자른 버킷의 중간값을 사용합니다. 해당 순위가 최댓값을 가리켜도 버킷 중간값은 더 작을 수 있습니다.
 
 성공한 CI 실행에서 `shadow-quality-gates-<실행 시도 번호>`를 내려받으면 LOCAL·REMOTE와 두 시간 설정에서 Java가 만든 합성 JSON의 판정을 다시 확인할 수 있습니다. 해당 커밋의 체크아웃에서 `python3 scripts/check-quality-gate.py <다운로드한-리포트.json>`를 실행하고 바로 `$?`를 확인합니다. 파일명이 `-pass.json`, `-hold.json`, `-empty.json`으로 끝날 때 종료 코드는 각각 0, 1, 2입니다.
+
+## 적응형 표집과 전환 준비 판정
+
+기본 동작은 고정 표집입니다. LOCAL 또는 REMOTE SOURCE에서 `shadow.adaptive-sampling.enabled: true`와 비율 설정을 하나 이상 지정하면 피드백 제어를 사용합니다. 지정하지 않은 비율은 `min-rate: 0.01`, `max-rate: 1.0`, `target-error-rate: 0.01`을 사용합니다. 모두 0~1 단위이며 `min-rate`는 0보다 커야 합니다. `queue-reserve`만 설정하면 0.6.1의 큐 여유 기반 표집을 사용합니다.
+
+초기 적용률은 설정한 최대 비율을 사용하며 엔진과 요청의 고정 표집 상한을 지킵니다. 1초 관측 구간에 후보 큐 또는 리포트 용량 압력이 생기거나 비교 오류율이 목표를 초과하면 적용률을 25%씩 내립니다. 비교 결과가 있는 정상 구간이 세 번 쌓이면 설정한 최대 비율의 5%씩 회복합니다. 관측이 없는 구간은 회복 근거에서 제외합니다. 값 불일치와 비교 오류는 각각 집계합니다. 최소 비율에서도 큐 한도, 리포트 용량, 기한과 차단기 승인 조건을 적용합니다. 차단기 복구 탐색은 고정 표집 상한과 보호 한도 안에서 적응형 감속을 우회할 수 있습니다.
+
+검증 앱에는 비율 범위, 오류 목표, 판정 기준을 지정한 [adaptive 프로필](../validation-sample/src/main/resources/application-adaptive.yml)이 있습니다. 로컬로 실행한 뒤 `POST /sample/run`을 호출하면 처리가 끝난 리포트를 확인할 수 있습니다. 한 배치는 프로필의 유효 비교 100건 기준보다 적습니다.
+
+```sh
+mvn -pl validation-sample -am package
+mkdir -p /tmp/shadow-readiness
+java -jar validation-sample/target/validation-sample-0.7.0-SNAPSHOT.jar \
+  --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
+# 앱이 시작되면 다른 터미널에서 실행합니다.
+curl -fsS -X POST http://127.0.0.1:8080/sample/run
+# /sample/state가 DONE을 반환하면 확인합니다.
+python3 scripts/check-quality-gate.py --readiness /tmp/shadow-readiness/hold.json
+```
+
+실제 앱에서는 `shadow.html-report.enabled`와 `shadow.html-report.readiness.enabled`를 켭니다. 대표 입력이 포함된 구간을 수집한 뒤 작업을 드레인하고 `HtmlReportObserver.writeJson`으로 JSON을 저장합니다. `readiness.metrics`의 분모와 설정 기준, 사유를 함께 읽으세요. 기존 `quality_gate`의 기준과 분모는 유지됩니다.
+
+| 근거 | 계산 방법 |
+| --- | --- |
+| 커버리지 | 유효 비교를 전체 활성 비교 대상으로 나눕니다. 고정·적응형 비율 제외가 분모에 포함됩니다. 비활성 경로와 앱에 도달하지 않은 생성기 요청은 분모 밖입니다. |
+| 일치율 | 유효 비교 중 최종값과 관측된 값 비교 구간이 모두 일치한 비율입니다. 구간 구조가 어긋나거나 쓸 수 없는 값은 유효 비교에서 빠집니다. |
+| 오류율 | 선택된 원본 오류와 비교 오류를 전체 대상으로 나눕니다. 포화, 차단기, 보고 용량과 전달 실패는 각각 집계합니다. 표집되지 않은 원본 오류는 이 지표에서 관측하지 않습니다. |
+| 짝지은 p95 | 같은 유효 비교 요청의 양쪽 실행 시간에서 계산합니다. 모든 유효 비교에 시간 쌍이 필요하며 근사 p95의 보수적 상한을 사용합니다. 외부 응답 재생 건에서는 실행 시간 쌍을 수집하지 않습니다. |
+
+CI 종료 코드는 `READY` 0, 기준 위반 `NOT_READY` 1, 근거 부족 `INCONCLUSIVE` 2, 문서 오류·모순 3입니다. `READY`를 받으려면 대상과 종결 건수가 맞고, 커버리지와 유효 비교·시간 쌍 수가 기준을 충족해야 합니다. 운영자가 이 결과를 검토하고 전환을 결정합니다.
+
+`lost_comparisons`는 고정·적응형 비율 제외를 뺀 뒤의 비교 손실입니다. 큐 생략, 시간초과, 리포트 포화와 의도적 차단기 또는 `CANDIDATE_SIDE_EFFECT_BLOCKED`를 구분해 해석하세요. HTML·JSON은 수집 시각 기준 최근 48개 UTC 시간 구간을 표시합니다. Grafana에서는 같은 Prometheus 범위의 커버리지와 표집 제외 추세를 볼 수 있습니다. 리포트는 제한된 필드 경로와 상태 코드만 집계합니다. 사용자 값은 싣지 않으며, 사용자 정의 비교기도 경로에 식별자나 사용자 데이터를 담지 않습니다.
 
 ## HTML과 Grafana
 
@@ -541,6 +573,8 @@ java -Xms64m -Xmx128m -cp "shadow-core/target/classes:$(cat "$soak_work/classpat
 JSON Lines 결과와 함께 커밋, JDK, 실행 머신과 동시 작업을 기록합니다. 실제 표본 수, 각 경로의 p95, 직접 실행 기준선과의 p95 차이를 확인합니다. 워커 4개, 대기열 32개, 기한 100ms를 사용하고 개별 보고서는 따로 저장하지 않습니다. 지연은 100ns 구간의 상한으로 올림하며 p95가 10ms 이상인 구간에 속하면 실측 최댓값을 상한으로 기록합니다. 추가 지연 목표는 비활성 상태 1ms, 두 비동기 경로 5ms입니다. 힙 사용량은 JVM 전체를 집계하며 GC 시점의 영향을 받습니다. 분 단위 스레드 수에는 HTTP 서버와 클라이언트도 포함되며, 별도 집계하는 Shadow 스레드는 종료 후 0이어야 합니다. 이 부하는 코어 호출 경로와 합성 전송을 측정합니다. 실제 주문 앱의 동작은 주문 REST 검증기를 사용해 확인하고, 운영 적용 여부는 해당 앱의 부하로 별도 평가하세요.
 
 0.4.0-SNAPSHOT의 코어를 Apple M2, RAM 16GiB, macOS 27.2.1 arm64, Zulu JDK 21.0.1에서 3,600초 동안 측정했습니다. 네 경로가 각각 276,500건을 처리했습니다. 직접 실행 p95는 1.799µs였습니다. 비활성·LOCAL 비동기·REMOTE 비동기 p95는 각각 11.199µs, 52.099µs, 46.899µs였고, 기준선 대비 9.400µs, 50.300µs, 45.100µs가 추가됐습니다. 모든 원본 반환값을 보존했습니다. LOCAL은 후보 실패 2,737건과 시간초과 1건, REMOTE는 전송 실패 2,736건과 시간초과 18건을 기록했습니다. 분 단위 표본에서 JVM 사용 힙은 18.9~54.0MiB, 전체 스레드는 30~35개였습니다. Shadow 스레드는 12개를 유지했고 종료 후 0개였습니다. 이 루프백 시험의 측정 범위에서 실제 앱의 HTTP 요청 처리, 운영 트래픽, 네이티브 메모리는 빠집니다. 초반에는 로컬 빌드와 검증을 같은 머신에서 수행했습니다.
+
+0.7.0 피드백 제어를 검증하려면 같은 클래스패스로 `scripts/ShadowSoak.java 3600 150 adaptive`를 실행합니다. 고정·적응형 LOCAL 엔진에 동일한 합성 입력을 주고 정상, 과부하, 회복, 보호 단계를 측정합니다. 보호 단계에서는 선택한 후보가 모두 보호 대상 호출 전에 차단되는지 확인합니다. 로그에서 생성기가 보내지 못한 건, 비율 제외, 용량 생략과 종결 상태를 구분합니다. 원본 호출 p95와 짝지은 실행 p95도 기록합니다. 스케줄링 지연에 따라 실제 제공 속도는 목표보다 낮을 수 있습니다. 이 시험은 한 JVM의 라이브러리 호출 경로를 측정합니다.
 
 ### 공개 Central 부하 검증
 

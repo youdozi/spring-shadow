@@ -184,6 +184,14 @@ public class ShadowMetricsAutoConfiguration {
             Gauge.builder("shadow.collection.duration.max", shadow, engine -> engine.reportPressure().maxCollectionNanos() / 1e9)
                     .baseUnit("seconds").register(registry);
             Gauge.builder("shadow.sampling.rate", shadow, Shadow::currentSampleRate).register(registry);
+            FunctionCounter.builder("shadow.comparison.targets", shadow, Shadow::comparisonTargetCount)
+                    .register(registry);
+            FunctionCounter.builder("shadow.comparison.valid", shadow, Shadow::deliveredValidComparisonCount)
+                    .register(registry);
+            FunctionCounter.builder("shadow.sampling.adaptive.rate.exclusions", shadow, Shadow::adaptiveRateExclusionCount)
+                    .register(registry);
+            FunctionCounter.builder("shadow.sampling.invalid.rates", shadow, Shadow::invalidSampleRateCount)
+                    .register(registry);
             for (SamplingDecision decision : SamplingDecision.values()) {
                 FunctionCounter.builder("shadow.sampling.decisions", shadow, engine -> engine.samplingDecisionCount(decision))
                         .tag("decision", decision.name()).register(registry);

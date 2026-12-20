@@ -117,7 +117,7 @@ public final class QualityGate {
                         "maximum_missing_percent", criteria.maximumMissingPercent()));
     }
 
-    private record Ratio(long numerator, long denominator) {
+    record Ratio(long numerator, long denominator) {
         boolean known() {
             return denominator > 0;
         }

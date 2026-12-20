@@ -9,6 +9,7 @@ import sys
 
 
 EXIT_CODES = {"PASS": 0, "FAIL": 1, "INCONCLUSIVE": 2}
+READINESS_EXIT_CODES = {"READY": 0, "NOT_READY": 1, "INCONCLUSIVE": 2}
 VIOLATIONS = {"match_percent", "error_percent", "comparison_missing_percent", "p95_increase_percent"}
 UNKNOWN = {
     "unreconciled_window", "insufficient_valid_comparisons", "no_comparison_opportunities",
@@ -18,6 +19,16 @@ UNKNOWN = {
 MAX_COUNT = (1 << 63) - 1
 MAX_DOUBLE = Decimal("1.7976931348623157e308")
 REPORT_PERCENT_CONTEXT = Context(prec=34)
+BLOCKED = {"SATURATED", "REMOTE_CIRCUIT_OPEN", "LOCAL_CIRCUIT_OPEN", "CLOSED"}
+OUTCOMES = BLOCKED | {
+    "COMPARED", "TIMED_OUT", "CANDIDATE_FAILED", "COMPARATOR_FAILED", "COLLECTION_FAILED",
+    "REMOTE_PROTOCOL_FAILED", "REMOTE_TRANSPORT_FAILED", "REMOTE_CONTRACT_MISMATCH", "REQUIRED_STEPS_MISSING",
+    "STEP_BINDING_MISMATCH", "REMOTE_CIRCUIT_FAILED", "CANDIDATE_SIDE_EFFECT_BLOCKED",
+    "REPLAY_MISSING", "REPLAY_EXTRA_CALL", "REPLAY_DUPLICATE", "REPLAY_REQUEST_CHANGED", "REPLAY_ORDER_CHANGED",
+    "REPLAY_UNCONSUMED", "REPLAY_INVALID_KEY", "REPLAY_LIMIT_EXCEEDED", "REPLAY_UNSUPPORTED_RESPONSE",
+    "REPLAY_SOURCE_CALL_FAILED", "REPLAY_EXPIRED", "REPLAY_CONTRACT_MISMATCH", "LOCAL_CIRCUIT_FAILED",
+    "REMOTE_AUTHENTICATION_FAILED",
+}
 
 
 def reasons(gate, name, allowed):
@@ -102,26 +113,96 @@ def check_pass(criteria, metrics):
         raise ValueError("inconsistent passing gate p95")
 
 
-def check(path):
-    report = json.loads(path.read_text(encoding="utf-8"), parse_float=Decimal, parse_constant=invalid_number)
+def check_ready(report, gate):
+    metrics, criteria, outcomes = (gate[key] for key in ("metrics", "criteria", "outcomes"))
+    check_pass({**criteria, "maximum_missing_percent": 100}, metrics)
+    total = count(metrics, "opportunities", 1)
+    valid = count(metrics, "valid_comparisons", 1)
+    selected = count(metrics, "selected")
+    fixed = count(metrics, "fixed_sample_exclusions")
+    adaptive_rate = count(metrics, "adaptive_rate_exclusions")
+    adaptive_queue = count(metrics, "adaptive_queue_skips")
+    capacity = count(metrics, "report_capacity_skips")
+    baseline_errors = count(metrics, "baseline_errors")
+    if set(outcomes) != OUTCOMES or outcomes != report["outcomes"]:
+        raise ValueError("inconsistent readiness outcomes")
+    terminal = sum(count(outcomes, key) for key in OUTCOMES)
+    blocked = sum(outcomes[key] for key in BLOCKED)
+    compared = outcomes["COMPARED"]
+    if (any(count(metrics, key) for key in ("pending", "drain_timeouts", "invalid_sample_rates"))
+            or count(metrics, "observed") != terminal or count(metrics, "delivered") != terminal
+            or selected != terminal + baseline_errors or compared != valid + count(metrics, "comparisons_without_usable_value")
+            or blocked != count(metrics, "blocked_comparisons")
+            or terminal - compared - blocked != count(metrics, "comparison_errors")
+            or adaptive_rate + adaptive_queue != count(metrics, "adaptive_skips")
+            or total != fixed + adaptive_rate + adaptive_queue + capacity + selected
+            or total - fixed - adaptive_rate - valid != count(metrics, "lost_comparisons")):
+        raise ValueError("unreconciled readiness window")
+    for name, expected in (("FIXED_SKIP", fixed), ("ADAPTIVE_SKIP", adaptive_rate + adaptive_queue),
+                           ("REPORT_CAPACITY_SKIP", capacity), ("SELECTED", selected)):
+        if count(report["sampling"], name) != expected:
+            raise ValueError("inconsistent readiness sampling counts")
+    for name, expected in (("DELIVERED", terminal), ("OBSERVED", terminal), ("COMPARED", compared),
+                           ("BLOCKED", blocked), ("FAILED", terminal - compared - blocked),
+                           ("SKIPPED", fixed + adaptive_queue + adaptive_rate + capacity),
+                           ("PENDING", 0), ("DRAIN_TIMEOUTS", 0), ("COLLECTOR_FAILURES", 0),
+                           ("BASELINE_FAILURES", baseline_errors)):
+        if count(report["flow"], name) != expected:
+            raise ValueError("inconsistent readiness flow counts")
+    minimum_coverage = number(criteria, "minimum_coverage_percent", 0, 100)
+    if (minimum_coverage == 0 or valid * 100 < scaled_limit(minimum_coverage, total)
+            or number(metrics, "coverage_percent", 0, 100) != reported_percent(valid, total)):
+        raise ValueError("invalid readiness coverage")
+    bounds = []
+    for side, minimum in (("baseline", 1), ("candidate", 0)):
+        lower = count(metrics, f"{side}_p95_lower_ns", minimum)
+        upper = count(metrics, f"{side}_p95_upper_ns", minimum)
+        estimate = count(metrics, f"{side}_p95_ns", minimum)
+        if not lower <= estimate <= upper or (not metrics["p95_approximate"] and lower != upper):
+            raise ValueError("inconsistent readiness p95 evidence")
+        bounds.append((lower, upper))
+    (baseline_lower, baseline_upper), (candidate_lower, candidate_upper) = bounds
+    if (metrics["p95_increase_lower_percent"] != reported_percent(candidate_lower - baseline_upper, baseline_upper)
+            or metrics["p95_increase_upper_percent"] != reported_percent(candidate_upper - baseline_lower, baseline_lower)
+            or (candidate_upper - baseline_lower) * 100
+            > scaled_limit(number(criteria, "maximum_p95_increase_percent", -100, MAX_DOUBLE), baseline_lower)):
+        raise ValueError("inconsistent readiness p95 increase")
+
+
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key")
+        result[key] = value
+    return result
+
+
+def check(path, readiness=False):
+    report = json.loads(path.read_text(encoding="utf-8"), parse_float=Decimal, parse_constant=invalid_number,
+                        object_pairs_hook=unique_object)
     if type(report["schema_version"]) is not int or report["schema_version"] != 1:
         raise ValueError("unsupported report schema version")
-    gate = report["quality_gate"]
+    gate = report["readiness" if readiness else "quality_gate"]
     if type(gate["schema_version"]) is not int or gate["schema_version"] != 1:
         raise ValueError("unsupported quality gate schema version")
-    violations = reasons(gate, "violations", VIOLATIONS)
+    violations = reasons(gate, "violations", VIOLATIONS | {"coverage_percent"} if readiness else VIOLATIONS)
     unknown = reasons(gate, "unknown", UNKNOWN)
-    decision = "FAIL" if violations else "INCONCLUSIVE" if unknown else "PASS"
+    good, bad = ("READY", "NOT_READY") if readiness else ("PASS", "FAIL")
+    decision = bad if violations else "INCONCLUSIVE" if unknown else good
     criteria = gate["criteria"]
     metrics = gate["metrics"]
     if gate["decision"] != decision or not isinstance(metrics, dict) or not isinstance(criteria, dict):
         raise ValueError("invalid quality gate result")
     for name in ("opportunities", "valid_comparisons", "matches", "mismatches", "timing_pairs"):
         count(metrics, name)
-    if decision == "PASS":
-        check_pass(criteria, metrics)
+    if decision == good:
+        if readiness:
+            check_ready(report, gate)
+        else:
+            check_pass(criteria, metrics)
     return {
-        "schema_version": 1, "decision": decision, "exit_code": EXIT_CODES[decision],
+        "schema_version": 1, "decision": decision, "exit_code": (READINESS_EXIT_CODES if readiness else EXIT_CODES)[decision],
         "violations": violations, "unknown": unknown,
     }
 
@@ -132,12 +213,13 @@ def invalid_number(_):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--readiness", action="store_true", help="require and validate cutover readiness")
     parser.add_argument("report", type=Path, nargs="?", help="settled JSON from HtmlValidationReport.writeJson")
     args, extra = parser.parse_known_args()
     try:
         if args.report is None or extra:
             raise ValueError("expected one report path")
-        result = check(args.report)
+        result = check(args.report, args.readiness)
     except (OSError, DecimalException, ValueError, KeyError, TypeError, RecursionError):
         result = {"schema_version": 1, "decision": None, "exit_code": 3, "error": "invalid_or_unavailable_gate_report"}
     print(json.dumps(result, separators=(",", ":")))

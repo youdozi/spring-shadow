@@ -7,6 +7,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
@@ -28,6 +29,7 @@ import local.shadow.TimingDistribution.Stats;
 public final class HtmlValidationReport implements ReportCollector.WithRules {
     private static final int MAX_TRACKED_FIELDS = 128;
     private static final int TOP_FIELDS = 10;
+    private static final int TREND_HOURS = 48;
     private static final Pattern SAFE_PATH = Pattern.compile("[A-Za-z_$][A-Za-z0-9_$]*(\\.[A-Za-z_$][A-Za-z0-9_$]*){0,3}");
     public record Criteria(int minimumSamples, double minimumMatchPercent, double maximumRegressionPercent,
                            double minimumFinalP95ImprovementPercent) {
@@ -56,6 +58,10 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
     private final Scope finalScope;
     private final QualityGate.Criteria qualityCriteria;
     private final Scope qualityScope;
+    private final CutoverReadiness.Criteria readinessCriteria;
+    private final Scope readinessScope;
+    private long withoutReadinessValue;
+    private final TreeMap<Instant, Hour> hourly = new TreeMap<>();
     private final Map<ComparisonRules.Applied, Long> appliedRules = new LinkedHashMap<>();
     private long omittedRuleOccurrences;
     private long withoutUsableValue;
@@ -77,7 +83,15 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
     public HtmlValidationReport(String work, String baselineVersion, String candidateVersion, String executionMode,
                                 Criteria criteria, int pairedTimingCapacity, Mode finalMode, Map<String, Mode> stepModes,
                                 QualityGate.Criteria qualityCriteria) {
-        if (pairedTimingCapacity < 1 || (stepModes.size() + (qualityCriteria == null ? 1L : 2L)) * pairedTimingCapacity > 1_000_000
+        this(work, baselineVersion, candidateVersion, executionMode, criteria, pairedTimingCapacity,
+                finalMode, stepModes, qualityCriteria, null);
+    }
+
+    public HtmlValidationReport(String work, String baselineVersion, String candidateVersion, String executionMode,
+                                Criteria criteria, int pairedTimingCapacity, Mode finalMode, Map<String, Mode> stepModes,
+                                QualityGate.Criteria qualityCriteria, CutoverReadiness.Criteria readinessCriteria) {
+        long scopes = stepModes.size() + 1L + (qualityCriteria == null ? 0 : 1) + (readinessCriteria == null ? 0 : 1);
+        if (pairedTimingCapacity < 1 || scopes * pairedTimingCapacity > 1_000_000
                 || stepModes.size() > 100) {
             throw new IllegalArgumentException("Invalid validation scope or timing capacity");
         }
@@ -90,6 +104,8 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         finalScope = new Scope("최종", "final", Objects.requireNonNull(finalMode));
         this.qualityCriteria = qualityCriteria;
         qualityScope = qualityCriteria == null ? null : new Scope("최종", "quality", Mode.BOTH);
+        this.readinessCriteria = readinessCriteria;
+        readinessScope = readinessCriteria == null ? null : new Scope("최종", "readiness", Mode.BOTH);
         stepModes.entrySet().stream().sorted(Map.Entry.comparingByKey())
                 .forEach(entry -> steps.put(entry.getKey(), new Scope(entry.getKey(), "step." + entry.getKey(), Objects.requireNonNull(entry.getValue()))));
     }
@@ -119,6 +135,25 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
             externalReplayComparisons++;
         }
         Check end = report.finalCheck();
+        Verdict readinessValue = CutoverReadiness.valueVerdict(report);
+        Instant hourStart = Instant.now().truncatedTo(ChronoUnit.HOURS);
+        Hour hour = hourly.computeIfAbsent(hourStart, ignored -> new Hour());
+        hour.outcomes.merge(report.status(), 1L, Long::sum);
+        if (readinessValue == Verdict.MATCH) {
+            hour.matches++;
+        } else if (readinessValue == Verdict.MISMATCH) {
+            hour.mismatches++;
+        }
+        if (hourly.size() > TREND_HOURS) {
+            hourly.pollFirstEntry();
+        }
+        if (readinessScope != null && report.status() == Status.COMPARED) {
+            if (readinessValue == Verdict.EXCLUDED) {
+                withoutReadinessValue++;
+            } else {
+                readinessScope.recordVerdicts(end, readinessValue, capacity);
+            }
+        }
         if (qualityScope != null && report.status() == Status.COMPARED) {
             if (end != null && (end.value() == Verdict.MATCH || end.value() == Verdict.MISMATCH)
                     && report.steps().stream().allMatch(step -> step.structure() == Report.Structure.MATCHED)) {
@@ -193,15 +228,18 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
                 shadow.reportDrainTimeoutCount(), externalReplayComparisons, finalScope.copy(),
                 steps.values().stream().map(Scope::copy).toList(), Map.copyOf(fieldCounts), omittedFieldOccurrences,
                 mismatchesWithoutFields, Map.copyOf(appliedRules), omittedRuleOccurrences,
-                qualityScope == null ? null : qualityScope.copy(), withoutUsableValue);
+                qualityScope == null ? null : qualityScope.copy(), withoutUsableValue,
+                shadow.comparisonTargetCount(), shadow.adaptiveRateExclusionCount(), shadow.invalidSampleRateCount(),
+                readinessScope == null ? null : readinessScope.copy(), withoutReadinessValue,
+                hourly.entrySet().stream().map(entry -> entry.getValue().snapshot(entry.getKey())).toList());
     }
 
     /** Call after the comparison workload has settled, from an administrative or batch thread. */
     public Decision write(Path output, Shadow shadow) throws IOException {
         synchronized (publicationLock) {
             Assessment data = assessment(shadow);
-            String html = render(data.snapshot, data.decision, data.holds, data.insufficient, data.qualityGate);
-            String exposition = prometheus(data.snapshot, data.decision);
+            String html = render(data.snapshot, data.decision, data.holds, data.insufficient, data.qualityGate, data.readiness);
+            String exposition = prometheus(data.snapshot, data.decision, data.readiness);
             writeAtomically(output, html);
             prometheusSnapshot = exposition;
             return data.decision;
@@ -225,7 +263,7 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         List<String> holds = new ArrayList<>();
         List<String> insufficient = new ArrayList<>();
         Decision decision = assess(snapshot, holds, insufficient);
-        return new Assessment(snapshot, decision, holds, insufficient, qualityGate(snapshot));
+        return new Assessment(snapshot, decision, holds, insufficient, qualityGate(snapshot), readiness(snapshot));
     }
 
     private Map<String, Object> qualityGate(Snapshot snapshot) {
@@ -249,6 +287,23 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
                 new QualityGate.Timings(scope.timingPairs, scope.baseline, scope.candidate), settled);
     }
 
+    private Map<String, Object> readiness(Snapshot data) {
+        Scope scope = data.readiness;
+        if (scope == null) {
+            return Map.of();
+        }
+        scope.calculateStats();
+        var counts = new QualityGate.Counts(data.targets, data.sampling.get(SamplingDecision.FIXED_SKIP),
+                data.sampling.get(SamplingDecision.ADAPTIVE_SKIP), data.sampling.get(SamplingDecision.REPORT_CAPACITY_SKIP),
+                data.blocked(), data.baselineFailures, data.failures(), data.collectorFailures,
+                data.withoutReadinessValue, scope.matches, scope.mismatches);
+        var flow = new CutoverReadiness.Flow(data.sampling.get(SamplingDecision.SELECTED),
+                data.rateExclusions, data.invalidRates, data.pending, data.drainTimeouts,
+                data.observed, data.delivered, data.outcomes);
+        return CutoverReadiness.assess(readinessCriteria, counts,
+                new QualityGate.Timings(scope.timingPairs, scope.baseline, scope.candidate), flow);
+    }
+
     private static void writeAtomically(Path output, String contents) throws IOException {
         Path destination = output.toAbsolutePath();
         Path temp = Files.createTempFile(destination.getParent(), ".shadow-", ".tmp");
@@ -261,7 +316,7 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
     }
 
     private record Assessment(Snapshot snapshot, Decision decision, List<String> holds, List<String> insufficient,
-                              Map<String, Object> qualityGate) {
+                              Map<String, Object> qualityGate, Map<String, Object> readiness) {
     }
 
     private Map<String, Object> jsonSummary(Assessment assessment) {
@@ -294,6 +349,10 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         }
         if (!assessment.qualityGate.isEmpty()) {
             summary.put("quality_gate", assessment.qualityGate);
+        }
+        summary.put("hourly_trend", data.hourly.stream().map(HourSnapshot::json).toList());
+        if (!assessment.readiness.isEmpty()) {
+            summary.put("readiness", assessment.readiness);
         }
         return summary;
     }
@@ -446,7 +505,9 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
                             long baselineFailures, long pending, long drainTimeouts, long externalReplayComparisons,
                             Scope end, List<Scope> steps, Map<String, Long> fieldCounts, long omittedFieldOccurrences,
                             long mismatchesWithoutFields, Map<ComparisonRules.Applied, Long> rules,
-                            long omittedRuleOccurrences, Scope quality, long withoutUsableValue) {
+                            long omittedRuleOccurrences, Scope quality, long withoutUsableValue, long targets,
+                            long rateExclusions, long invalidRates, Scope readiness, long withoutReadinessValue,
+                            List<HourSnapshot> hourly) {
         List<Map.Entry<String, Long>> topFields() {
             return fieldCounts.entrySet().stream()
                     .sorted(Comparator.<Map.Entry<String, Long>, Long>comparing(Map.Entry::getValue).reversed()
@@ -469,6 +530,23 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
             all.add(end);
             all.addAll(steps);
             return all;
+        }
+    }
+
+    private static final class Hour {
+        private final Map<Status, Long> outcomes = new EnumMap<>(Status.class);
+        private long matches;
+        private long mismatches;
+
+        HourSnapshot snapshot(Instant start) {
+            return new HourSnapshot(start, Map.copyOf(outcomes), matches, mismatches);
+        }
+    }
+
+    private record HourSnapshot(Instant start, Map<Status, Long> outcomes, long matches, long mismatches) {
+        Map<String, Object> json() {
+            return Map.of("started", start.toString(), "outcomes", outcomes,
+                    "valid_comparisons", matches + mismatches, "matches", matches, "mismatches", mismatches);
         }
     }
 
@@ -520,7 +598,11 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         }
 
         void recordVerdicts(Check check, int capacity) {
-            switch (check.value()) {
+            recordVerdicts(check, check.value(), capacity);
+        }
+
+        void recordVerdicts(Check check, Verdict value, int capacity) {
+            switch (value) {
                 case MATCH -> matches++;
                 case MISMATCH -> mismatches++;
                 case EXCLUDED -> excludedValue++;
@@ -596,7 +678,7 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
     }
 
     private String render(Snapshot data, Decision decision, List<String> holds, List<String> insufficient,
-                          Map<String, Object> qualityGate) {
+                          Map<String, Object> qualityGate, Map<String, Object> readiness) {
         StringBuilder html = new StringBuilder("""
                 <!doctype html><html lang="ko"><head><meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -646,6 +728,19 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
                     .append("</h2><p>기준 위반 ").append(qualityGate.get("violations"))
                     .append("</p><p>미확인 ").append(qualityGate.get("unknown")).append("</p></section>");
         }
+        if (!readiness.isEmpty()) {
+            html.append("<section id=\"cutover-readiness\"><h2>전환 준비 · ").append(readiness.get("decision"))
+                    .append("</h2><p>기준 위반 ").append(readiness.get("violations"))
+                    .append("</p><p>미확인 ").append(readiness.get("unknown")).append("</p><dl>");
+            var metrics = (Map<?, ?>) readiness.get("metrics");
+            for (String key : List.of("opportunities", "valid_comparisons", "coverage_percent", "match_percent",
+                    "error_percent", "timing_pairs", "baseline_p95_ns", "candidate_p95_ns")) {
+                Object value = metrics.get(key);
+                html.append("<div><dt>").append(key).append("</dt><dd>")
+                        .append(value == null ? "—" : value).append("</dd></div>");
+            }
+            html.append("</dl></section>");
+        }
         if (!data.rules.isEmpty()) {
             html.append("<section id=\"comparison-rules\"><h2>적용한 비교 규칙</h2><dl>");
             ruleEntries(data).forEach(entry -> metric(html, escape(entry.getKey().path()) + " · "
@@ -668,6 +763,19 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         html.append("</dl><p class=\"note\">경로별 관측 횟수입니다. 최초 ")
                 .append(MAX_TRACKED_FIELDS).append("개 경로 중 상위 ").append(TOP_FIELDS)
                 .append("개를 표시합니다.</p></section>");
+        if (!data.hourly.isEmpty()) {
+            html.append("<section id=\"hourly-trend\"><h2>시간별 수집 추세 (UTC)</h2><div class=\"scroll\"><table>")
+                    .append("<thead><tr><th>시작</th><th>리포트</th><th>유효 비교</th><th>불일치</th>")
+                    .append("<th>비교 이외 종결</th></tr></thead><tbody>");
+            for (HourSnapshot hour : data.hourly) {
+                long observed = hour.outcomes.values().stream().mapToLong(Long::longValue).sum();
+                html.append("<tr><th>").append(hour.start).append("</th><td>").append(observed)
+                        .append("</td><td>").append(hour.matches + hour.mismatches).append("</td><td>")
+                        .append(hour.mismatches).append("</td><td>")
+                        .append(observed - hour.outcomes.getOrDefault(Status.COMPARED, 0L)).append("</td></tr>");
+            }
+            html.append("</tbody></table></div></section>");
+        }
         html.append("<section><h2>집계 방법</h2><p>구간 표본은 확인된 호출 쌍입니다. 한 요청에 동일 구간이 여러 번 실행되면 표본도 여러 건이 될 수 있습니다. 값 분모는 일치와 불일치, 시간 분모는 허용 범위와 퇴행입니다. 선택 구간을 양쪽에서 생략하면 집계와 판정에 추가하지 않습니다.</p>")
                 .append("<p>시간은 양쪽 실행 구간의 측정값입니다. 외부 HTTP 응답을 재생한 비교는 실행 시간 통계와 성능 판정에서 제외합니다. 큐 및 원격 왕복 시간은 실행 시간과 별도입니다. 백분위는 최근접 순위를 사용합니다. 개선율 = (AS-IS − TO-BE) ÷ AS-IS. 근사 집계 시 최종 p95 판정에는 개선율 하한을 적용합니다.</p>")
                 .append("<p>수집기 시작 이후 누적 결과입니다. 구간당 시간 ").append(capacity)
@@ -705,12 +813,24 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         return counts;
     }
 
-    private String prometheus(Snapshot data, Decision decision) {
+    private String prometheus(Snapshot data, Decision decision, Map<String, Object> readiness) {
         StringBuilder out = new StringBuilder();
         sample(out, "period_seconds", "boundary", "start", started.toEpochMilli() / 1000.0);
         sample(out, "period_seconds", "boundary", "end", data.at.toEpochMilli() / 1000.0);
         for (Decision state : Decision.values()) {
             sample(out, "decision", "state", state.name(), decision == state ? 1 : 0);
+        }
+        if (!readiness.isEmpty()) {
+            for (var state : CutoverReadiness.Decision.values()) {
+                sample(out, "readiness", "state", state.name(), readiness.get("decision") == state ? 1 : 0);
+            }
+            var metrics = (Map<?, ?>) readiness.get("metrics");
+            for (String key : List.of("opportunities", "valid_comparisons", "coverage_percent", "match_percent",
+                    "error_percent", "timing_pairs", "baseline_p95_ns", "candidate_p95_ns")) {
+                if (metrics.get(key) instanceof Number value) {
+                    sample(out, "readiness_evidence", "kind", key, value);
+                }
+            }
         }
         flow(data).forEach((key, count) -> sample(out, "flow", "kind", key.name(), count));
         data.outcomes.forEach((key, count) -> sample(out, "outcomes", "status", key.name(), count));

@@ -11,6 +11,8 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 
 import local.shadow.HtmlValidationReport.Decision;
 import local.shadow.Report;
@@ -56,7 +58,7 @@ public class ValidationSample {
     @ConditionalOnProperty(prefix = "shadow", name = "role", havingValue = "TARGET")
     RemoteTargetOperation<Order, Long> target() {
         return new RemoteTargetOperation<>(CONTRACT,
-                values -> new Order(values.get("price"), Scenario.values()[Math.toIntExact(values.get("scenario"))]),
+                values -> new Order(values.get("price"), Scenario.values()[Math.toIntExact(values.get("scenario"))], null),
                 ValidationSample::candidate);
     }
 
@@ -107,9 +109,9 @@ public class ValidationSample {
 
     private enum Scenario { NORMAL, SLOW, MISMATCH, EXCLUDED, FAILURE, SKIP, OPTIONAL_OMITTED, REQUIRED_MISSING }
 
-    private record Order(long price, Scenario scenario) {
+    private record Order(long price, Scenario scenario, Consumer<Shadow.SamplingObservation> observer) {
         Shadow.Sampling sampling() {
-            return new Shadow.Sampling(scenario == Scenario.SKIP ? 0.0 : 1.0);
+            return new Shadow.Sampling(scenario == Scenario.SKIP ? 0.0 : 1.0, observer);
         }
     }
 
@@ -122,6 +124,7 @@ public class ValidationSample {
         private final ExecutorService executor;
         private final RemoteSource.Calculation<Order, Long, RuntimeException> calculation;
         private final Path output;
+        private final boolean allowAdaptiveSkips;
         private final long snapshotPauseMillis;
         private final Map<String, List<Timing>> timings = new TreeMap<>();
         private volatile Map<String, Map<String, List<Long>>> observedTimings = Map.of();
@@ -131,12 +134,14 @@ public class ValidationSample {
         Workload(Shadow shadow, HtmlReportObserver report, ArrayBlockingQueue<Report> reports, ExecutorService executor,
                  ObjectProvider<RemoteSource.Calculation<Order, Long, RuntimeException>> remote,
                  @Value("${sample.output}") String output,
+                 @Value("${sample.adaptive:false}") boolean allowAdaptiveSkips,
                  @Value("${sample.snapshot-pause-millis:0}") long snapshotPauseMillis) {
             this.shadow = shadow;
             this.report = report;
             this.reports = reports;
             this.executor = executor;
             this.output = Path.of(output);
+            this.allowAdaptiveSkips = allowAdaptiveSkips;
             this.snapshotPauseMillis = snapshotPauseMillis;
             calculation = remote.getIfAvailable(() -> order -> shadow.compare(CONTRACT.operation(), order, order.sampling(),
                     (input, trace) -> baseline(input, trace), (input, trace) -> candidate(input, trace)));
@@ -209,11 +214,12 @@ public class ValidationSample {
         private void orders(Scenario scenario, int count) throws InterruptedException {
             for (int index = 0; index < count; index++) {
                 long price = 10_000L + index;
-                long result = calculation.compare(new Order(price, scenario));
+                var admission = new AtomicReference<Shadow.SamplingObservation>();
+                long result = calculation.compare(new Order(price, scenario, admission::set));
                 if (result != price - 500) {
                     throw new AssertionError("AS-IS calculation changed");
                 }
-                if (scenario != Scenario.SKIP) {
+                if (scenario != Scenario.SKIP && (!allowAdaptiveSkips || admission.get().selected())) {
                     Report observed = reports.poll(10, TimeUnit.SECONDS);
                     Status expected = switch (scenario) {
                         case FAILURE -> Status.CANDIDATE_FAILED;
@@ -249,7 +255,7 @@ public class ValidationSample {
         private void write(String name, Decision expected) throws IOException, InterruptedException {
             awaitIdle();
             Decision decision = report.write(output.resolve(name + ".html"), shadow);
-            if (decision != expected) {
+            if (!allowAdaptiveSkips && decision != expected) {
                 throw new AssertionError(name + " expected " + expected + " but got " + decision);
             }
             if (report.writeJson(output.resolve(name + ".json"), shadow) != decision) {
