@@ -5,7 +5,7 @@
     "spring-shadow"
   ],
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "5s",
   "time": {
     "from": "now-15m",
@@ -283,6 +283,113 @@
           },
           "expr": "up{job=\"shadow\"}",
           "legendFormat": "{{role}}"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "title": "Valid comparison throughput vs. target arrivals",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum by (role, instance) (rate(shadow_comparison_valid_total{role=\"source\"}[$__rate_interval])) / (sum by (role, instance) (rate(shadow_comparison_targets_total{role=\"source\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{instance}} / valid / targets",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "description": "Compares delivery throughput with target arrivals in the selected interval. A backlog draining from an earlier interval can exceed 100%. Use the settled JSON report for reconciled coverage."
+    },
+    {
+      "id": 10,
+      "title": "Sampling exclusions and capacity skips",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 32,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (role, instance) (rate(shadow_sampling_decisions_total{role=\"source\",decision=\"FIXED_SKIP\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} / fixed rate",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (role, instance) (rate(shadow_sampling_adaptive_rate_exclusions_total{role=\"source\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} / adaptive rate",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "clamp_min(sum by (role, instance) (rate(shadow_sampling_decisions_total{role=\"source\",decision=\"ADAPTIVE_SKIP\"}[$__rate_interval])) - sum by (role, instance) (rate(shadow_sampling_adaptive_rate_exclusions_total{role=\"source\"}[$__rate_interval])), 0)",
+          "legendFormat": "{{instance}} / adaptive queue",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "expr": "sum by (role, instance) (rate(shadow_sampling_decisions_total{role=\"source\",decision=\"REPORT_CAPACITY_SKIP\"}[$__rate_interval]))",
+          "legendFormat": "{{instance}} / report capacity",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
         }
       ]
     }

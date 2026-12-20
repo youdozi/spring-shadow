@@ -97,10 +97,10 @@ public final class Shadow implements AutoCloseable {
     public enum Admission { SELECTED, FIXED_SKIP, ADAPTIVE_SKIP, DISABLED, INVALID_RATE, REPORT_CAPACITY_SKIP }
 
     private enum Selection {
-        DISABLED, INVALID_RATE, FIXED_SKIP, ADAPTIVE_SKIP, REPORT_CAPACITY_SKIP, SELECTED, RESERVED, CIRCUIT_FAILED;
+        DISABLED, INVALID_RATE, FIXED_SKIP, ADAPTIVE_SKIP, REPORT_CAPACITY_SKIP, SELECTED, RESERVED, PROBE, CIRCUIT_FAILED;
 
         boolean selected() {
-            return this == SELECTED || this == RESERVED || this == CIRCUIT_FAILED;
+            return this == SELECTED || this == RESERVED || this == PROBE || this == CIRCUIT_FAILED;
         }
     }
 
@@ -135,6 +135,10 @@ public final class Shadow implements AutoCloseable {
     private final Set<ExternalReplay.Tape> activeReplayTapes = new HashSet<>();
     private final Map<Status, LongAdder> outcomes = new EnumMap<>(Status.class);
     private final Map<SamplingDecision, LongAdder> samplingDecisions = new EnumMap<>(SamplingDecision.class);
+    private final LongAdder comparisonTargets = new LongAdder();
+    private final LongAdder adaptiveRateExclusions = new LongAdder();
+    private final LongAdder invalidSampleRates = new LongAdder();
+    private final LongAdder deliveredValidComparisons = new LongAdder();
     private final LongAdder sampledBaselineFailures = new LongAdder();
     private final LongAdder candidateSubmissions = new LongAdder();
     private final LongAdder collectorFailures = new LongAdder();
@@ -175,6 +179,12 @@ public final class Shadow implements AutoCloseable {
                 localComparisons, null, adaptiveSampling);
     }
 
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, AdaptiveSampling adaptiveSampling, AdaptiveSampling.Feedback feedback) {
+        this(settings, comparator, collector, localComparisons, null, adaptiveSampling, null,
+                Set.of(), null, false, Map.of(), feedback);
+    }
+
     /** The supplier returns the resolved contract once the container has initialized its proxies. */
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   Supplier<LocalContract> contract) {
@@ -195,6 +205,12 @@ public final class Shadow implements AutoCloseable {
     Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
            LongSupplier clock, DoubleSupplier sampler, AdaptiveSampling adaptiveSampling) {
         this(settings, comparator, collector, clock, sampler, true, null, adaptiveSampling);
+    }
+
+    Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector, LongSupplier clock,
+           DoubleSupplier sampler, AdaptiveSampling adaptiveSampling, AdaptiveSampling.Feedback feedback) {
+        this(settings, comparator, collector, clock, sampler, true, null, adaptiveSampling,
+                null, Set.of(), null, false, Map.of(), feedback);
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
@@ -242,23 +258,33 @@ public final class Shadow implements AutoCloseable {
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
                   ExternalReplay.Settings externalReplay, boolean annotationEnabledByDefault,
                   Map<String, ? extends RemoteTrace.Circuit> localCircuits) {
+        this(settings, comparator, collector, localComparisons, localContract, adaptiveSampling, telemetry,
+                blockedCandidateBoundaries, externalReplay, annotationEnabledByDefault, localCircuits, null);
+    }
+
+    public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+                  boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
+                  ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
+                  ExternalReplay.Settings externalReplay, boolean annotationEnabledByDefault,
+                  Map<String, ? extends RemoteTrace.Circuit> localCircuits, AdaptiveSampling.Feedback feedback) {
         this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
                 localComparisons, localContract, adaptiveSampling, telemetry, blockedCandidateBoundaries, externalReplay,
-                annotationEnabledByDefault, localCircuits);
+                annotationEnabledByDefault, localCircuits, feedback);
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                    LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
                    Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry) {
         this(settings, comparator, collector, clock, sampler, localComparisons, localContract, adaptiveSampling,
-                telemetry, Set.of(), null, false, Map.of());
+                telemetry, Set.of(), null, false, Map.of(), null);
     }
 
     private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                    LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
                    Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry,
                    Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay,
-                   boolean annotationEnabledByDefault, Map<String, ? extends RemoteTrace.Circuit> localCircuits) {
+                   boolean annotationEnabledByDefault, Map<String, ? extends RemoteTrace.Circuit> localCircuits,
+                   AdaptiveSampling.Feedback feedback) {
         this.localCircuits = Map.copyOf(localCircuits);
         this.localComparisons = localComparisons;
         this.localContract = localContract;
@@ -277,7 +303,7 @@ public final class Shadow implements AutoCloseable {
         timeoutNanos = settings.timeout().toNanos();
         Objects.requireNonNull(adaptiveSampling, "adaptiveSampling");
         adaptive = adaptiveSampling.enabled()
-                ? new AdaptiveSampler(settings, adaptiveSampling) : null;
+                ? new AdaptiveSampler(settings, adaptiveSampling, feedback) : null;
         candidates = pool(settings.workers(), settings.queueCapacity(), "shadow-candidate-");
         totalReportCapacity = settings.reportCapacity() + settings.reportCaptureCapacity();
         reportAllocation = settings.dynamicReportAllocation() ? new ReportAllocation(settings) : null;
@@ -371,7 +397,9 @@ public final class Shadow implements AutoCloseable {
         RuntimeConfiguration configuration = configuration(annotated);
         double probability = localComparisons ? probability(sampling, configuration.sampleRate()) : 0;
         RemoteTrace.Circuit circuit = localCircuits.isEmpty() || operation == null ? null : localCircuits.get(operation);
-        Selection selection = localComparisons ? select(circuit, probability, false, configuration.enabled()) : Selection.DISABLED;
+        double target = adaptiveProbability(probability);
+        Selection selection = localComparisons ? select(circuit, probability, target, false, configuration.enabled()) : Selection.DISABLED;
+        probability = selection == Selection.PROBE || selection == Selection.CIRCUIT_FAILED ? probability : target;
         try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
                 return executeUnmeasured(immutableInput, baseline);
@@ -510,7 +538,9 @@ public final class Shadow implements AutoCloseable {
             RemoteTrace.Projection projection, RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
         RuntimeConfiguration configuration = configuration(false);
         double probability = probability(sampling, configuration.sampleRate());
-        Selection selection = select(circuit, probability, asyncExchange != null, configuration.enabled());
+        double target = adaptiveProbability(probability);
+        Selection selection = select(circuit, probability, target, asyncExchange != null, configuration.enabled());
+        probability = selection == Selection.PROBE || selection == Selection.CIRCUIT_FAILED ? probability : target;
         try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
                 return executeUnmeasured(immutableInput, baseline);
@@ -694,23 +724,41 @@ public final class Shadow implements AutoCloseable {
         return requested >= 0 && requested <= 1 ? Math.min(rate, requested) : Double.NaN;
     }
 
-    private Selection select(RemoteTrace.Circuit circuit, double probability, boolean asynchronous, boolean enabled) {
+    private double adaptiveProbability(double probability) {
+        return adaptive != null && adaptive.configured() ? adaptive.probability(probability) : probability;
+    }
+
+    private void adaptiveFeedback(boolean pressure, Boolean error) {
+        if (adaptive != null && adaptive.configured()) {
+            double ceiling = Math.max(configuration(true).sampleRate(), configuration(false).sampleRate());
+            adaptive.observe(clock.getAsLong(), pressure, error, ceiling);
+        }
+    }
+
+    private Selection select(RemoteTrace.Circuit circuit, double probability, double target,
+                             boolean asynchronous, boolean enabled) {
         if (closed || !enabled) {
             return Selection.DISABLED;
         }
-        if (Double.isNaN(probability) || probability == 0 || (probability < 1 && sampler.getAsDouble() >= probability)) {
+        comparisonTargets.increment();
+        if (Double.isNaN(probability)) {
+            invalidSampleRates.increment();
+        }
+        double draw = probability > 0 && probability < 1 ? sampler.getAsDouble() : 0;
+        if (Double.isNaN(probability) || probability == 0 || draw >= probability) {
             samplingDecisions.get(SamplingDecision.FIXED_SKIP).increment();
             return Double.isNaN(probability) ? Selection.INVALID_RATE : Selection.FIXED_SKIP;
         }
         if (adaptive == null) {
-            return reserveReportSlot(circuit, asynchronous);
+            return reserveReportSlot(circuit, asynchronous, probability, target, draw);
         }
         synchronized (gate) {
-            return reserveReportSlot(circuit, asynchronous);
+            return reserveReportSlot(circuit, asynchronous, probability, target, draw);
         }
     }
 
-    private Selection reserveReportSlot(RemoteTrace.Circuit circuit, boolean asynchronous) {
+    private Selection reserveReportSlot(RemoteTrace.Circuit circuit, boolean asynchronous, double probability,
+                                        double target, double draw) {
         synchronized (admission) {
             if (closed) {
                 return Selection.DISABLED;
@@ -721,6 +769,7 @@ public final class Shadow implements AutoCloseable {
             boolean captureFull = settings.reportCaptureCapacity() > 0
                     && baselineReports >= captureLimit();
             if (captureFull || outstandingReports >= totalReportCapacity) {
+                adaptiveFeedback(true, null);
                 if (outstandingReports >= totalReportCapacity) {
                     totalCapacitySkips++;
                 }
@@ -737,16 +786,25 @@ public final class Shadow implements AutoCloseable {
             if (applyAdaptive && circuit != null) {
                 try {
                     applyAdaptive = !circuit.bypassAdaptiveSampling();
+                    if (!applyAdaptive) {
+                        selection = Selection.PROBE;
+                    }
                 } catch (RuntimeException | LinkageError | AssertionError failure) {
                     applyAdaptive = false;
                     selection = Selection.CIRCUIT_FAILED;
                 }
             }
             if (applyAdaptive) {
+                if (target < probability && (probability == 1 ? sampler.getAsDouble() : draw) >= target) {
+                    adaptiveRateExclusions.increment();
+                    samplingDecisions.get(SamplingDecision.ADAPTIVE_SKIP).increment();
+                    return Selection.ADAPTIVE_SKIP;
+                }
                 int availableWorkers = asynchronous ? settings.workers() - activeAsync
                         : settings.workers() - candidates.getPoolSize();
                 int queued = asynchronous ? waitingAsync.size() : candidates.getQueue().size() + waitingAsync.size();
                 if (!adaptive.reserve(queued, availableWorkers)) {
+                    adaptiveFeedback(true, null);
                     samplingDecisions.get(SamplingDecision.ADAPTIVE_SKIP).increment();
                     return Selection.ADAPTIVE_SKIP;
                 }
@@ -769,7 +827,7 @@ public final class Shadow implements AutoCloseable {
             return selected;
         }
         Admission admission = switch (selection) {
-            case SELECTED, RESERVED, CIRCUIT_FAILED -> Admission.SELECTED;
+            case SELECTED, RESERVED, PROBE, CIRCUIT_FAILED -> Admission.SELECTED;
             case FIXED_SKIP -> Admission.FIXED_SKIP;
             case ADAPTIVE_SKIP -> Admission.ADAPTIVE_SKIP;
             case REPORT_CAPACITY_SKIP -> Admission.REPORT_CAPACITY_SKIP;
@@ -997,6 +1055,22 @@ public final class Shadow implements AutoCloseable {
 
     public long samplingAdjustmentCount(boolean increase) {
         return adaptive == null ? 0 : increase ? adaptive.increases() : adaptive.decreases();
+    }
+
+    public long comparisonTargetCount() {
+        return comparisonTargets.sum();
+    }
+
+    public long adaptiveRateExclusionCount() {
+        return adaptiveRateExclusions.sum();
+    }
+
+    public long invalidSampleRateCount() {
+        return invalidSampleRates.sum();
+    }
+
+    public long deliveredValidComparisonCount() {
+        return deliveredValidComparisons.sum();
     }
 
     public long sampledBaselineFailureCount() {
@@ -1274,6 +1348,13 @@ public final class Shadow implements AutoCloseable {
         // Each producer holds a slot, so the bounded report queue always has room here.
         long enqueued = System.nanoTime();
         synchronized (admission) {
+            switch (report.status()) {
+                case CLOSED, LOCAL_CIRCUIT_OPEN, REMOTE_CIRCUIT_OPEN, CANDIDATE_SIDE_EFFECT_BLOCKED -> { }
+                case SATURATED -> adaptiveFeedback(true, true);
+                case COMPARED -> adaptiveFeedback(false, report.finalCheck() != null
+                        && report.finalCheck().value() == Verdict.ERROR);
+                default -> adaptiveFeedback(false, true);
+            }
             deliveryReportHighWater = Math.max(deliveryReportHighWater, outstandingReports - baselineReports
                     - candidateReportCount() + 1);
             reports.execute(() -> {
@@ -1283,8 +1364,14 @@ public final class Shadow implements AutoCloseable {
                             : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos,
                                     sourceMismatches), differences, appliedRules);
                     deliveredReports.increment();
+                    if (CutoverReadiness.valueVerdict(report) != Verdict.EXCLUDED) {
+                        deliveredValidComparisons.increment();
+                    }
                 } catch (Throwable failure) {
                     collectorFailures.increment();
+                    synchronized (admission) {
+                        adaptiveFeedback(true, null);
+                    }
                 } finally {
                     long finished = System.nanoTime();
                     synchronized (admission) {
@@ -1330,6 +1417,7 @@ public final class Shadow implements AutoCloseable {
                     if (closed) {
                         outcome = Selection.DISABLED;
                     } else if (outstandingReports - baselineReports >= reportLimit()) {
+                        adaptiveFeedback(true, null);
                         reportCapacitySkips++;
                         samplingDecisions.get(SamplingDecision.REPORT_CAPACITY_SKIP).increment();
                         outcome = Selection.REPORT_CAPACITY_SKIP;

@@ -3,7 +3,7 @@
   "title": "Shadow 실시간 운영 지표 (이동창 추정)",
   "description": "선택 구간의 운영 지표입니다. increase는 스크레이프 경계에서 외삽하고 히스토그램 백분위는 버킷을 보간합니다. 보고서 건수와 백분위는 Shadow 보고서 스냅샷 대시보드에서 조회하세요.",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "tags": [
     "shadow"
   ],
@@ -912,6 +912,113 @@
           "refId": "A",
           "expr": "1000 * ((sum by (job) (rate(shadow_remote_http_seconds_sum{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))) / ((sum by (job) (rate(shadow_remote_http_seconds_count{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))) > 0))",
           "legendFormat": "{{job}} / HTTP 왕복",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "title": "유효 비교 처리율과 대상 유입",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 60,
+        "w": 12,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "100 * sum by (job, instance) (rate(shadow_comparison_valid_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval])) / (sum by (job, instance) (rate(shadow_comparison_targets_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval])) > 0)",
+          "legendFormat": "{{job}} / {{instance}} / valid / targets",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        }
+      ],
+      "description": "같은 구간에서 전달한 유효 비교율과 들어온 대상 비율입니다. 이전 구간의 대기 작업이 전달되면 100%를 넘을 수 있습니다. 정산에는 드레인 후 JSON의 coverage_percent를 사용합니다."
+    },
+    {
+      "id": 14,
+      "title": "표집 제외와 보호 한도",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "${datasource}"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 60,
+        "w": 12,
+        "h": 10
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "reqps"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum by (job, instance) (rate(shadow_sampling_decisions_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",decision=\"FIXED_SKIP\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{instance}} / fixed rate",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "B",
+          "expr": "sum by (job, instance) (rate(shadow_sampling_adaptive_rate_exclusions_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{instance}} / adaptive rate",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "C",
+          "expr": "clamp_min(sum by (job, instance) (rate(shadow_sampling_decisions_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",decision=\"ADAPTIVE_SKIP\"}[$__rate_interval])) - sum by (job, instance) (rate(shadow_sampling_adaptive_rate_exclusions_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\"}[$__rate_interval])), 0)",
+          "legendFormat": "{{job}} / {{instance}} / adaptive queue",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "${datasource}"
+          },
+          "instant": false,
+          "range": true,
+          "format": "time_series"
+        },
+        {
+          "refId": "D",
+          "expr": "sum by (job, instance) (rate(shadow_sampling_decisions_total{job=~\"${service:regex}\",instance=~\"${instance:regex}\",decision=\"REPORT_CAPACITY_SKIP\"}[$__rate_interval]))",
+          "legendFormat": "{{job}} / {{instance}} / report capacity",
           "datasource": {
             "type": "prometheus",
             "uid": "${datasource}"

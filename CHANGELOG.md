@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add opt-in bounded adaptive sampling for LOCAL and REMOTE SOURCE, with gradual feedback from load and comparison errors.
+- Report cutover readiness from total-target coverage, valid comparisons, match and error rates, and paired execution p95. Validate READY evidence in CI.
+- Add hourly report trends, Grafana coverage and exclusion panels, and 0.6.1 mixed-version REMOTE checks.
+
 ## 0.6.1
 
 - Reject contradictory quality-gate PASS reports and preserve the reader's exit codes.

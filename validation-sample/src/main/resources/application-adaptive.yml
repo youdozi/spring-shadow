@@ -1,0 +1,19 @@
+sample:
+  adaptive: true
+shadow:
+  sample-rate: 1
+  adaptive-sampling:
+    enabled: true
+    queue-reserve: 2
+    min-rate: 0.05
+    max-rate: 0.5
+    target-error-rate: 0.01
+  html-report:
+    enabled: true
+    readiness:
+      enabled: true
+      minimum-valid-comparisons: 100
+      minimum-coverage-percent: 25
+      minimum-match-percent: 99
+      maximum-error-percent: 1
+      maximum-p95-increase-percent: 10

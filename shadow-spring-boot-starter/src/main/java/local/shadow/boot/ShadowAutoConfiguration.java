@@ -164,7 +164,7 @@ public class ShadowAutoConfiguration {
         Shadow shadow = new Shadow(properties.toSettings(), comparator, reporting, local,
                 contract.configured() ? contract : null, adaptive.toSettings(),
                 api == null ? null : new ShadowTelemetry(api), protection.blocked(), replay.settings(),
-                !binder.bind("shadow.enabled", Boolean.class).isBound(), localCircuits);
+                !binder.bind("shadow.enabled", Boolean.class).isBound(), localCircuits, adaptive.toFeedback());
         if (metrics != null) {
             metrics.bind(shadow);
             localCircuits.forEach(metrics::bindLocalCircuit);

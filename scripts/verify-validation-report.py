@@ -461,6 +461,8 @@ def pipeline(args, scratch, processes):
         if name != "target":
             options.extend(["--shadow.html-report.enabled=true",
                             "--shadow.html-report.quality-gate.enabled=true",
+                            "--shadow.html-report.readiness.enabled=true",
+                            "--shadow.html-report.readiness.minimum-valid-comparisons=6",
                             "--shadow.comparison.rules[0].path=$",
                             "--shadow.comparison.rules[0].kind=NUMERIC_TOLERANCE",
                             "--shadow.comparison.rules[0].numeric-tolerance=0",
@@ -540,6 +542,27 @@ def pipeline(args, scratch, processes):
                 result = json.loads(checked.stdout)
                 require((result["schema_version"], result["decision"], result["exit_code"], checked.returncode)
                         == (1, verdict, code, code), f"{mode} {phase}: quality gate exit contract differs")
+                readiness_decision = {"empty": "INCONCLUSIVE", "pass": "READY", "hold": "NOT_READY"}[phase]
+                command = [sys.executable, ROOT / "scripts/check-quality-gate.py", "--readiness"]
+                checked = subprocess.run([*command, report_file], capture_output=True, text=True, check=False)
+                require((json.loads(checked.stdout)["decision"], checked.returncode) == (readiness_decision, code),
+                        f"{mode} {phase}: readiness exit contract differs: {checked.stdout}")
+                readiness = snapshot["readiness"]["metrics"]
+                require(readiness["opportunities"] == {"empty": 0, "pass": 8, "hold": 21 * batches}[phase],
+                        f"{mode} {phase}: readiness target denominator differs")
+                require(sum(hour["outcomes"].get("COMPARED", 0) for hour in snapshot["hourly_trend"])
+                        == snapshot["outcomes"]["COMPARED"], "Hourly comparisons disagree with report totals")
+                if phase == "pass":
+                    invalid_report = scratch / f"{mode}-invalid-ready.json"
+                    before, readiness_section = report_file.read_text().split('"readiness":', 1)
+                    for field, value in (("observed", 0), ("coverage_percent", 99),
+                                         ("timing_pairs", 5), ("candidate_p95_upper_ns", 0)):
+                        mutated, replacements = re.subn(rf'("{field}":\s*)\d+(?:\.\d+)?',
+                                                        lambda match: f"{match[1]}{value}", readiness_section, count=1)
+                        require(replacements == 1, f"{mode}: missing READY evidence for {field}")
+                        invalid_report.write_text(before + '"readiness":' + mutated)
+                        rejected = subprocess.run([*command, invalid_report], capture_output=True, check=False)
+                        require(rejected.returncode == 3, f"{mode}: contradictory READY accepted for {field}")
                 gate = snapshot["quality_gate"]
                 samples = gate["metrics"]["timing_pairs"]
                 capacity = args.timing_capacity if args.timing_capacity is not None else 10_000
