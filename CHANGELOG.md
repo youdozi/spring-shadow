@@ -2,10 +2,16 @@
 
 ## Unreleased
 
+## 0.6.1
+
 - Reject contradictory quality-gate PASS reports and preserve the reader's exit codes.
 - Verify exact and histogram percentile estimates and bounds in LOCAL and REMOTE, and retain synthetic Java quality-gate JSON in CI for replay.
 - Honor HTTP 429 `Retry-After` within a bounded retry budget when downloading Central reference files.
 - Verify REMOTE exchanges with 0.6.0 in both directions.
+
+### Upgrade
+
+- Align Starter and any explicitly declared Core dependency at `0.6.1`. Keep the application's Spring Boot version and recheck LOCAL before deploying to REMOTE peers.
 
 ## 0.6.0
 
