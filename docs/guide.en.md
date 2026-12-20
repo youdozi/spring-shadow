@@ -431,7 +431,7 @@ For an integrated app, enable `shadow.html-report.enabled` and `shadow.html-repo
 
 The CI checker returns 0 for `READY`, 1 for `NOT_READY` when a limit is breached, 2 for `INCONCLUSIVE` when evidence is insufficient, and 3 for an invalid or contradictory report. A passing verdict requires a reconciled window, coverage and enough valid comparisons and timing pairs. Use the decision as review evidence. Traffic switching remains an operator action.
 
-Use `lost_comparisons` for targets lost after fixed and adaptive rate exclusions. Compare queue skips, timed-out work and report saturation with deliberate circuit blocks or `CANDIDATE_SIDE_EFFECT_BLOCKED` before interpreting losses. The JSON and HTML trend includes the latest 48 observed UTC hours by report collection time. Grafana can chart coverage and rate exclusions over the same Prometheus interval. Reports aggregate bounded record-field paths and status codes. They omit field values. Custom comparators should return schema paths and avoid identifiers or user data in paths.
+Use `lost_comparisons` for targets lost after fixed and adaptive rate exclusions. Compare queue skips, timed-out work and report saturation with deliberate circuit blocks or `CANDIDATE_SIDE_EFFECT_BLOCKED` before interpreting losses. The JSON and HTML trend includes the latest 48 observed UTC hours by report collection time. Grafana charts valid delivery throughput relative to target arrivals and shows rate exclusions. A draining backlog can push the live ratio above 100%. Use the settled JSON for reconciled coverage. Reports aggregate bounded record-field paths and status codes. They omit field values. Custom comparators should return schema paths and avoid identifiers or user data in paths.
 
 ## HTML and Grafana
 

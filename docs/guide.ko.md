@@ -431,7 +431,7 @@ python3 scripts/check-quality-gate.py --readiness /tmp/shadow-readiness/hold.jso
 
 CI 종료 코드는 `READY` 0, 기준 위반 `NOT_READY` 1, 근거 부족 `INCONCLUSIVE` 2, 문서 오류·모순 3입니다. `READY`를 받으려면 대상과 종결 건수가 맞고, 커버리지와 유효 비교·시간 쌍 수가 기준을 충족해야 합니다. 운영자가 이 결과를 검토하고 전환을 결정합니다.
 
-`lost_comparisons`는 고정·적응형 비율 제외를 뺀 뒤의 비교 손실입니다. 큐 생략, 시간초과, 리포트 포화와 의도적 차단기 또는 `CANDIDATE_SIDE_EFFECT_BLOCKED`를 구분해 해석하세요. HTML·JSON은 수집 시각 기준 최근 48개 UTC 시간 구간을 표시합니다. Grafana에서는 같은 Prometheus 범위의 커버리지와 표집 제외 추세를 볼 수 있습니다. 리포트는 제한된 필드 경로와 상태 코드만 집계합니다. 사용자 값은 싣지 않으며, 사용자 정의 비교기도 경로에 식별자나 사용자 데이터를 담지 않습니다.
+`lost_comparisons`는 고정·적응형 비율 제외를 뺀 뒤의 비교 손실입니다. 큐 생략, 시간초과, 리포트 포화와 의도적 차단기 또는 `CANDIDATE_SIDE_EFFECT_BLOCKED`를 구분해 해석하세요. HTML·JSON은 수집 시각 기준 최근 48개 UTC 시간 구간을 표시합니다. Grafana는 대상 유입 대비 유효 비교 전달률과 표집 제외 추세를 표시합니다. 이전 구간의 대기 작업이 전달되면 실시간 비율이 100%를 넘을 수 있습니다. 정산한 커버리지는 드레인 후 JSON에서 확인합니다. 리포트는 제한된 필드 경로와 상태 코드만 집계합니다. 사용자 값은 싣지 않으며, 사용자 정의 비교기도 경로에 식별자나 사용자 데이터를 담지 않습니다.
 
 ## HTML과 Grafana
 

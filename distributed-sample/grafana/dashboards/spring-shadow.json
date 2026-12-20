@@ -288,7 +288,7 @@
     },
     {
       "id": 9,
-      "title": "Valid comparison coverage",
+      "title": "Valid comparison throughput vs. target arrivals",
       "type": "timeseries",
       "datasource": {
         "type": "prometheus",
@@ -319,7 +319,8 @@
           "range": true,
           "format": "time_series"
         }
-      ]
+      ],
+      "description": "Compares delivery throughput with target arrivals in the selected interval. A backlog draining from an earlier interval can exceed 100%. Use the settled JSON report for reconciled coverage."
     },
     {
       "id": 10,
