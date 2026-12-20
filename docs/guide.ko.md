@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.7.0`입니다. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.8.0`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.8.0`입니다. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -35,7 +35,7 @@ cd "$app"
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.7.0</version>
+            <version>0.8.0</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -65,13 +65,13 @@ java -jar target/shadow-annotation-1.jar --shadow.enabled=false
 
 ## 설치
 
-JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 Central에 반영된 뒤 `0.7.0` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 Central에 반영된 뒤 `0.8.0` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -85,7 +85,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.7.0")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.8.0")
 }
 ```
 
@@ -97,25 +97,25 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.7.0'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.8.0'
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.7.0`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.7.0/shadow-spring-boot-starter-0.7.0.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.7.0/shadow-core-0.7.0.pom)
+스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.8.0`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.8.0/shadow-spring-boot-starter-0.8.0.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.8.0/shadow-core-0.8.0.pom)
 
 Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 연결](../README.md#주문-서비스-연결)과 [LOCAL 실행](../README.md#local)을 따라가세요. 수정한 스타터를 사용하려면 [로컬 소스에서 빌드하기](../README.md#로컬-소스에서-빌드하기)를 참고하세요.
 
 ## 업그레이드와 롤백
 
-이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.8.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.8.0`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
 
-Maven 또는 Gradle의 Starter 의존성을 `0.7.0`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.7.0`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
+Maven 또는 Gradle의 Starter 의존성을 `0.8.0`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.8.0`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
 0.2.3에서 롤백할 때는 두 의존성을 0.2.2로 맞춘 뒤 LOCAL과 REMOTE를 다시 확인하세요. 0.1.3으로 롤백할 때는 이전 실행 환경과 설정도 함께 복원하세요. Central 0.1.3은 Java 21이 필요하며 Boot 4.2.0에서 검증했습니다. Java 17이나 Boot 3으로 옮겼다면 0.1.3을 실행하기 전에 이전 환경을 복원하세요. 외부 HTTP 재생을 쓰면서 순차 업그레이드 또는 롤백을 할 경우 [피어 호환성 검사](#기록재생-피어-업그레이드와-롤백)를 따르세요.
 
 ## 지원 환경
 
-Spring Shadow 0.7.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
+Spring Shadow 0.8.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
 
 | Spring Boot | 검증한 JDK | 격리 소비 앱 |
 | --- | --- | --- |
@@ -130,7 +130,7 @@ Spring Shadow 0.7.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.8.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -256,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar --shadow
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
+  jar=order-rest-sample/target/order-rest-sample-0.8.0.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -412,7 +412,7 @@ CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘�
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.8.0-SNAPSHOT.jar \
+java -jar validation-sample/target/validation-sample-0.8.0.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # 앱이 시작되면 다른 터미널에서 실행합니다.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -628,14 +628,34 @@ JSON Lines 결과와 함께 커밋, JDK, 실행 머신과 동시 작업을 기�
 
 0.4.0-SNAPSHOT의 코어를 Apple M2, RAM 16GiB, macOS 27.2.1 arm64, Zulu JDK 21.0.1에서 3,600초 동안 측정했습니다. 네 경로가 각각 276,500건을 처리했습니다. 직접 실행 p95는 1.799µs였습니다. 비활성·LOCAL 비동기·REMOTE 비동기 p95는 각각 11.199µs, 52.099µs, 46.899µs였고, 기준선 대비 9.400µs, 50.300µs, 45.100µs가 추가됐습니다. 모든 원본 반환값을 보존했습니다. LOCAL은 후보 실패 2,737건과 시간초과 1건, REMOTE는 전송 실패 2,736건과 시간초과 18건을 기록했습니다. 분 단위 표본에서 JVM 사용 힙은 18.9~54.0MiB, 전체 스레드는 30~35개였습니다. Shadow 스레드는 12개를 유지했고 종료 후 0개였습니다. 이 루프백 시험의 측정 범위에서 실제 앱의 HTTP 요청 처리, 운영 트래픽, 네이티브 메모리는 빠집니다. 초반에는 로컬 빌드와 검증을 같은 머신에서 수행했습니다.
 
-0.7.0 피드백 제어를 검증하려면 같은 클래스패스로 `scripts/ShadowSoak.java 3600 150 adaptive`를 실행합니다. 고정·적응형 LOCAL 엔진에 동일한 합성 입력을 주고 정상, 과부하, 회복, 보호 단계를 측정합니다. 보호 단계에서는 선택한 후보가 모두 보호 대상 호출 전에 차단되는지 확인합니다. 로그에서 생성기가 보내지 못한 건, 비율 제외, 용량 생략과 종결 상태를 구분합니다. 원본 호출 p95와 짝지은 실행 p95도 기록합니다. 스케줄링 지연에 따라 실제 제공 속도는 목표보다 낮을 수 있습니다. 이 시험은 한 JVM의 라이브러리 호출 경로를 측정합니다.
+피드백 기반 표집을 검증하려면 같은 클래스패스로 `scripts/ShadowSoak.java 3600 150 adaptive`를 실행합니다. 고정·적응형 LOCAL 엔진에 동일한 합성 입력을 주고 정상, 과부하, 회복, 보호 단계를 측정합니다. 보호 단계에서는 선택한 후보가 모두 보호 대상 호출 전에 차단되는지 확인합니다. 로그에서 생성기가 보내지 못한 건, 비율 제외, 용량 생략과 종결 상태를 구분합니다. 원본 호출 p95와 짝지은 실행 p95도 기록합니다. 스케줄링 지연에 따라 실제 제공 속도는 목표보다 낮을 수 있습니다. 이 시험은 한 JVM의 라이브러리 호출 경로를 측정합니다.
+
+### 0.8.0 부하 및 분산 검증
+
+Linux x86_64 GitHub 호스팅 러너에서 Zulu JDK 21.0.1로 90초 사전시험과 61분 합성 LOCAL 시험을 실행했습니다. 두 비교용 JAR의 해시를 확인하고 JVM마다 별도의 CPU 두 개를 할당했습니다. 각 고정·적응형 경로는 1,220초짜리 측정 창 세 개에서 총 439,200건을 시작했습니다. 모든 측정 초에 120건, 100ms 구간마다 12건이 실제로 유입됐습니다. 슬롯 누락이나 보충, 원본 오류, 측정 창 밖에서 완료된 원본 호출은 없었습니다. 창 사이의 리포트 정산과 다음 단계 준비에는 약 250~285ms가 걸렸습니다. [워크플로와 원시 시각 기록](https://github.com/youdozi/spring-shadow/actions/runs/50628064773)
+
+과부하에서 고정 표집은 두 JVM 모두 146,400건 중 18건을 유효 비교했습니다. 기존 0.7.0 적응형과 0.8.0 후보 적응형의 유효 비교율은 각각 52.27%, 55.40%였고 비교 시간초과는 1,745건, 1건이었습니다. 원본 호출 p95는 각각 9.30µs, 9.00µs였으며 후보는 큐 승인 단계에서 비교 716건을 건너뛰었습니다. 표집률이 95%로 돌아오는 데는 기존형 30.25초, 후보 11.65초가 걸렸습니다. 이 수치는 해당 러너의 합성 LOCAL 라이브러리 호출에서 측정했습니다.
+
+앞서 macOS arm64에서 Zulu JDK 21.0.1로 61분 동안 같은 세 가지 표집 방식을 비교했습니다. 합성 LOCAL 부하의 목표는 모드별 초당 120건이었고 실제 유입은 약 97~102건이었습니다. 모든 원본 응답이 예상값과 일치했고 원본 오류는 0건이었습니다. 정상 구간에서는 세 방식 모두 유입된 요청을 전부 비교했습니다.
+
+| 과부하 지표 | 고정 표집 두 대조군 | 0.7.0 적응형 | 0.8.0 후보 적응형 |
+| --- | --- | --- | --- |
+| 유효 비교 / 유입 | 929 / 118,797 및 934 / 118,764 | 60,907 / 118,764 | 60,089 / 118,797 |
+| 유효 비교 커버리지 | 0.78~0.79% | 51.28% | 50.58% |
+| 비교 시간초과 | 117,830~117,868건 | 1,001건 | 2건 |
+| 원본 호출 p95 | 20.2~21.0µs | 24.4µs | 26.1µs |
+| 표집률 95%까지 회복 | — | 30.4초 | 15.6초 |
+
+후보는 0.7.0 적응형보다 빨리 회복했고 비교 시간초과가 줄었습니다. 과부하 유효 비교 커버리지는 0.70%p 낮아졌고 원본 p95는 1.7µs 늘었습니다. 짝지은 후보 실행 p95는 두 적응형 모두 약 34.5ms였습니다. 이 수치는 합성 LOCAL 라이브러리 호출에서 측정했습니다. 실제 앱의 HTTP 지연, 트래픽 구성과 전환 기준은 대표 부하로 확인하세요.
+
+별도의 분산 시험에서는 실제 Boot 앱 3개와 Redis 7.4를 사용했습니다. 앱 인스턴스의 중단·재시작과 중복 인스턴스 ID를 검증하고, 개별 불일치가 전체 READY 판정을 무효화하는지 확인했습니다. 같은 Redis 컨테이너를 일시정지했다가 재개했을 때 원본 응답이 유지되며 준비 상태가 INCONCLUSIVE를 거쳐 READY로 회복했습니다. Redis 프로세스 재시작, 장애 조치, 영속 상태 복원은 이번 시험 범위 밖입니다.
 
 ### 공개 Central 부하 검증
 
 검증기는 Python 3, Maven 3.9 이상, JDK 21을 사용합니다. 라이브러리와 분산 예제는 JDK 17을 지원합니다.
 
 ```sh
-python3 scripts/run-shadow-load.py --central 0.7.0 --quick --out /tmp/spring-shadow-central-0.7.0.json
+python3 scripts/run-shadow-load.py --central 0.8.0 --quick --out /tmp/spring-shadow-central-0.8.0.json
 ```
 
 새 임시 Maven 저장소에 공개 Central의 Starter와 전이 의존성 Core를 내려받습니다. 출력은 두 JAR의 SHA-256, Boot 3.5.16, Java, OS, 단계별 건수와 지연 시간을 기록합니다. 입력은 합성 데이터이며 REMOTE는 검증기가 띄운 루프백 TARGET만 호출합니다. `--central` 없이 빌드한 예제를 사용하거나 `--jar path/to/order-sample.jar`로 따로 빌드한 기준본을 지정할 수 있습니다. `--soak-seconds 60`은 각 모드에서 초당 120건의 지속 구간을 실행한 뒤 별도의 부하·회복 구간을 측정합니다. 같은 머신에서 다른 작업을 멈추고 산출물을 차례로 검증하세요. 생성기는 동시 호출 수에 상한을 두고 요청을 보내지 못한 건과 창이 닫힌 뒤 완료한 건을 나누어 기록합니다.

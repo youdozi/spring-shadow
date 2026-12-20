@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+## 0.8.0
+
+- Adjust opt-in adaptive sampling using candidate queue occupancy and observed service throughput. Preserve fixed sampling ceilings, queue-only settings and circuit probes.
+- Assess cutover readiness across aligned UTC windows with an explicit roster of instances and operations. Pool comparison counts and timing buckets, and require sufficient evidence across the roster before reporting READY. Add a CI report reader and Grafana views for coverage and readiness by instance.
+- Keep in-memory observation available and add optional file history and Redis coordination. The distributed example verifies application instance stop and restart, duplicate identities, hidden instance mismatches and Redis container pause and resume. See the [verification scope and load results](docs/guide.en.md#080-capacity-and-distributed-verification).
+- Verify Spring Boot 3 and 4 on JDK 17, 21 and 25 and mixed-version REMOTE with 0.7.0 in both directions.
+
+### Upgrade
+
+- Align Starter and any directly declared Core dependency at `0.8.0`. Keep the application's Boot version and verify LOCAL behavior and the existing REMOTE contract before rolling out. Enable distributed readiness explicitly and choose thresholds based on representative traffic.
+- For a rollback to 0.7.0, remove distributed readiness settings and calls to the new readiness API, align both library versions, and recheck LOCAL and REMOTE.
+
 ## 0.7.0
 
 - Add opt-in bounded adaptive sampling for LOCAL and REMOTE SOURCE, with gradual feedback from load and comparison errors.

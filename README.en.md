@@ -4,17 +4,17 @@
 
 Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-BE) using the same input. The caller receives the existing implementation’s result or exception. After an existing call succeeds and is sampled, Shadow runs the candidate and delivers a comparison report asynchronously. The example below returns an order quote of **45,000 KRW** while reporting a shipping discrepancy that would have raised the candidate’s quote to **48,000 KRW**.
 
-This checkout builds 0.8.0-SNAPSHOT. Adaptive sampling uses candidate queue occupancy and throughput, and optional distributed readiness windows evaluate evidence from each instance. [Adaptive sampling](docs/guide.en.md#adaptive-sampling-and-cutover-readiness) · [Distributed readiness windows](docs/guide.en.md#distributed-readiness-windows)
+Spring Shadow 0.8.0 uses candidate queue occupancy and throughput for adaptive sampling. Optional distributed readiness windows evaluate evidence from each instance. [Adaptive sampling](docs/guide.en.md#adaptive-sampling-and-cutover-readiness) · [Distributed readiness windows](docs/guide.en.md#distributed-readiness-windows) · [0.8.0 verification results](docs/guide.en.md#080-capacity-and-distributed-verification)
 
 ## First comparison in five minutes
 
-Use a Boot 3 application with JDK 17 or later and Maven 3.9+. This example uses the 0.7.0 Starter from Maven Central once available. To try this checkout, [build from source](#build-from-a-local-checkout) and use `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`. [Maven Central 0.7.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.7.0)
+Use a Boot 3 application with JDK 17 or later and Maven 3.9+. This example uses the 0.8.0 Starter from Maven Central once available. To try this checkout, [build from source](#build-from-a-local-checkout) and use `local.shadow:shadow-spring-boot-starter:0.8.0`. [Maven Central 0.8.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.8.0)
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -54,7 +54,7 @@ The caller gets `Quote[totalCents=450]`. The default log reports `status=COMPARE
 
 ## Install
 
-Spring Shadow 0.7.0 has a minimum of JDK 17 and, for the Starter, Spring Boot 3. The 0.2.0 release on Maven Central was tested with Boot 4.2.0 and OpenJDK 25.0.2 on macOS arm64, using Maven 3.9.12 and Gradle 9.9.4 independently. [0.2.0 JDK 25 release verification](docs/guide.en.md#jdk-25-release-verification) · [Compatibility matrix](docs/guide.en.md#compatibility) · [Automated Central verification](docs/releasing.md#verify-published-consumers)
+Spring Shadow 0.8.0 has a minimum of JDK 17 and, for the Starter, Spring Boot 3. The 0.2.0 release on Maven Central was tested with Boot 4.2.0 and OpenJDK 25.0.2 on macOS arm64, using Maven 3.9.12 and Gradle 9.9.4 independently. [0.2.0 JDK 25 release verification](docs/guide.en.md#jdk-25-release-verification) · [Compatibility matrix](docs/guide.en.md#compatibility) · [Automated Central verification](docs/releasing.md#verify-published-consumers)
 
 The complete example below uses Boot 4.2.0 and JDK 21. See [upgrade and rollback](docs/guide.en.md#upgrade-and-rollback) when moving from 0.1.3.
 
@@ -64,7 +64,7 @@ With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.7.0</version>
+    <version>0.8.0</version>
 </dependency>
 ```
 
@@ -78,7 +78,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.7.0")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.8.0")
 }
 ```
 
@@ -90,11 +90,11 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.7.0'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.8.0'
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.7.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.7.0/shadow-spring-boot-starter-0.7.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.7.0/shadow-core-0.7.0.pom)
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.8.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.8.0/shadow-spring-boot-starter-0.8.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.8.0/shadow-core-0.8.0.pom)
 
 To build a separate app from Central and send its first request, follow [Connect the order services](#connect-the-order-services) and [LOCAL](#local).
 
@@ -108,13 +108,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete` and exit code 0 mean the demo observed the expected results, including a deliberate shipping mismatch and a transport failure after TARGET stops. An agent can invoke the [checkout skill](.agents/skills/spring-shadow/SKILL.md) with `$spring-shadow`. [Result fields and exit codes](docs/guide.en.md#verify-in-one-command)
 
-To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`.
+To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.8.0`.
 
 You can also build and run the bundled REST sample directly from the checkout root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
 ```
 
 ## Connect the order services
@@ -148,7 +148,7 @@ Create a separate directory named `shadow-quote` with the files below. When a me
         <dependency>
             <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.7.0</version>
+            <version>0.8.0</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
