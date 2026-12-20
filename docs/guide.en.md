@@ -397,6 +397,10 @@ python3 scripts/check-quality-gate.py ./validation-results/local/pass.json
 
 CI reads a trusted report from its own completed run. The command emits schema version 1 JSON on stdout and exits with 0 for PASS, 1 for FAIL, 2 for INCONCLUSIVE, or 3 for an unavailable, malformed or unsupported report. The sample produces `empty.json`, `pass.json`, and `hold.json` to exercise the three decisions. A rollout decision also needs representative inputs, candidate isolation and verified rollback behavior.
 
+Run the sample again with `--timing-capacity 4 --out ./validation-histogram-results` to exercise the histogram in LOCAL and REMOTE. Exact percentiles select the sample at the nearest rank. In histogram mode each estimate is the midpoint of a bucket clipped to the observed minimum and maximum. Even when the nearest rank selects the maximum, the bucket midpoint can be lower.
+
+Download `shadow-quality-gates-<run attempt>` from a successful CI run to replay the verdicts. It holds the Java-generated synthetic JSON reports for both modes and both timing settings. From the matching checkout, run `python3 scripts/check-quality-gate.py <downloaded-report.json>` and inspect `$?` immediately. Files ending in `-pass.json`, `-hold.json`, and `-empty.json` should return 0, 1, and 2 respectively.
+
 ## HTML and Grafana
 
 Enable `shadow.html-report.enabled=true` on LOCAL or REMOTE SOURCE. Set `shadow.html-report.final-mode` and `shadow.html-report.steps.<id>` to match the active comparison policies. Choose `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, and `minimum-final-p95-improvement-percent` for your operation. In administrative code, inject `HtmlReportObserver` and `Shadow`, wait until `shadow.outstandingReportCount() == 0`, then publish to an existing writable directory on a filesystem that supports atomic file replacement.

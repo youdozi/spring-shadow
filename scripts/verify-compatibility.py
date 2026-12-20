@@ -1,7 +1,10 @@
 import argparse
+from datetime import timezone
+from email.utils import parsedate_to_datetime
 from hashlib import file_digest, sha256
 import os
 from pathlib import Path
+import random
 import re
 import shutil
 import subprocess
@@ -18,7 +21,8 @@ MODULES = ("shadow-core", "shadow-spring-boot-starter")
 CENTRAL = "https://repo.maven.apache.org/maven2"
 PLUGIN_PORTAL = "https://plugins.gradle.org/m2"
 PLUGIN_RETRY_DELAYS = (5, 15)
-REFERENCE_RETRY_DELAYS = (5, 15)
+REFERENCE_MAX_ATTEMPTS = 3
+REFERENCE_WAIT_BUDGET = 60
 GRADLE = {
     "3": ("8.14.6", "7988ed071b2a07900e2ec715fca15c6ab72bce6db433af301fa7fa7e9407bd24"),
     "4": ("9.9.4", "b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"),
@@ -169,19 +173,48 @@ def install_public_maven_app(app, cache, global_settings, central_settings):
                       f"-Dmaven.repo.local={cache}", "install"], app, env=env)
 
 
+def reference_retry_after(headers):
+    value = (headers.get("Retry-After", "") if headers else "").strip()
+    if re.fullmatch(r"[0-9]+", value):
+        return float(value)
+    try:
+        date = parsedate_to_datetime(value)
+        if date.tzinfo is None:
+            date = date.replace(tzinfo=timezone.utc)
+        return max(0, date.timestamp() - time.time())
+    except (ValueError, OverflowError):
+        return None
+
+
 def download_central_reference(url):
-    for delay in (*REFERENCE_RETRY_DELAYS, None):
+    remaining = REFERENCE_WAIT_BUDGET
+    for attempt in range(1, REFERENCE_MAX_ATTEMPTS + 1):
         try:
             with urllib.request.urlopen(url, timeout=30) as response:
                 if response.geturl() != url or response.status != 200:
                     raise AssertionError(f"Expected HTTP 200 directly from {url}")
                 return response.read()
         except urllib.error.HTTPError as failure:
-            if failure.code != 429 or failure.geturl() != url or delay is None:
+            if failure.code != 429 or failure.geturl() != url:
+                raise
+            if attempt == REFERENCE_MAX_ATTEMPTS:
+                print(f"Central reference HTTP 429: retry limit reached ({attempt} attempts).", flush=True)
+                raise
+            delay = reference_retry_after(failure.headers)
+            source = "Retry-After"
+            if delay is None:
+                cap = 5 * 2 ** (attempt - 1)
+                delay = random.uniform(cap / 2, cap)
+                source = "backoff"
+            if delay > remaining:
+                print(f"Central reference HTTP 429: {source} exceeds the remaining {remaining:.3f}s wait budget.",
+                      flush=True)
                 raise
             failure.close()
-            print(f"Central reference HTTP 429: waiting {delay}s before retrying {url}", flush=True)
+            print(f"Central reference HTTP 429: waiting {delay:.3f}s ({source}) before "
+                  f"attempt {attempt + 1}/{REFERENCE_MAX_ATTEMPTS} for {url}", flush=True)
             time.sleep(delay)
+            remaining -= delay
 
 
 def published_artifacts(version, directory):

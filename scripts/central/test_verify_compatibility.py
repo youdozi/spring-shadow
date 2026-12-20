@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from urllib.error import HTTPError, URLError
 from contextlib import redirect_stdout
+from email.message import Message
 from unittest.mock import MagicMock, call, patch
 
 
@@ -96,29 +97,57 @@ class CentralReferenceRetryTests(unittest.TestCase):
                 response.__enter__.return_value = response
                 response.geturl.return_value = url
                 response.read.return_value = b"reference"
-                failures = [HTTPError(url, 429, "Too Many Requests", None, None) for _ in range(2)]
+                headers = Message()
+                headers["Retry-After"] = " 3 "
+                failures = [HTTPError(url, 429, "Too Many Requests", headers, io.BytesIO())]
+                headers = Message()
+                headers["Retry-After"] = "Thu, 01 Jan 1970 00:00:12 GMT"
+                failures.append(HTTPError(url, 429, "Too Many Requests", headers, io.BytesIO()))
                 with patch.object(compatibility.urllib.request, "urlopen", side_effect=[*failures, response]) as open_url, \
-                        patch.object(compatibility.time, "sleep") as sleep:
+                        patch.object(compatibility.time, "sleep") as sleep, patch.object(compatibility.time, "time", return_value=5):
                     self.assertEqual(compatibility.download_central_reference(url), b"reference")
                 self.assertEqual(open_url.call_args_list, [call(url, timeout=30)] * 3)
-                self.assertEqual(sleep.call_args_list, [call(5), call(15)])
+                self.assertEqual(sleep.call_args_list, [call(3), call(7)])
+                self.assertTrue(all(failure.fp.closed for failure in failures))
 
     def test_exhausted_or_unrelated_errors_preserve_original_failure(self):
         url = f"{compatibility.CENTRAL}/reference.pom"
-        for failure, waits in (
-            (HTTPError(url, 429, "Too Many Requests", None, None), [call(5), call(15)]),
-            (HTTPError(url, 404, "Not found", None, None), []),
-            (HTTPError("https://redirect.example/reference.pom", 429, "Too Many Requests", None, None), []),
-            (URLError("connection refused"), []),
+        invalid = Message()
+        invalid["Retry-After"] = "-1"
+        for failure, waits, jitter in (
+            (HTTPError(url, 429, "Too Many Requests", invalid, None), [call(4), call(8)],
+             [call(2.5, 5), call(5, 10)]),
+            (HTTPError(url, 404, "Not found", None, None), [], []),
+            (HTTPError(url, 503, "Unavailable", None, None), [], []),
+            (HTTPError("https://redirect.example/reference.pom", 429, "Too Many Requests", None, None), [], []),
+            (URLError("connection refused"), [], []),
         ):
             with self.subTest(failure=failure), redirect_stdout(io.StringIO()), \
                     patch.object(compatibility.urllib.request, "urlopen", side_effect=failure) as open_url, \
-                    patch.object(compatibility.time, "sleep") as sleep:
+                    patch.object(compatibility.time, "sleep") as sleep, \
+                    patch.object(compatibility.random, "uniform", side_effect=(4, 8)) as uniform:
                 with self.assertRaises(type(failure)) as caught:
                     compatibility.download_central_reference(url)
                 self.assertIs(caught.exception, failure)
                 self.assertEqual(open_url.call_count, len(waits) + 1)
                 self.assertEqual(sleep.call_args_list, waits)
+                self.assertEqual(uniform.call_args_list, jitter)
+
+    def test_retry_after_cannot_overrun_remaining_budget(self):
+        url = f"{compatibility.CENTRAL}/reference.jar"
+        failures = []
+        for value in ("35", "26"):
+            headers = Message()
+            headers["Retry-After"] = value
+            failures.append(HTTPError(url, 429, "Too Many Requests", headers, io.BytesIO()))
+        with redirect_stdout(io.StringIO()), \
+                patch.object(compatibility.urllib.request, "urlopen", side_effect=failures) as open_url, \
+                patch.object(compatibility.time, "sleep") as sleep:
+            with self.assertRaises(HTTPError) as caught:
+                compatibility.download_central_reference(url)
+            self.assertIs(caught.exception, failures[1])
+            self.assertEqual(open_url.call_count, 2)
+            sleep.assert_called_once_with(35)
 
 
 class CentralDownloadTests(unittest.TestCase):

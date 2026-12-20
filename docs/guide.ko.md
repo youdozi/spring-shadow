@@ -397,6 +397,10 @@ python3 scripts/check-quality-gate.py ./validation-results/local/pass.json
 
 CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘깁니다. 명령은 표준 출력에 스키마 1 JSON을 쓰고 PASS는 0, FAIL은 1, INCONCLUSIVE는 2, 리포트 누락·형식 오류·미지원 버전은 3으로 종료합니다. 샘플은 세 판정을 확인할 `empty.json`, `pass.json`, `hold.json`을 만듭니다. 전환 판단에는 입력 대표성, 후보 격리와 롤백 검증도 필요합니다.
 
+`--timing-capacity 4 --out ./validation-histogram-results` 옵션으로 샘플을 다시 실행하면 LOCAL과 REMOTE에서 히스토그램을 확인할 수 있습니다. 정확 모드는 nearest-rank 방식으로 실제 표본을 고릅니다. 히스토그램에서는 관측 최솟값과 최댓값으로 자른 버킷의 중간값을 사용합니다. 해당 순위가 최댓값을 가리켜도 버킷 중간값은 더 작을 수 있습니다.
+
+성공한 CI 실행에서 `shadow-quality-gates-<실행 시도 번호>`를 내려받으면 LOCAL·REMOTE와 두 시간 설정에서 Java가 만든 합성 JSON의 판정을 다시 확인할 수 있습니다. 해당 커밋의 체크아웃에서 `python3 scripts/check-quality-gate.py <다운로드한-리포트.json>`를 실행하고 바로 `$?`를 확인합니다. 파일명이 `-pass.json`, `-hold.json`, `-empty.json`으로 끝날 때 종료 코드는 각각 0, 1, 2입니다.
+
 ## HTML과 Grafana
 
 LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞추고, `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
