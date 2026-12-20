@@ -53,8 +53,8 @@ own app. Demo and preflight requests keep the one-command workflow above.
    request context. When candidate behavior is uncertain, propose extracting
    a pure calculation and preserving the existing caller and side-effect path.
 3. Identify the approved files and behavior before editing. Keep the established
-   Boot and Java versions when supported. Use `io.github.youdozi:shadow-spring-boot-starter:0.6.1` when it is available on Maven Central,
-   or build this checkout for `local.shadow:shadow-spring-boot-starter:0.7.0-SNAPSHOT`. Projects
+   Boot and Java versions when supported. Use `io.github.youdozi:shadow-spring-boot-starter:0.7.0` when it is available on Maven Central,
+   or build this checkout for `local.shadow:shadow-spring-boot-starter:0.7.0`. Projects
    pinned to Maven Central 0.2.3 can use `Shadow.compare` with the existing
    configuration. Preserve user comparators, collectors and explicit settings.
 4. Run the project's existing focused tests and a local synthetic call through
