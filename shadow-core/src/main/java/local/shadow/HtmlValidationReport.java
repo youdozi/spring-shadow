@@ -386,7 +386,7 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         return result;
     }
 
-    private static void appendJson(StringBuilder out, Object value) {
+    static void appendJson(StringBuilder out, Object value) {
         if (value == null || value instanceof Number || value instanceof Boolean) {
             out.append(value);
         } else if (value instanceof Map<?, ?> map) {

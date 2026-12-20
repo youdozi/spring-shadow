@@ -1,3 +1,23 @@
+x-readiness-env: &readiness-env
+  SHADOW_MODE: LOCAL
+  SHADOW_FINALCHECK_MODE: BOTH
+  SHADOW_TRACING_ENABLED: "false"
+  SHADOW_DEMO_READINESS: "true"
+  SPRING_DATA_REDIS_HOST: readiness-redis
+  SPRING_DATA_REDIS_TIMEOUT: 500ms
+  SPRING_DATA_REDIS_CONNECTTIMEOUT: 500ms
+  MANAGEMENT_HEALTH_REDIS_ENABLED: "false"
+  SHADOW_READINESSWINDOWS_ENABLED: "true"
+  SHADOW_READINESSWINDOWS_BACKEND: REDIS
+  SHADOW_READINESSWINDOWS_DEPLOYMENT: synthetic-grafana
+  SHADOW_READINESSWINDOWS_EXPECTEDINSTANCES: shop-a,shop-b,shop-c
+  SHADOW_READINESSWINDOWS_OPERATIONS: demo-quote
+  SHADOW_READINESSWINDOWS_MINIMUMVALIDCOMPARISONS: 10
+  SHADOW_READINESSWINDOWS_MAXIMUMP95INCREASEPERCENT: 1000000
+x-readiness-node: &readiness-node
+  profiles: [readiness]
+  image: spring-shadow-readiness-demo:local
+  entrypoint: [java, -Xms32m, -Xmx192m, -XX:ActiveProcessorCount=2, -jar, /demo.jar]
 services:
   certificates:
     image: spring-shadow-distributed-demo:local
@@ -62,6 +82,37 @@ services:
       - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
     ports:
       - "127.0.0.1:${SHADOW_DEMO_GRAFANA_PORT:-13000}:3000"
+  readiness-redis:
+    profiles: [readiness]
+    image: redis:7.4-alpine
+  readiness-a:
+    <<: *readiness-node
+    build:
+      context: ..
+      dockerfile: distributed-sample/Dockerfile
+      args:
+        SHADOW_DEMO_REDIS: "true"
+    depends_on: [readiness-redis]
+    environment:
+      <<: *readiness-env
+      SHADOW_READINESSWINDOWS_INSTANCE: shop-a
+    ports: ["127.0.0.1:18181:8080"]
+  readiness-b:
+    <<: *readiness-node
+    pull_policy: never
+    depends_on: [readiness-a]
+    environment:
+      <<: *readiness-env
+      SHADOW_READINESSWINDOWS_INSTANCE: shop-b
+    ports: ["127.0.0.1:18182:8080"]
+  readiness-c:
+    <<: *readiness-node
+    pull_policy: never
+    depends_on: [readiness-a]
+    environment:
+      <<: *readiness-env
+      SHADOW_READINESSWINDOWS_INSTANCE: shop-c
+    ports: ["127.0.0.1:18183:8080"]
 volumes:
   source-tls:
   target-tls:

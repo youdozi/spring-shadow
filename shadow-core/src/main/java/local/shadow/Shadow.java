@@ -97,7 +97,8 @@ public final class Shadow implements AutoCloseable {
     public enum Admission { SELECTED, FIXED_SKIP, ADAPTIVE_SKIP, DISABLED, INVALID_RATE, REPORT_CAPACITY_SKIP }
 
     private enum Selection {
-        DISABLED, INVALID_RATE, FIXED_SKIP, ADAPTIVE_SKIP, REPORT_CAPACITY_SKIP, SELECTED, RESERVED, PROBE, CIRCUIT_FAILED;
+        DISABLED, INVALID_RATE, FIXED_SKIP, ADAPTIVE_RATE_SKIP, ADAPTIVE_SKIP, REPORT_CAPACITY_SKIP, SELECTED,
+        RESERVED, PROBE, CIRCUIT_FAILED;
 
         boolean selected() {
             return this == SELECTED || this == RESERVED || this == PROBE || this == CIRCUIT_FAILED;
@@ -122,6 +123,7 @@ public final class Shadow implements AutoCloseable {
     private final ScheduledThreadPoolExecutor deadlines;
     private final long timeoutNanos;
     private final AdaptiveSampler adaptive;
+    private volatile ComparisonWindows comparisonWindows;
     private final ShadowTelemetry telemetry;
     private final Set<CandidateExecution.Boundary> blockedCandidateBoundaries;
     private final ExternalReplay.Settings externalReplay;
@@ -398,11 +400,12 @@ public final class Shadow implements AutoCloseable {
         double probability = localComparisons ? probability(sampling, configuration.sampleRate()) : 0;
         RemoteTrace.Circuit circuit = localCircuits.isEmpty() || operation == null ? null : localCircuits.get(operation);
         double target = adaptiveProbability(probability);
+        var ticket = windowTicket(operation, localComparisons && configuration.enabled());
         Selection selection = localComparisons ? select(circuit, probability, target, false, configuration.enabled()) : Selection.DISABLED;
         probability = selection == Selection.PROBE || selection == Selection.CIRCUIT_FAILED ? probability : target;
-        try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
+        try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection, ticket) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
-                return executeUnmeasured(immutableInput, baseline);
+                return executeSkipped(immutableInput, baseline, ticket, selection);
             }
             if (selection == Selection.CIRCUIT_FAILED) {
                 O result = executeBaseline(slot, () -> executeUnmeasured(immutableInput, baseline));
@@ -539,11 +542,12 @@ public final class Shadow implements AutoCloseable {
         RuntimeConfiguration configuration = configuration(false);
         double probability = probability(sampling, configuration.sampleRate());
         double target = adaptiveProbability(probability);
+        var ticket = windowTicket(operation, configuration.enabled());
         Selection selection = select(circuit, probability, target, asyncExchange != null, configuration.enabled());
         probability = selection == Selection.PROBE || selection == Selection.CIRCUIT_FAILED ? probability : target;
-        try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection) : null) {
+        try (ReportSlot slot = selection.selected() ? new ReportSlot(sampling, probability, selection, ticket) : null) {
             if (slot == null ? !observe(sampling, probability, selection) : !slot.begin()) {
-                return executeUnmeasured(immutableInput, baseline);
+                return executeSkipped(immutableInput, baseline, ticket, selection);
             }
             if (selection == Selection.CIRCUIT_FAILED) {
                 O result = executeBaseline(slot, () -> executeUnmeasured(immutableInput, baseline));
@@ -728,6 +732,44 @@ public final class Shadow implements AutoCloseable {
         return adaptive != null && adaptive.configured() ? adaptive.probability(probability) : probability;
     }
 
+    /** Attaches an optional in-memory recorder before serving requests. */
+    public void trackComparisonWindows(ComparisonWindows windows) {
+        synchronized (admission) {
+            if (comparisonWindows != null || comparisonTargets.sum() != 0 || closed) {
+                throw new IllegalStateException("Comparison windows must be attached before comparisons start");
+            }
+            comparisonWindows = Objects.requireNonNull(windows);
+        }
+    }
+
+    private ComparisonWindows.Ticket windowTicket(String operation, boolean enabled) {
+        var windows = comparisonWindows;
+        return windows != null && enabled && !closed ? windows.open(operation) : null;
+    }
+
+    private <I, O, E extends Exception> O executeSkipped(I input, Operation<I, O, E> baseline,
+            ComparisonWindows.Ticket ticket, Selection selection) throws E {
+        if (ticket == null) {
+            return executeUnmeasured(input, baseline);
+        }
+        var count = switch (selection) {
+            case FIXED_SKIP -> ComparisonWindows.Count.FIXED_SKIP;
+            case INVALID_RATE -> ComparisonWindows.Count.INVALID_RATE;
+            case ADAPTIVE_RATE_SKIP -> ComparisonWindows.Count.ADAPTIVE_RATE_SKIP;
+            case ADAPTIVE_SKIP -> ComparisonWindows.Count.ADAPTIVE_QUEUE_SKIP;
+            case REPORT_CAPACITY_SKIP -> ComparisonWindows.Count.CAPACITY_SKIP;
+            default -> ComparisonWindows.Count.BLOCKED;
+        };
+        try {
+            return executeUnmeasured(input, baseline);
+        } catch (Exception | Error failure) {
+            ticket.end(ComparisonWindows.Count.SKIPPED_BASELINE_ERROR);
+            throw failure;
+        } finally {
+            ticket.end(count);
+        }
+    }
+
     private void adaptiveFeedback(boolean pressure, Boolean error) {
         if (adaptive != null && adaptive.configured()) {
             double ceiling = Math.max(configuration(true).sampleRate(), configuration(false).sampleRate());
@@ -795,16 +837,19 @@ public final class Shadow implements AutoCloseable {
                 }
             }
             if (applyAdaptive) {
-                if (target < probability && (probability == 1 ? sampler.getAsDouble() : draw) >= target) {
-                    adaptiveRateExclusions.increment();
-                    samplingDecisions.get(SamplingDecision.ADAPTIVE_SKIP).increment();
-                    return Selection.ADAPTIVE_SKIP;
-                }
                 int availableWorkers = asynchronous ? settings.workers() - activeAsync
                         : settings.workers() - candidates.getPoolSize();
                 int queued = asynchronous ? waitingAsync.size() : candidates.getQueue().size() + waitingAsync.size();
+                if (adaptive.configured()) {
+                    double ceiling = Math.max(configuration(true).sampleRate(), configuration(false).sampleRate());
+                    adaptive.offer(clock.getAsLong(), queued, availableWorkers, ceiling, probability, target);
+                }
+                if (target < probability && (probability == 1 ? sampler.getAsDouble() : draw) >= target) {
+                    adaptiveRateExclusions.increment();
+                    samplingDecisions.get(SamplingDecision.ADAPTIVE_SKIP).increment();
+                    return Selection.ADAPTIVE_RATE_SKIP;
+                }
                 if (!adaptive.reserve(queued, availableWorkers)) {
-                    adaptiveFeedback(true, null);
                     samplingDecisions.get(SamplingDecision.ADAPTIVE_SKIP).increment();
                     return Selection.ADAPTIVE_SKIP;
                 }
@@ -829,7 +874,7 @@ public final class Shadow implements AutoCloseable {
         Admission admission = switch (selection) {
             case SELECTED, RESERVED, PROBE, CIRCUIT_FAILED -> Admission.SELECTED;
             case FIXED_SKIP -> Admission.FIXED_SKIP;
-            case ADAPTIVE_SKIP -> Admission.ADAPTIVE_SKIP;
+            case ADAPTIVE_SKIP, ADAPTIVE_RATE_SKIP -> Admission.ADAPTIVE_SKIP;
             case REPORT_CAPACITY_SKIP -> Admission.REPORT_CAPACITY_SKIP;
             case DISABLED -> Admission.DISABLED;
             case INVALID_RATE -> Admission.INVALID_RATE;
@@ -861,13 +906,16 @@ public final class Shadow implements AutoCloseable {
         try {
             result = baseline.execute();
         } catch (Exception | Error failure) {
-            slot.baselineFinished();
+            slot.baselineFinished(true);
             if (slot.accepted) {
                 sampledBaselineFailures.increment();
+                if (slot.ticket != null) {
+                    slot.ticket.end(ComparisonWindows.Count.BASELINE_ERROR);
+                }
             }
             throw failure;
         }
-        slot.baselineFinished();
+        slot.baselineFinished(false);
         return result;
     }
 
@@ -1176,6 +1224,7 @@ public final class Shadow implements AutoCloseable {
 
     private void submit(Job job, ReportSlot slot) {
         synchronized (gate) {
+            job.ticket = slot.ticket;
             submitReserved(job);
             slot.handedOff = true;
         }
@@ -1343,11 +1392,15 @@ public final class Shadow implements AutoCloseable {
 
     private void enqueueReport(Report report, AtomicReference<UUID> id, Long httpNanos,
                                List<StepBindingMismatch> sourceMismatches, List<Report.FieldChange> differences,
-                               List<ComparisonRules.Applied> appliedRules) {
+                               List<ComparisonRules.Applied> appliedRules, ComparisonWindows.Ticket ticket,
+                               long serviceNanos) {
         outcomes.get(report.status()).increment();
         // Each producer holds a slot, so the bounded report queue always has room here.
         long enqueued = System.nanoTime();
         synchronized (admission) {
+            if (serviceNanos > 0) {
+                adaptive.completed(clock.getAsLong(), serviceNanos);
+            }
             switch (report.status()) {
                 case CLOSED, LOCAL_CIRCUIT_OPEN, REMOTE_CIRCUIT_OPEN, CANDIDATE_SIDE_EFFECT_BLOCKED -> { }
                 case SATURATED -> adaptiveFeedback(true, true);
@@ -1363,12 +1416,18 @@ public final class Shadow implements AutoCloseable {
                     collector.collect(id == null && sourceMismatches.isEmpty() ? report
                             : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos,
                                     sourceMismatches), differences, appliedRules);
+                    if (ticket != null) {
+                        ticket.report(report);
+                    }
                     deliveredReports.increment();
                     if (CutoverReadiness.valueVerdict(report) != Verdict.EXCLUDED) {
                         deliveredValidComparisons.increment();
                     }
                 } catch (Throwable failure) {
                     collectorFailures.increment();
+                    if (ticket != null) {
+                        ticket.end(ComparisonWindows.Count.COLLECTOR_ERROR);
+                    }
                     synchronized (admission) {
                         adaptiveFeedback(true, null);
                     }
@@ -1392,21 +1451,23 @@ public final class Shadow implements AutoCloseable {
         private final Sampling sampling;
         private final double probability;
         private final Selection selection;
+        private final ComparisonWindows.Ticket ticket;
         private boolean capturing = true;
         private boolean accepted = settings.reportCaptureCapacity() == 0;
         private boolean handedOff;
 
-        ReportSlot(Sampling sampling, double probability, Selection selection) {
+        ReportSlot(Sampling sampling, double probability, Selection selection, ComparisonWindows.Ticket ticket) {
             this.sampling = sampling;
             this.probability = probability;
             this.selection = selection;
+            this.ticket = ticket;
         }
 
         boolean begin() {
             return !accepted || observe(sampling, probability, selection);
         }
 
-        void baselineFinished() {
+        void baselineFinished(boolean failed) {
             Selection outcome = selection;
             boolean staged = settings.reportCaptureCapacity() > 0;
             synchronized (admission) {
@@ -1435,6 +1496,13 @@ public final class Shadow implements AutoCloseable {
                 }
             }
             if (staged) {
+                if (ticket != null && !accepted) {
+                    if (failed) {
+                        ticket.end(ComparisonWindows.Count.SKIPPED_BASELINE_ERROR);
+                    }
+                    ticket.end(outcome == Selection.DISABLED ? ComparisonWindows.Count.BLOCKED
+                            : ComparisonWindows.Count.CAPACITY_SKIP);
+                }
                 observe(sampling, probability, outcome);
             }
         }
@@ -1446,7 +1514,7 @@ public final class Shadow implements AutoCloseable {
         void publish(Report report, AtomicReference<UUID> id) {
             synchronized (gate) {
                 handedOff = true;
-                enqueueReport(report, id, null, List.of(), List.of(), List.of());
+                enqueueReport(report, id, null, List.of(), List.of(), List.of(), ticket, 0);
             }
         }
 
@@ -1715,6 +1783,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     private abstract class Job {
+        private ComparisonWindows.Ticket ticket;
         final String operation;
         final AtomicReference<UUID> id;
         final List<StepBindingMismatch> sourceMismatches;
@@ -1761,7 +1830,13 @@ public final class Shadow implements AutoCloseable {
             if (tape != null) {
                 tape.close();
             }
-            enqueueReport(delivery.report(), id, httpNanos, sourceMismatches, delivery.differences(), delivery.appliedRules());
+            long serviceNanos = 0;
+            if (adaptive != null && adaptive.configured() && queueNanos != null
+                    && delivery.report().status() == Status.COMPARED) {
+                serviceNanos = clock.getAsLong() - submittedAt - queueNanos;
+            }
+            enqueueReport(delivery.report(), id, httpNanos, sourceMismatches, delivery.differences(),
+                    delivery.appliedRules(), ticket, serviceNanos);
         }
 
         final Delivery compareResult(Snapshot baseline, Snapshot candidate, RemoteTrace.Definition definition, boolean replayed) {

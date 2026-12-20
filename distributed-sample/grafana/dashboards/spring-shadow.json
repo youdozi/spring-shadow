@@ -5,7 +5,7 @@
     "spring-shadow"
   ],
   "schemaVersion": 39,
-  "version": 2,
+  "version": 3,
   "refresh": "5s",
   "time": {
     "from": "now-15m",
@@ -390,6 +390,90 @@
           "instant": false,
           "range": true,
           "format": "time_series"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "title": "Window comparison coverage by Shadow instance",
+      "type": "timeseries",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "min": 0,
+          "max": 100
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "shadow_readiness_window_coverage_percent",
+          "legendFormat": "{{shadow_instance}} via {{instance}}"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "title": "Window readiness by Shadow instance",
+      "type": "state-timeline",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "shadow-prometheus"
+      },
+      "gridPos": {
+        "x": 12,
+        "y": 40,
+        "w": 12,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            {
+              "type": "value",
+              "options": {
+                "0": {
+                  "text": "INCONCLUSIVE",
+                  "color": "orange"
+                },
+                "1": {
+                  "text": "NOT_READY",
+                  "color": "red"
+                },
+                "2": {
+                  "text": "READY",
+                  "color": "green"
+                }
+              }
+            }
+          ]
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "shadow-prometheus"
+          },
+          "expr": "sum by (instance, shadow_instance) (2 * shadow_readiness_window_instance{state=\"READY\"} or shadow_readiness_window_instance{state=\"NOT_READY\"})",
+          "legendFormat": "{{shadow_instance}} via {{instance}}"
         }
       ]
     }

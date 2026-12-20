@@ -80,10 +80,10 @@ public final class CutoverReadiness {
         metrics.put("drain_timeouts", flow.drainTimeouts);
         metrics.put("observed", flow.observed);
         metrics.put("delivered", flow.delivered);
-        metrics.put("baseline_p95_lower_ns", timings.baseline() == null ? null : timings.baseline().p95().lower());
-        metrics.put("baseline_p95_upper_ns", timings.baseline() == null ? null : timings.baseline().p95().upper());
-        metrics.put("candidate_p95_lower_ns", timings.candidate() == null ? null : timings.candidate().p95().lower());
-        metrics.put("candidate_p95_upper_ns", timings.candidate() == null ? null : timings.candidate().p95().upper());
+        metrics.put("baseline_p95_lower_ns", timings.baseline() == null ? null : timings.baseline().lower());
+        metrics.put("baseline_p95_upper_ns", timings.baseline() == null ? null : timings.baseline().upper());
+        metrics.put("candidate_p95_lower_ns", timings.candidate() == null ? null : timings.candidate().lower());
+        metrics.put("candidate_p95_upper_ns", timings.candidate() == null ? null : timings.candidate().upper());
         return Map.of("schema_version", 1, "decision", decision, "violations", List.copyOf(violations),
                 "unknown", unknown, "metrics", metrics, "outcomes", flow.outcomes,
                 "criteria", Map.of("minimum_valid_comparisons", criteria.minimumValidComparisons,

@@ -8,7 +8,7 @@ import java.util.Arrays;
 final class TimingDistribution {
     private static final int PRECISION_BITS = 6;
     private static final int SUB_BUCKETS = 1 << PRECISION_BITS;
-    private static final int BUCKETS = (Long.SIZE - PRECISION_BITS) * SUB_BUCKETS;
+    static final int BUCKETS = (Long.SIZE - PRECISION_BITS) * SUB_BUCKETS;
 
     record Quantile(long estimate, long lower, long upper) {
     }
@@ -85,17 +85,24 @@ final class TimingDistribution {
         for (int index = 0; index < histogram.length; index++) {
             rank -= histogram[index];
             if (rank <= 0) {
-                int shift = Math.max(0, index / SUB_BUCKETS - 1);
-                long unscaled = index < 2 * SUB_BUCKETS ? index : SUB_BUCKETS + index % SUB_BUCKETS;
-                long low = Math.max(min, unscaled << shift);
-                long high = Math.min(max, (unscaled << shift) | ((1L << shift) - 1));
+                var bounds = bounds(index);
+                long low = Math.max(min, bounds.lower());
+                long high = Math.min(max, bounds.upper());
                 return new Quantile(low + (high - low) / 2, low, high);
             }
         }
         throw new IllegalStateException("Missing quantile bucket");
     }
 
-    private static int bucket(long value) {
+    static Quantile bounds(int index) {
+        int shift = Math.max(0, index / SUB_BUCKETS - 1);
+        long unscaled = index < 2 * SUB_BUCKETS ? index : SUB_BUCKETS + index % SUB_BUCKETS;
+        long low = unscaled << shift;
+        long high = low | ((1L << shift) - 1);
+        return new Quantile(low + (high - low) / 2, low, high);
+    }
+
+    static int bucket(long value) {
         int shift = Math.max(0, Long.SIZE - Long.numberOfLeadingZeros(value) - 1 - PRECISION_BITS);
         return shift * SUB_BUCKETS + (int) (value >>> shift);
     }

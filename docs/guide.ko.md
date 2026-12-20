@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.7.0`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.7.0`입니다. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.7.0`입니다. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -107,7 +107,7 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 
 ## 업그레이드와 롤백
 
-이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.7.0`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.8.0-SNAPSHOT`으로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
 
 Maven 또는 Gradle의 Starter 의존성을 `0.7.0`으로 올립니다. Core도 직접 선언했다면 두 버전을 `0.7.0`으로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
@@ -130,7 +130,7 @@ Spring Shadow 0.7.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.7.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.8.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -256,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.7.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.7.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.7.0.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.7.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.8.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -405,14 +405,14 @@ CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘�
 
 기본 동작은 고정 표집입니다. LOCAL 또는 REMOTE SOURCE에서 `shadow.adaptive-sampling.enabled: true`와 비율 설정을 하나 이상 지정하면 피드백 제어를 사용합니다. 지정하지 않은 비율은 `min-rate: 0.01`, `max-rate: 1.0`, `target-error-rate: 0.01`을 사용합니다. 모두 0~1 단위이며 `min-rate`는 0보다 커야 합니다. `queue-reserve`만 설정하면 0.6.1의 큐 여유 기반 표집을 사용합니다.
 
-초기 적용률은 설정한 최대 비율을 사용하며 엔진과 요청의 고정 표집 상한을 지킵니다. 1초 관측 구간에 후보 큐 또는 리포트 용량 압력이 생기거나 비교 오류율이 목표를 초과하면 적용률을 25%씩 내립니다. 비교 결과가 있는 정상 구간이 세 번 쌓이면 설정한 최대 비율의 5%씩 회복합니다. 관측이 없는 구간은 회복 근거에서 제외합니다. 값 불일치와 비교 오류는 각각 집계합니다. 최소 비율에서도 큐 한도, 리포트 용량, 기한과 차단기 승인 조건을 적용합니다. 차단기 복구 탐색은 고정 표집 상한과 보호 한도 안에서 적응형 감속을 우회할 수 있습니다.
+초기 적용률은 설정한 최대 비율을 사용하며 엔진과 요청의 고정 표집 상한을 지킵니다. 큐가 가득 차기 전에 사용률에 반응하고, 압력이 생기면 표집으로 유입될 예상 건수와 오류 없이 처리한 실제 건수를 비교해 비율을 내립니다. 큐가 낮은 상태에서 1초짜리 정상 관측 구간 세 개가 연속되면 제한된 폭으로 비율을 올립니다. 관측이 없거나 비교 오류율이 목표를 넘으면 회복 근거를 다시 모읍니다. 값 불일치도 처리량에는 포함되며 전환 준비도에서는 별도로 평가합니다. 최소 비율에서도 큐 한도, 리포트 용량, 기한과 차단기 승인 조건을 적용합니다. 차단기 복구 탐색은 고정 표집 상한과 보호 한도 안에서 적응형 감속을 우회할 수 있습니다.
 
 검증 앱에는 비율 범위, 오류 목표, 판정 기준을 지정한 [adaptive 프로필](../validation-sample/src/main/resources/application-adaptive.yml)이 있습니다. 로컬로 실행한 뒤 `POST /sample/run`을 호출하면 처리가 끝난 리포트를 확인할 수 있습니다. 한 배치는 프로필의 유효 비교 100건 기준보다 적습니다.
 
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.7.0.jar \
+java -jar validation-sample/target/validation-sample-0.8.0-SNAPSHOT.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # 앱이 시작되면 다른 터미널에서 실행합니다.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -432,6 +432,60 @@ python3 scripts/check-quality-gate.py --readiness /tmp/shadow-readiness/hold.jso
 CI 종료 코드는 `READY` 0, 기준 위반 `NOT_READY` 1, 근거 부족 `INCONCLUSIVE` 2, 문서 오류·모순 3입니다. `READY`를 받으려면 대상과 종결 건수가 맞고, 커버리지와 유효 비교·시간 쌍 수가 기준을 충족해야 합니다. 운영자가 이 결과를 검토하고 전환을 결정합니다.
 
 `lost_comparisons`는 고정·적응형 비율 제외를 뺀 뒤의 비교 손실입니다. 큐 생략, 시간초과, 리포트 포화와 의도적 차단기 또는 `CANDIDATE_SIDE_EFFECT_BLOCKED`를 구분해 해석하세요. HTML·JSON은 수집 시각 기준 최근 48개 UTC 시간 구간을 표시합니다. Grafana는 대상 유입 대비 유효 비교 전달률과 표집 제외 추세를 표시합니다. 이전 구간의 대기 작업이 전달되면 실시간 비율이 100%를 넘을 수 있습니다. 정산한 커버리지는 드레인 후 JSON에서 확인합니다. 리포트는 제한된 필드 경로와 상태 코드만 집계합니다. 사용자 값은 싣지 않으며, 사용자 정의 비교기도 경로에 식별자나 사용자 데이터를 담지 않습니다.
+
+## 분산 전환 준비 시간창
+
+LOCAL 또는 REMOTE SOURCE에서 `shadow.readiness-windows`를 활성화합니다. 비교 요청을 받은 UTC 시간창에 기회를 기록합니다. 시간창이 끝나고 정산 시간이 지나면 증거를 확정합니다. 그때까지 남은 요청은 해당 작업의 판정을 보류하게 합니다. 시간창 도중 시작한 프로세스는 그 시간창의 전체 커버리지를 증명할 수 없습니다.
+
+```yaml
+shadow:
+  final-check:
+    mode: BOTH
+  readiness-windows:
+    enabled: true
+    backend: REDIS
+    deployment: quote-baseline-v1-candidate-v2
+    instance: shop-a
+    expected-instances: [shop-a, shop-b, shop-c]
+    operations: [quote]
+    window: 1m
+    settlement: 5s
+    refresh: 1s
+    history-windows: 10
+    minimum-valid-comparisons: 100
+    minimum-coverage-percent: 95
+    minimum-match-percent: 100
+    maximum-error-percent: 0
+    maximum-p95-increase-percent: 5
+```
+
+그룹 안에서는 배포 이름, 인스턴스 목록, 작업 ID, 시간창, 정산 시간, 판정 기준을 맞춥니다. 실행 중인 프로세스마다 고유한 인스턴스 ID를 할당하고 시계를 동기화합니다. 원본·후보 버전이나 비교 계약을 바꾸면 배포 이름도 바꿉니다. REDIS 백엔드는 `spring-boot-starter-data-redis`를 추가하고 앱의 `StringRedisTemplate`을 사용합니다. 비공개 Redis에 연결하고 필요한 TLS와 인증, 명령과 연결 제한 시간을 설정합니다. Redis는 만료 키에 건수와 시간 분포를 저장합니다. 인스턴스 임대가 같은 ID의 중복 집계를 막습니다. `settlement`에는 원본·후보 실행과 리포트 전달 시간을 반영합니다. Redis 장애나 인스턴스 임대 만료 시 해당 인스턴스의 최신 판정 증거를 사용할 수 없습니다. 재시작한 인스턴스는 다시 전체 시간창을 관측해야 합니다.
+
+단일 인스턴스는 추가 의존성 없이 `MEMORY`를 사용합니다. 재시작 후 이력이 필요하면 `FILE`과 `history-directory`를 설정합니다. 하드 링크를 지원하는 로컬 파일시스템의 비공개 디렉터리를 사용합니다. 모든 백엔드의 조회 범위는 제한됩니다. FILE은 실행 중인 인스턴스가 소유한 만료 파일을 정리하고 REDIS는 키를 만료시킵니다. 저장 항목에는 설정한 작업 ID와 건수·시간 분포가 포함됩니다. 입력·반환값, 필드 차이, 비교 ID와 인증 정보는 저장하지 않습니다.
+
+기존 관리 경로나 배치 작업에 `ReadinessWindows`를 주입합니다. `latestJson()`은 캐시에서 최신 시간창을 제공하고 `historyJson(startEpochMillis)`는 호출한 관리 스레드에서 이력을 읽습니다. CI에서는 최신 응답을 받은 직후 다음 명령으로 판독합니다.
+
+```sh
+python3 scripts/check-quality-gate.py --distributed-readiness readiness.json
+```
+
+판독기는 예상 인스턴스 목록을 대조하고 건수를 합산합니다. p95는 시간 분포 버킷을 합쳐 다시 계산합니다. 이력과 만료된 응답으로는 최신 게이트를 통과할 수 없습니다. 작업별·인스턴스별로 커버리지를 확인하고, 요청이 있었던 시간창의 각 4분의 1에도 같은 커버리지 기준을 적용합니다. 미등록 작업은 `_other`로 계수되어 READY를 차단합니다. 전체 판정이 통과하더라도 개별 작업이나 인스턴스의 불일치는 통합 READY를 막습니다. 작업 내부의 세부 입력군과 외부 의존성 분기까지 대표하는지는 별도 합성 시나리오로 확인합니다.
+
+커버리지가 낮으면 고정·적응형 비율 제외 건과 큐·리포트 용량 탈락, 후보 실패, 미정산을 비교합니다. 예를 들어 표집 상한이 50%이면 95% 커버리지 기준을 달성할 수 없습니다. 원본이 안정적인데 큐 탈락이나 타임아웃이 증가하면 `max-rate`를 낮춰 초당 유효 비교 건수가 안정되는지 확인하고 여러 시간창에 걸쳐 회복을 측정합니다. 큐가 비어 있는데 커버리지가 낮다면 상한을 올리기 전에 표집 하한·오류 목표·작업별 실패 분포를 확인합니다. 지속 과부하에서 하한을 올리면 탈락이 증가할 수 있습니다. 일부 인스턴스 증거가 없으면 임대, 버전, 호스트 상태를 점검하고 복구 후 같은 부하를 재검증합니다.
+
+합성 Grafana 예제는 Redis와 앱 3개를 실행합니다. 한 시간창 이상 세 포트에 지속해서 요청을 보내면 `http://127.0.0.1:13000/d/spring-shadow`에서 인스턴스별 커버리지와 전환 준비도를 볼 수 있습니다.
+
+```sh
+docker compose -f distributed-sample/compose.yml --profile readiness up --build -d readiness-a readiness-b readiness-c prometheus grafana
+for tick in $(seq 1 130); do
+  for port in 18181 18182 18183; do
+    curl -fsS "http://127.0.0.1:${port}/demo/comparison?amount=100"
+  done
+  sleep 1
+done
+curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
+```
+
 
 ## HTML과 Grafana
 
