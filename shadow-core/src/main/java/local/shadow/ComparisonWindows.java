@@ -72,7 +72,8 @@ public final class ComparisonWindows {
         windows.headMap(start - 3 * width, false).clear();
         var scopes = windows.computeIfAbsent(start, ignored -> new HashMap<>());
         String name = operation != null && operations.contains(operation) ? operation : OTHER;
-        return new Ticket(scopes.computeIfAbsent(name, ignored -> new Accumulator()), (int) ((now - start) * SLICES / width));
+        return new Ticket(scopes.computeIfAbsent(name, ignored -> new Accumulator()),
+                (int) ((now - start) * SLICES / width), clock, start + width + grace);
     }
 
     public long latestClosedStart() {
@@ -112,19 +113,27 @@ public final class ComparisonWindows {
     static final class Ticket {
         private final Accumulator data;
         private final int slice;
+        private final Clock clock;
+        private final long cutoff;
 
-        Ticket(Accumulator data, int slice) {
+        Ticket(Accumulator data, int slice, Clock clock, long cutoff) {
             this.data = data;
             this.slice = slice;
+            this.clock = clock;
+            this.cutoff = cutoff;
             data.open(slice);
         }
 
         void end(Count count) {
-            data.increment(count);
+            if (clock.millis() < cutoff) {
+                data.increment(count);
+            }
         }
 
         void report(Report report) {
-            data.report(report, slice);
+            if (clock.millis() < cutoff) {
+                data.report(report, slice);
+            }
         }
     }
 

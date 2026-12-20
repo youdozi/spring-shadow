@@ -62,6 +62,10 @@ class DistributedReadinessTest {
         assertEquals(List.of(1L, 0L, 0L, 0L), finished.offeredBySlice());
         wall.set(16_000);
         assertEquals(Map.of(), recorder.freeze(10_000).operations().get("quote").counts());
+        var late = recorder.open("quote");
+        wall.set(21_000);
+        late.end(Count.FIXED_SKIP);
+        assertEquals(Map.of(Count.OPPORTUNITIES, 1L), recorder.freeze(15_000).operations().get("quote").counts());
     }
 
     @Test
