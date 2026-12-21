@@ -31,7 +31,7 @@ jobs:
     if: inputs.extended_sha == ''
     name: Regression tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Verify recovery dispatch targets the exact main commit
         if: github.event_name == 'workflow_dispatch' && inputs.recovery_sha != ''
@@ -153,9 +153,9 @@ jobs:
       - name: Check API compatibility with the public 0.8.0 and reject a deliberate break
         run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
 
-      - name: Compare short paced runs against the public 0.8.0
+      - name: Compare 120-second paced phases against the public 0.8.0
         run: |
-          python3 scripts/verify-release-baseline.py performance --seconds 60 --isolated \
+          python3 scripts/verify-release-baseline.py performance --seconds 360 --isolated \
             --out "$RUNNER_TEMP/shadow-performance-pilot"
 
       - name: Archive compatibility and short performance evidence
@@ -167,6 +167,8 @@ jobs:
             ${{ runner.temp }}/shadow-api/*.txt
             ${{ runner.temp }}/shadow-performance-pilot/comparison.json
             ${{ runner.temp }}/shadow-performance-pilot/*/*.jsonl
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.bin
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.log
           retention-days: 14
 
       - name: Verify the Boot 4 order REST application on JDK 17
