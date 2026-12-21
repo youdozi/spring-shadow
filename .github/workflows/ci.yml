@@ -15,6 +15,9 @@ on:
       extended_sha:
         description: Exact feature commit for isolated 61-minute, stability and HTTP verification
         type: string
+      extended_exercises:
+        description: Optional JSON list of exercises to rerun
+        type: string
 
 permissions:
   contents: read
@@ -310,7 +313,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exercise: [comparison, stability, stress, http, sentinel]
+        exercise: ${{ fromJSON(inputs.extended_exercises || '["comparison","stability","stress","http","sentinel"]') }}
     steps:
       - name: Verify the feature SHA
         env:

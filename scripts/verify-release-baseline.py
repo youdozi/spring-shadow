@@ -12,6 +12,7 @@ import struct
 import subprocess
 import time
 from urllib.parse import unquote, urlsplit
+from urllib.error import URLError
 from urllib.request import urlopen
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
@@ -19,7 +20,7 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 RELEASE = "0.8.0"
-CENTRAL = "https://repo.maven.apache.org/maven2/"
+CENTRAL = ("https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/")
 MODULES = {
     "shadow-core": "32f9b0e6b38cbc96994534d834f6542abf092f74c383a0eea8a0c67dae4f14d2",
     "shadow-spring-boot-starter": "a71eb104ec012c179899d876d1fd267b1ccd469ec4bce7af30807b13a9d2c6de",
@@ -38,8 +39,15 @@ NS = 1_000_000_000
 def fetch(directory, relative, expected):
     path = directory / relative.rsplit("/", 1)[-1]
     if not path.exists():
-        with urlopen(CENTRAL + relative, timeout=30) as response:
-            data = response.read(64 * 1024 * 1024 + 1)
+        for mirror in CENTRAL:
+            try:
+                with urlopen(mirror + relative, timeout=20) as response:
+                    data = response.read(64 * 1024 * 1024 + 1)
+                break
+            except (URLError, TimeoutError) as unavailable:
+                print(f"Maven Central endpoint unavailable for {path.name}: {unavailable}", flush=True)
+        else:
+            raise OSError(f"Both Maven Central endpoints failed for {relative}")
         if sha256(data).hexdigest() != expected:
             raise ValueError(f"Unexpected Maven Central bytes for {relative}")
         path.write_bytes(data)
