@@ -1,0 +1,3 @@
+32f9b0e6b38cbc96994534d834f6542abf092f74c383a0eea8a0c67dae4f14d2 io/github/youdozi/shadow-core/0.8.0/shadow-core-0.8.0.jar improved.jar
+a71eb104ec012c179899d876d1fd267b1ccd469ec4bce7af30807b13a9d2c6de io/github/youdozi/shadow-spring-boot-starter/0.8.0/shadow-spring-boot-starter-0.8.0.jar starter.jar
+46f7d7ed5f3f2af6303ce20187dce9646431757f628522c9446cfc78a63a0499 io/github/youdozi/shadow-core/0.7.0/shadow-core-0.7.0.jar legacy.jar

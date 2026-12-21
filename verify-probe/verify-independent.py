@@ -8,8 +8,7 @@ import sys
 
 root = Path(__file__).resolve().parent
 run = root / "evidence" / sys.argv[1]
-source = (root / "source.txt").read_text().strip()
-assert source == "78b87acf31ff41cc4cfbebd99b86a7544aaef419"
+source = (root / "evidence" / "verification-revision.txt").read_text().strip()
 subprocess.run(["sha256sum", "-c", "harness.sha256"], cwd=root, check=True, stdout=sys.stderr)
 subprocess.run(["sha256sum", "-c", "inputs.sha256"], cwd=root, check=True, stdout=sys.stderr)
 assert json.loads((run / "closed.json").read_text()) == {"improved": 0, "legacy": 0}
@@ -35,6 +34,10 @@ for version in ("improved", "legacy"):
     folder = run / version
     rows = [json.loads(line) for line in (folder / "run.jsonl").read_text().splitlines()]
     assert rows[-1]["phase"] == "closed" and rows[-1]["seconds"] >= seconds and rows[-1]["shadow_threads"] == 0
+    expected_jar = f"/inputs/{version}.jar"
+    assert rows[0]["core_code_source"].endswith(expected_jar)
+    if version == "improved":
+        assert rows[0]["starter_code_source"].endswith("/inputs/starter.jar")
     windows = [row for row in rows if "window" in row]
     assert [row["window"] for row in windows] == list(phases)
     assert sum(row["seconds"] for row in windows) == seconds
@@ -42,7 +45,7 @@ for version in ("improved", "legacy"):
     for window in windows:
         phase = window["window"]
         count = window["seconds"] * rate
-        assert window["rate"] == rate
+        assert window["rate"] == rate and isinstance(window["start_monotonic_ns"], int)
         cutoff = window["seconds"] * nanos
         by_lane = {}
         for lane in ("direct", "fixed", "adaptive"):
@@ -78,7 +81,7 @@ for version in ("improved", "legacy"):
             if counts[2] or counts[3] or late:
                 errors.append(f"{version}/{phase}/{lane}: original errors={counts[2]+counts[3]} after_window={late}")
             metrics = {"planned": count, "attempted": attempted, "completed_in_window": on_time,
-                       "completed_after_window": late, "original_errors": counts[2] + counts[3],
+                       "completed_after_window": late, "original_errors": counts[2], "incorrect_originals": counts[3], "catch_up": 0,
                        "scheduler_missed": counts[4], "mailbox_busy": counts[5], "worker_missed": counts[6],
                        "starts_per_second": buckets, "min_100ms": min(bins), "max_100ms": max(bins),
                        "start_lag_ns": distribution(lags), "latency_ns": distribution(duration),
@@ -89,6 +92,8 @@ for version in ("improved", "legacy"):
                            and "offered" in row]
                 assert report["offered"] == attempted and report["unoffered"] == count - attempted
                 assert report["original_errors"] == metrics["original_errors"]
+                if report["incorrect_comparisons"] or report["matches"] != report["valid"]:
+                    errors.append(f"{version}/{phase}/{lane}: incorrect comparisons={report['incorrect_comparisons']}")
                 metrics["comparison"] = report
                 metrics["coverage_percent"] = 100 * report["valid"] / attempted if attempted else None
                 metrics["comparison_outcomes"] = {row["outcome"]: row["count"] for row in rows

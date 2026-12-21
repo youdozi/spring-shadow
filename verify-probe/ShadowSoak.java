@@ -55,6 +55,14 @@ class ShadowSoak {
             throw new IllegalArgumentException("Use 1–86400 seconds and 1–250 requests/s per variant");
         }
         if (args.length == 3 && Set.of("adaptive", "capacity").contains(args[2])) {
+            String core = Shadow.class.getProtectionDomain().getCodeSource().getLocation().toString();
+            String starter = "";
+            if (Boolean.getBoolean("shadow.public.starter")) {
+                Class<?> configuration = Class.forName("local.shadow.boot.ReadinessWindowAutoConfiguration", false,
+                        ShadowSoak.class.getClassLoader());
+                starter = configuration.getProtectionDomain().getCodeSource().getLocation().toString();
+            }
+            System.out.printf("{\"core_code_source\":\"%s\",\"starter_code_source\":\"%s\"}%n", core, starter);
             independentExercise(9, rate, false);
             System.gc();
             Thread.sleep(300);
@@ -123,8 +131,8 @@ class ShadowSoak {
                 meter.worker.start();
                 long wall = System.currentTimeMillis() + TimeUnit.NANOSECONDS.toMillis(start - System.nanoTime());
                 if (measured) {
-                    System.out.printf("{\"window\":\"%s\",\"start_epoch_ms\":%d,\"seconds\":%d,\"rate\":%d}%n",
-                            phase, wall, length, rate);
+                    System.out.printf("{\"window\":\"%s\",\"start_epoch_ms\":%d,\"start_monotonic_ns\":%d,\"seconds\":%d,\"rate\":%d}%n",
+                            phase, wall, start, length, rate);
                 }
                 for (int i = 0; i < length * rate; i++) {
                     long due = tick(start, i, rate);
@@ -388,13 +396,20 @@ class ShadowSoak {
         }
     }
 
-    private record PairedTiming(Histogram baseline, Histogram candidate) {
-        PairedTiming() {
-            this(new Histogram(1000), new Histogram(1000));
-        }
+    private static final class PairedTiming {
+        final Histogram baseline = new Histogram(1000);
+        final Histogram candidate = new Histogram(1000);
+        long matches;
+        long incorrect;
 
         void record(Report report) {
-            if (CutoverReadiness.valueVerdict(report) != Report.Verdict.EXCLUDED && report.finalCheck().timing() != null) {
+            Report.Verdict verdict = CutoverReadiness.valueVerdict(report);
+            if (verdict == Report.Verdict.MATCH) {
+                matches++;
+            } else if (verdict != Report.Verdict.EXCLUDED) {
+                incorrect++;
+            }
+            if (verdict != Report.Verdict.EXCLUDED && report.finalCheck().timing() != null) {
                 baseline.record(report.finalCheck().timing().baselineNanos());
                 candidate.record(report.finalCheck().timing().candidateNanos());
             }
@@ -434,11 +449,11 @@ class ShadowSoak {
                 throw new IllegalStateException("The protected phase did not block every selected candidate");
             }
             System.out.printf("{\"phase\":\"%s\",\"variant\":\"%s\",\"offered\":%d,\"original_errors\":%d,"
-                            + "\"unoffered\":%d,\"valid\":%d,\"rate_exclusions\":%d,\"queue_skips\":%d,\"report_skips\":%d,"
+                            + "\"unoffered\":%d,\"valid\":%d,\"matches\":%d,\"incorrect_comparisons\":%d,\"rate_exclusions\":%d,\"queue_skips\":%d,\"report_skips\":%d,"
                             + "\"original_control_p95_ns\":%d,\"original_p95_ns\":%d,\"start_rate\":%.4f,\"end_rate\":%.4f,"
                             + "\"timing_pairs\":%d,\"paired_baseline_p95_ns\":%s,\"paired_candidate_p95_ns\":%s,"
                             + "\"decreases\":%d,\"increases\":%d}%n",
-                    phase, variant, offered, errors, Math.max(0, expected - offered), valid, excluded, queue, capacity,
+                    phase, variant, offered, errors, Math.max(0, expected - offered), valid, timing.matches, timing.incorrect, excluded, queue, capacity,
                     controlP95, original.p95(), initialRate, engine.currentSampleRate(),
                     timing.baseline.count, timing.baseline.p95OrNull(), timing.candidate.p95OrNull(),
                     current.decreases - decreases, current.increases - increases);

@@ -1,5 +1,5 @@
 name: CI
-run-name: Isolated 0.8.0 candidate 120 requests/s verification
+run-name: Isolated 0.8.0 Maven Central 120 requests/s verification
 
 on:
   workflow_dispatch:
@@ -8,12 +8,12 @@ permissions:
   contents: read
 
 concurrency:
-  group: shadow-080-independent-load
+  group: shadow-080-public-independent-load
   cancel-in-progress: false
 
 jobs:
   probe:
-    if: github.repository == 'youdozi/spring-shadow' && github.ref == 'refs/heads/verify/080-independent-load' && github.actor == 'youdozi'
+    if: github.repository == 'youdozi/spring-shadow' && github.ref == 'refs/heads/verify/080-public-independent-load' && github.actor == 'youdozi'
     runs-on: ubuntu-24.04
     timeout-minutes: 85
     steps:
@@ -25,25 +25,20 @@ jobs:
         with:
           distribution: corretto
           java-version: '17.0.8.8.1'
-      - name: Rebuild and verify exact benchmark JAR inputs
+      - name: Download and verify public Maven Central inputs
         shell: bash
         run: |
           set -euo pipefail
-          base=d8f53e41946e98cbfe09b0918be49cafe60ba957
-          legacy=3a120385d631dc452b78667556ae8f37053d6b7a
-          candidate=78b87acf31ff41cc4cfbebd99b86a7544aaef419
-          test "$(git rev-parse HEAD^)" = "$base"
-          test "$(git rev-parse "$base^{tree}")" = "$(git rev-parse "$candidate^{tree}")"
-          mkdir -p verify-probe/inputs/dependencies verify-probe/evidence "$RUNNER_TEMP/sources/"{legacy,improved}
-          printf '%s\n' "$GITHUB_SHA" "$base" "$legacy" "$candidate" > verify-probe/evidence/source-revisions.txt
-          git archive "$legacy" | tar -xf - -C "$RUNNER_TEMP/sources/legacy"
-          git archive "$candidate" | tar -xf - -C "$RUNNER_TEMP/sources/improved"
-          for label in legacy improved; do
-            (cd "$RUNNER_TEMP/sources/$label" && mvn -B -ntp -C --settings .github/maven-settings.xml -pl shadow-core -am -DskipTests package)
-            python3 "verify-probe/repack.py" "verify-probe/$label-layout.json" "$RUNNER_TEMP/sources/$label"/shadow-core/target/shadow-core-*.jar "verify-probe/inputs/$label.jar"
-          done
           cd verify-probe
+          mkdir -p inputs/dependencies evidence
+          printf '%s\n' "$GITHUB_SHA" > evidence/verification-revision.txt
+          while read -r sum path target; do
+            curl --fail --silent --show-error --retry 2 -D "evidence/${target%.jar}.headers" \
+              -o "inputs/$target" "https://repo.maven.apache.org/maven2/$path"
+          done < central-inputs.txt
+          awk '{print $1 "  inputs/" $3}' central-inputs.txt > inputs.sha256
           sha256sum -c inputs.sha256 | tee evidence/libraries-verified.txt
+          cp central-inputs.txt evidence/
           while read -r sha path; do
             file="inputs/dependencies/${path##*/}"
             curl --fail --silent --show-error --retry 2 -o "$file" "https://repo.maven.apache.org/maven2/$path"
@@ -87,6 +82,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: spring-shadow-080-independent-120
+          name: spring-shadow-080-public-independent-120
           path: verify-probe/evidence/
           if-no-files-found: error

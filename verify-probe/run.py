@@ -23,7 +23,7 @@ dependencies = sorted(Path("inputs/dependencies").glob("*.jar"), reverse=True)
 assert len(dependencies) == 6
 state = {"seconds": seconds, "epoch_seconds": time.time(), "cpu_sets": {},
          "inputs": {file.name: hashlib.sha256(file.read_bytes()).hexdigest()
-                    for file in [*dependencies, Path("inputs/improved.jar"), Path("inputs/legacy.jar")]}}
+                    for file in [*dependencies, Path("inputs/improved.jar"), Path("inputs/legacy.jar"), Path("inputs/starter.jar")]}}
 results = {}
 with ExitStack() as stack:
     runs = {}
@@ -33,9 +33,12 @@ with ExitStack() as stack:
             directory.mkdir()
             cpus = assigned[2*n:2*n+2]
             state["cpu_sets"][label] = cpus
-            cp = ":".join(map(str, [Path("classes"), Path(f"inputs/{label}.jar"), *dependencies]))
+            libraries = [Path(f"inputs/{label}.jar")]
+            if label == "improved":
+                libraries.append(Path("inputs/starter.jar"))
+            cp = ":".join(map(str, [Path("classes"), *libraries, *dependencies]))
             args = ["taskset", "-c", ",".join(map(str, cpus)), "java", "-Xms64m", "-Xmx128m",
-                    f"-Dshadow.pacing.dir={directory}",
+                    f"-Dshadow.pacing.dir={directory}", f"-Dshadow.public.starter={label == 'improved'}",
                     f"-Xlog:gc*,safepoint:file={directory / 'jvm.log'}:time,uptimemillis,tags",
                     "-cp", cp, "ShadowSoak", str(seconds), "120", "capacity"]
             log = stack.enter_context((directory / "run.jsonl").open("xb"))
