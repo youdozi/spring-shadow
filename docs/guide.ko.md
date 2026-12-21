@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.8.0`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.8.0`입니다. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.9.0-SNAPSHOT`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.8.0`입니다. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -35,7 +35,7 @@ cd "$app"
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.8.0</version>
+            <version>0.9.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -130,7 +130,7 @@ Spring Shadow 0.8.0의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17�
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.8.0`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.9.0-SNAPSHOT`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -256,7 +256,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.8.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -405,14 +405,14 @@ CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘�
 
 기본 동작은 고정 표집입니다. LOCAL 또는 REMOTE SOURCE에서 `shadow.adaptive-sampling.enabled: true`와 비율 설정을 하나 이상 지정하면 피드백 제어를 사용합니다. 지정하지 않은 비율은 `min-rate: 0.01`, `max-rate: 1.0`, `target-error-rate: 0.01`을 사용합니다. 모두 0~1 단위이며 `min-rate`는 0보다 커야 합니다. `queue-reserve`만 설정하면 0.6.1의 큐 여유 기반 표집을 사용합니다.
 
-초기 적용률은 설정한 최대 비율을 사용하며 엔진과 요청의 고정 표집 상한을 지킵니다. 큐가 가득 차기 전에 사용률에 반응하고, 압력이 생기면 표집으로 유입될 예상 건수와 오류 없이 처리한 실제 건수를 비교해 비율을 내립니다. 큐가 낮은 상태에서 1초짜리 정상 관측 구간 세 개가 연속되면 제한된 폭으로 비율을 올립니다. 관측이 없거나 비교 오류율이 목표를 넘으면 회복 근거를 다시 모읍니다. 값 불일치도 처리량에는 포함되며 전환 준비도에서는 별도로 평가합니다. 최소 비율에서도 큐 한도, 리포트 용량, 기한과 차단기 승인 조건을 적용합니다. 차단기 복구 탐색은 고정 표집 상한과 보호 한도 안에서 적응형 감속을 우회할 수 있습니다.
+초기 적용률은 설정한 최대 비율을 사용하며 엔진과 요청의 고정 표집 상한을 지킵니다. 큐가 가득 차기 전에 사용률에 반응하고, 압력이 생기면 표집으로 유입될 예상 건수와 오류 없이 처리한 실제 건수를 비교해 비율을 내립니다. 큐가 낮은 상태에서 1초짜리 정상 관측 구간 세 개를 확인하면 비율을 올립니다. 오류 없이 처리하고 설정한 최대 비율보다 충분히 여유 있는 처리량을 관측하면 정상 구간 두 개 뒤에 더 큰 폭으로 회복합니다. 관측이 없거나 비교 오류율이 목표를 넘으면 회복 근거를 다시 모읍니다. 값 불일치도 처리량에는 포함되며 전환 준비도에서는 별도로 평가합니다. 최소 비율에서도 큐 한도, 리포트 용량, 기한과 차단기 승인 조건을 적용합니다. 차단기 복구 탐색은 고정 표집 상한과 보호 한도 안에서 적응형 감속을 우회할 수 있습니다.
 
 검증 앱에는 비율 범위, 오류 목표, 판정 기준을 지정한 [adaptive 프로필](../validation-sample/src/main/resources/application-adaptive.yml)이 있습니다. 로컬로 실행한 뒤 `POST /sample/run`을 호출하면 처리가 끝난 리포트를 확인할 수 있습니다. 한 배치는 프로필의 유효 비교 100건 기준보다 적습니다.
 
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.8.0.jar \
+java -jar validation-sample/target/validation-sample-0.9.0-SNAPSHOT.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # 앱이 시작되면 다른 터미널에서 실행합니다.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -436,6 +436,8 @@ CI 종료 코드는 `READY` 0, 기준 위반 `NOT_READY` 1, 근거 부족 `INCON
 ## 분산 전환 준비 시간창
 
 LOCAL 또는 REMOTE SOURCE에서 `shadow.readiness-windows`를 활성화합니다. 비교 요청을 받은 UTC 시간창에 기회를 기록합니다. 시간창이 끝나고 정산 시간이 지나면 증거를 확정합니다. 그때까지 남은 요청은 해당 작업의 판정을 보류하게 합니다. 시간창 도중 시작한 프로세스는 그 시간창의 전체 커버리지를 증명할 수 없습니다.
+
+0.9.0-SNAPSHOT은 Redis 주 서버 세대, 멤버 임대, 시간창 근거를 한 번에 조회합니다. 기존 스크립트·키 권한에 더해 Redis ACL에서 `INFO`와 `PTTL`을 허용합니다. 저장소 장애, 멤버 이탈, 주 서버 또는 임대 소유자 변경을 감지하면 최신 응답은 `INCONCLUSIVE`가 됩니다. 전체 멤버를 다시 확인한 뒤에는 `fresh_after_ms` 이후에 시작한 완전한 창으로 판정합니다. `assessed_at_ms`는 조회 완료 시각, `generated_at_ms`는 응답 생성 시각입니다. `expires_at_ms`는 갱신 허용 시간, 가장 먼저 만료되는 임대, 다음 시간창 전환 중 앞선 시각입니다. `evidence_status`에서 근거를 사용할 수 없는 이유를 확인할 수 있습니다. 실제 장애와 다음 감지 또는 캐시 만료 사이에는 이전 READY가 응답될 수 있으므로 전환 판단에 이 간격을 반영하세요.
 
 ```yaml
 shadow:
@@ -486,6 +488,12 @@ done
 curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 ```
 
+
+### 운영 프로파일과 지표
+
+합성 검증 앱을 `--spring.profiles.active=operations`로 실행하고 `POST /sample/run`을 호출하면 적응형 표집, 로컬 준비도 창, 시작 진단을 함께 확인할 수 있습니다. 리포트는 기본적으로 `${java.io.tmpdir}/spring-shadow-operations`에 저장되며 `--sample.output`으로 경로를 정할 수 있습니다. 실제 앱에서 `shadow.diagnostics.enabled=true`를 설정하면 적용된 표집 상한, 워커, 큐, 리포트 한도를 시작 로그에서 확인할 수 있습니다. 로그에는 엔드포인트, 자격 증명과 요청 값을 포함하지 않습니다.
+
+`shadow.collection.delivery.end_to_end`는 비교 제출부터 수집기가 성공적으로 반환하기까지의 시간입니다. `shadow.collection.lost`는 캡처·리포트 용량 부족과 수집기 실패를 합산합니다. `shadow.collection.drain.undelivered`는 종료 메서드가 반환할 때 남아 있는 건수입니다. 막혔던 수집기나 원본 작업이 반환하면 이후에 처리될 수 있습니다. 비교 제외와 큐 깊이를 함께 보면 다른 누락 원인을 찾을 수 있습니다. [운영 분석 스킬](../.agents/skills/spring-shadow-operations/SKILL.md)의 절차에 따라 설정 하나를 바꾸고 동일한 부하에서 확인하세요.
 
 ## HTML과 Grafana
 

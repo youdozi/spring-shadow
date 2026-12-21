@@ -6,9 +6,11 @@ Spring Shadow compares an existing implementation (AS-IS) with a candidate (TO-B
 
 Spring Shadow 0.8.0 uses candidate queue occupancy and throughput for adaptive sampling. Optional distributed readiness windows evaluate evidence from each instance. [Adaptive sampling](docs/guide.en.md#adaptive-sampling-and-cutover-readiness) · [Distributed readiness windows](docs/guide.en.md#distributed-readiness-windows) · [0.8.0 verification results](docs/guide.en.md#080-capacity-and-distributed-verification)
 
+The 0.9.0-SNAPSHOT in this checkout waits for a fresh window after detecting a Redis outage or membership change. It also measures report delivery latency and counts reports outstanding at shutdown. [Operations profile and metrics](docs/guide.en.md#operations-profile-and-metrics)
+
 ## First comparison in five minutes
 
-Use a Boot 3 application with JDK 17 or later and Maven 3.9+. This example uses the 0.8.0 Starter from Maven Central once available. To try this checkout, [build from source](#build-from-a-local-checkout) and use `local.shadow:shadow-spring-boot-starter:0.8.0`. [Maven Central 0.8.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.8.0)
+Use a Boot 3 application with JDK 17 or later and Maven 3.9+. This example uses the 0.8.0 Starter from Maven Central. To try this checkout, [build from source](#build-from-a-local-checkout) and use `local.shadow:shadow-spring-boot-starter:0.9.0-SNAPSHOT`. [Maven Central 0.8.0](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.8.0)
 
 ```xml
 <dependency>
@@ -108,13 +110,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete` and exit code 0 mean the demo observed the expected results, including a deliberate shipping mismatch and a transport failure after TARGET stops. An agent can invoke the [checkout skill](.agents/skills/spring-shadow/SKILL.md) with `$spring-shadow`. [Result fields and exit codes](docs/guide.en.md#verify-in-one-command)
 
-To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.8.0`.
+To use locally modified starter code in another Maven app, run `mvn -pl shadow-spring-boot-starter -am install` from the repository root and use `local.shadow:shadow-spring-boot-starter:0.9.0-SNAPSHOT`.
 
 You can also build and run the bundled REST sample directly from the checkout root. It listens on `127.0.0.1:18841`. Its curl request uses `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` and its report includes the discount and shipping checks. Stop it before starting the separate app below. [Bundled example and verification](order-rest-sample/README.md) · [Example source](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [Matching and invalid requests](docs/guide.en.md#verify-with-the-order-rest-sample)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
 ```
 
 ## Connect the order services

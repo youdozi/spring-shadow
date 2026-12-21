@@ -12,19 +12,26 @@ on:
       recovery_sha:
         description: Expected main commit for auto-merge recovery
         type: string
+      extended_sha:
+        description: Exact feature commit for isolated 61-minute, stability and HTTP verification
+        type: string
+      extended_exercises:
+        description: Optional JSON list of exercises to rerun
+        type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.recovery_sha && github.run_id || '' }}
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.recovery_sha && github.run_id || inputs.extended_sha || '' }}
   cancel-in-progress: true
 
 jobs:
   regression:
+    if: inputs.extended_sha == ''
     name: Regression tests
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - name: Verify recovery dispatch targets the exact main commit
         if: github.event_name == 'workflow_dispatch' && inputs.recovery_sha != ''
@@ -133,6 +140,7 @@ jobs:
           build_release 0.6.0 dabee39be4b10bbdf5a5cf22432d5d54385a3716
           build_release 0.6.1 b8bfb6de2754d1dbc6839ba9bdb1644a914a22c8
           build_release 0.7.0 3a120385d631dc452b78667556ae8f37053d6b7a
+          build_release 0.8.0 20f621c77616f8db8a82554b719514e46973b41f
 
       - name: Verify distributed readiness on Boot 3 and JDK 17
         run: |
@@ -141,6 +149,27 @@ jobs:
           python3 distributed-sample/verify-readiness.py \
             --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
             --out "$RUNNER_TEMP/shadow-readiness-boot3"
+
+      - name: Check API compatibility with the public 0.8.0 and reject a deliberate break
+        run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
+
+      - name: Compare 120-second paced phases against the public 0.8.0
+        run: |
+          python3 scripts/verify-release-baseline.py performance --seconds 360 --isolated \
+            --out "$RUNNER_TEMP/shadow-performance-pilot"
+
+      - name: Archive compatibility and short performance evidence
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shadow-baseline-checks-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/shadow-api/*.txt
+            ${{ runner.temp }}/shadow-performance-pilot/comparison.json
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.jsonl
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.bin
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.log
+          retention-days: 14
 
       - name: Verify the Boot 4 order REST application on JDK 17
         run: |
@@ -172,7 +201,7 @@ jobs:
         run: python3 -m unittest discover -s scripts/central -p 'test_*.py'
 
       - name: Verify order REST in LOCAL and REMOTE
-        run: python3 order-rest-sample/scripts/verify-http.py
+        run: python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 21 --boot 4.2.0
 
       - name: Verify bidirectional mixed-version REMOTE orders
         run: |
@@ -182,7 +211,7 @@ jobs:
 
       - name: Verify bidirectional REMOTE wire compatibility with released Spring Shadow versions
         run: |
-          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0; do
+          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0; do
             python3 -u order-rest-sample/scripts/verify-http.py \
               --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
               --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
@@ -277,3 +306,95 @@ jobs:
           python3 distributed-sample/verify-readiness.py \
             --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
             --out "$RUNNER_TEMP/shadow-readiness-boot4"
+
+  extended:
+    if: github.event_name == 'workflow_dispatch' && inputs.extended_sha != ''
+    name: Extended verification (${{ matrix.exercise }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 210
+    strategy:
+      fail-fast: false
+      matrix:
+        exercise: ${{ fromJSON(inputs.extended_exercises || '["comparison","stability","stress","http","sentinel"]') }}
+    steps:
+      - name: Verify the feature SHA
+        env:
+          EXPECTED_SHA: ${{ inputs.extended_sha }}
+          RECOVERY_SHA: ${{ inputs.recovery_sha }}
+        run: |
+          test "$GITHUB_ACTOR_ID" = 9062428
+          test -z "$RECOVERY_SHA"
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+
+      - name: Check out the verified commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Build synthetic test applications and libraries
+        run: |
+          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+            -Preadiness-redis -pl distributed-sample -am -DskipTests package
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          echo "SHADOW_APP=distributed-sample/target/distributed-sample-$version.jar" >> "$GITHUB_ENV"
+          evidence="$RUNNER_TEMP/shadow-extended"
+          mkdir -p "$evidence"
+          printf '%s\n' "$GITHUB_SHA" > "$evidence/source-sha.txt"
+
+      - name: Qualify recovery latency before the 61-minute run
+        if: matrix.exercise == 'comparison'
+        run: |
+          python3 scripts/verify-release-baseline.py performance --seconds 180 --isolated \
+            --out "$RUNNER_TEMP/shadow-extended/comparison-pilot"
+          jq -e '.goals.recovery_original_p95_at_most_30us' \
+            "$RUNNER_TEMP/shadow-extended/comparison-pilot/comparison.json"
+
+      - name: Compare the release under independently paced 61-minute windows
+        if: matrix.exercise == 'comparison'
+        run: |
+          python3 scripts/verify-release-baseline.py performance --seconds 3660 --isolated --exact \
+            --out "$RUNNER_TEMP/shadow-extended/comparison"
+
+      - name: Run three hours of stability and verify shutdown
+        if: matrix.exercise == 'stability'
+        run: |
+          python3 scripts/verify-release-baseline.py performance --seconds 10800 --isolated --candidate-only \
+            --out "$RUNNER_TEMP/shadow-extended/stability"
+
+      - name: Exercise 500 and 1000 starts per second
+        if: matrix.exercise == 'stress'
+        run: |
+          for rate in 500 1000; do
+            python3 scripts/verify-release-baseline.py performance --seconds 60 --rate "$rate" --isolated \
+              --candidate-only --out "$RUNNER_TEMP/shadow-extended/stress-$rate"
+          done
+
+      - name: Exercise the actual Spring Boot HTTP path
+        if: matrix.exercise == 'http'
+        run: python3 distributed-sample/verify-http-load.py --jar "$SHADOW_APP" --out "$RUNNER_TEMP/shadow-extended/http"
+
+      - name: Exercise Redis Sentinel failover and failback
+        if: matrix.exercise == 'sentinel'
+        run: |
+          python3 distributed-sample/verify-sentinel.py --jar "$SHADOW_APP" --out "$RUNNER_TEMP/shadow-extended/sentinel"
+
+      - name: Archive raw verification evidence
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shadow-extended-${{ matrix.exercise }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/shadow-extended/**/*.json
+            ${{ runner.temp }}/shadow-extended/**/*.jsonl
+            ${{ runner.temp }}/shadow-extended/**/*.bin
+            ${{ runner.temp }}/shadow-extended/**/*.log
+            ${{ runner.temp }}/shadow-extended/**/*.txt
+          if-no-files-found: error
+          retention-days: 14

@@ -25,9 +25,13 @@ public final class ReadinessWindows implements AutoCloseable {
     private final ScheduledExecutorService worker;
     private long frozen = -1;
     private long published = -1;
+    private String generation;
+    private Map<String, String> owners = Map.of();
+    private long freshAfter;
     private volatile Snapshot snapshot;
 
-    record Snapshot(long start, long assessed, boolean live, DistributedReadiness.Result result) {
+    record Snapshot(long start, long assessed, long expires, long freshAfter, String evidenceStatus, boolean live,
+                    DistributedReadiness.Result result) {
     }
 
     ReadinessWindows(ReadinessWindowProperties properties, ComparisonWindows recorder, ReadinessWindowStore store,
@@ -48,7 +52,8 @@ public final class ReadinessWindows implements AutoCloseable {
 
     /** Returns the latest closed time window. Reads no files and makes no Redis calls. */
     public String latestJson() {
-        return json(latest());
+        long now = clock.millis();
+        return json(latest(now), now);
     }
 
     /** Reads a retained aligned time window on an administrative thread. */
@@ -57,17 +62,22 @@ public final class ReadinessWindows implements AutoCloseable {
         if (start < latest - (properties.historyWindows() - 1L) * width || start > latest || start % width != 0) {
             throw new IllegalArgumentException("Time window is outside retained readiness history");
         }
-        return json(assess(start, false, clock.millis(), false));
+        long now = clock.millis();
+        return json(assess(start, false, now, null, 0, "historical", Long.MAX_VALUE), now);
     }
 
     Snapshot latest() {
-        long now = clock.millis();
-        long start = recorder.latestClosedStart();
+        return latest(clock.millis());
+    }
+
+    private Snapshot latest(long now) {
+        long settledThrough = now - properties.settlement().toMillis();
+        long start = settledThrough - Math.floorMod(settledThrough, width) - width;
         Snapshot current = snapshot;
-        if (current != null && current.start == start && current.assessed <= now && now - current.assessed < maxAge) {
+        if (current != null && current.start == start && current.assessed <= now && now < current.expires) {
             return current;
         }
-        return assess(start, true, now, true);
+        return assess(start, true, now, null, current == null ? 0 : current.freshAfter, "expired", Long.MAX_VALUE);
     }
 
     private void refresh() {
@@ -92,22 +102,54 @@ public final class ReadinessWindows implements AutoCloseable {
                 published = entry.getKey();
             }
             store.expire(earliest);
-            snapshot = assess(start, true, now, false);
+            long observed = clock.millis();
+            var evidence = store.liveEvidence(properties.expectedInstances(), start);
+            long completed = clock.millis();
+            String state = "observed";
+            if (properties.backend() == ReadinessWindowProperties.Backend.REDIS) {
+                if (!evidence.owners().keySet().equals(properties.expectedInstances())) {
+                    generation = null;
+                    owners = Map.of();
+                    state = "membership_unavailable";
+                } else if (!evidence.generation().equals(generation) || !evidence.owners().equals(owners)) {
+                    generation = evidence.generation();
+                    owners = Map.copyOf(evidence.owners());
+                    freshAfter = Math.max(freshAfter, completed);
+                    state = "store_or_membership_changed";
+                }
+                if (state.equals("observed") && start < freshAfter) {
+                    state = "awaiting_fresh_window";
+                }
+                if (state.equals("observed") && !evidence.windows().keySet().equals(properties.expectedInstances())) {
+                    state = "evidence_missing";
+                }
+            }
+            long leaseExpiry = evidence.leaseMillis() == Long.MAX_VALUE ? Long.MAX_VALUE
+                    : observed + evidence.leaseMillis();
+            snapshot = assess(start, true, completed, evidence, freshAfter, state, leaseExpiry);
         } catch (IOException | RuntimeException unavailable) {
-            snapshot = assess(start, true, now, true);
+            generation = null;
+            owners = Map.of();
+            snapshot = assess(start, true, clock.millis(), null, freshAfter, "store_unavailable", Long.MAX_VALUE);
         }
     }
 
-    private Snapshot assess(long start, boolean live, long now, boolean storeUnavailable) {
+    private Snapshot assess(long start, boolean live, long now, ReadinessWindowStore.LiveEvidence evidence,
+                            long freshAfter, String state, long leaseExpiry) {
         var data = new HashMap<String, ComparisonWindows.Window>();
         var unavailable = new HashSet<String>();
+        long expires = Math.min(Math.min(now + maxAge, leaseExpiry),
+                start + width * 2 + properties.settlement().toMillis());
+        if (live && state.equals("observed") && expires <= now) {
+            state = "expired";
+        }
         for (String id : properties.expectedInstances()) {
-            if (storeUnavailable) {
+            if (live && !state.equals("observed")) {
                 unavailable.add(id);
                 continue;
             }
             try {
-                String value = store.read(id, start, live);
+                String value = live ? evidence.windows().get(id) : store.read(id, start, false);
                 if (ReadinessWindowStore.CONFLICT.equals(value)) {
                     unavailable.add(id);
                 } else if (value != null) {
@@ -121,11 +163,19 @@ public final class ReadinessWindows implements AutoCloseable {
                 unavailable.add(id);
             }
         }
-        return new Snapshot(start, now, live, DistributedReadiness.assess(start, properties.expectedInstances(),
-                properties.operations(), data, unavailable, properties.criteria()));
+        var result = DistributedReadiness.assess(start, properties.expectedInstances(), properties.operations(),
+                data, unavailable, properties.criteria());
+        if (live && state.equals("observed") && properties.backend() == ReadinessWindowProperties.Backend.REDIS
+                && result.instances().values().stream().map(item -> ((Map<?, ?>) item).get("state"))
+                .anyMatch(status -> status.equals("invalid") || status.equals("unavailable"))) {
+            state = "evidence_invalid";
+            result = DistributedReadiness.assess(start, properties.expectedInstances(), properties.operations(),
+                    Map.of(), properties.expectedInstances(), properties.criteria());
+        }
+        return new Snapshot(start, now, expires, freshAfter, state, live, result);
     }
 
-    private String json(Snapshot value) {
+    private String json(Snapshot value, long generated) {
         var criteria = properties.criteria();
         var report = new TreeMap<String, Object>();
         report.put("schema_version", 1);
@@ -133,8 +183,10 @@ public final class ReadinessWindows implements AutoCloseable {
         report.put("window_end_ms", value.start + width);
         report.put("settlement_ms", properties.settlement().toMillis());
         report.put("assessed_at_ms", value.assessed);
-        report.put("expires_at_ms", Math.min(value.assessed + maxAge,
-                value.start + width * 2 + properties.settlement().toMillis()));
+        report.put("generated_at_ms", generated);
+        report.put("expires_at_ms", value.expires);
+        report.put("fresh_after_ms", value.freshAfter);
+        report.put("evidence_status", value.evidenceStatus);
         report.put("live", value.live);
         report.put("deployment", properties.deployment());
         report.put("expected_instances", properties.expectedInstances().stream().sorted().toList());

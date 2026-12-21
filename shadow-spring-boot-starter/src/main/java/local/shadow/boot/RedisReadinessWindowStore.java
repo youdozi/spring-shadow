@@ -2,7 +2,10 @@ package local.shadow.boot;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.data.redis.core.StringRedisTemplate;
@@ -28,6 +31,25 @@ final class RedisReadinessWindowStore implements ReadinessWindowStore {
             end
             return 1
             """, Long.class);
+    private static final RedisScript<List> LIVE = RedisScript.of("""
+            local replication = redis.call('INFO', 'replication')
+            if string.match(replication, 'role:(%a+)') ~= 'master' then
+              return redis.error_reply('Readiness requires the writable Redis primary')
+            end
+            local server = redis.call('INFO', 'server')
+            local generation = string.match(server, 'run_id:(%x+)') .. ':' ..
+                               string.match(replication, 'master_replid:(%x+)')
+            local result = {generation}
+            for i = 1, #KEYS, 2 do
+              local owner = redis.call('GET', KEYS[i])
+              local ttl = redis.call('PTTL', KEYS[i])
+              local window = redis.call('GET', KEYS[i + 1])
+              table.insert(result, owner or '')
+              table.insert(result, tostring(ttl))
+              table.insert(result, window or '')
+            end
+            return result
+            """, List.class);
 
     private final StringRedisTemplate redis;
     private final String prefix;
@@ -60,6 +82,37 @@ final class RedisReadinessWindowStore implements ReadinessWindowStore {
                 Long.toString(start + expirationOffset), owner + ":" + data))) {
             throw new IOException("Readiness instance lease expired");
         }
+    }
+
+    @Override
+    public LiveEvidence liveEvidence(Set<String> expected, long start) throws IOException {
+        var members = new ArrayList<>(expected);
+        var keys = new ArrayList<String>(members.size() * 2);
+        for (String member : members) {
+            keys.add(lease(member));
+            keys.add(key(member, start));
+        }
+        List<?> result = redis.execute(LIVE, keys);
+        if (result == null || result.size() != 1 + 3 * members.size()) {
+            throw new IOException("Invalid Redis readiness response");
+        }
+        var owners = new HashMap<String, String>();
+        var windows = new HashMap<String, String>();
+        long lifetime = Long.MAX_VALUE;
+        for (int i = 0; i < members.size(); i++) {
+            String member = members.get(i);
+            String active = (String) result.get(1 + 3 * i);
+            long leaseMillis = Long.parseLong((String) result.get(2 + 3 * i));
+            String data = (String) result.get(3 + 3 * i);
+            if (leaseMillis > 0 && active.length() == 36) {
+                owners.put(member, active);
+                lifetime = Math.min(lifetime, leaseMillis);
+                if (!data.isEmpty()) {
+                    windows.put(member, data.startsWith(active + ":") ? data.substring(37) : CONFLICT);
+                }
+            }
+        }
+        return new LiveEvidence((String) result.get(0), owners, windows, lifetime);
     }
 
     @Override

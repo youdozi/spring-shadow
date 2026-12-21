@@ -1,0 +1,22 @@
+sample:
+  adaptive: true
+  output: ${java.io.tmpdir}/spring-shadow-operations
+shadow:
+  diagnostics:
+    enabled: true
+  final-check:
+    mode: BOTH
+  adaptive-sampling:
+    enabled: true
+    max-rate: 1
+    min-rate: 0.05
+    target-error-rate: 0.02
+  html-report:
+    enabled: true
+  readiness-windows:
+    enabled: true
+    backend: MEMORY
+    deployment: validation-operations
+    instance: validation-one
+    expected-instances: [validation-one]
+    operations: [validation-order]

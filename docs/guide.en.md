@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.8.0`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.8.0`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.9.0-SNAPSHOT`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.8.0`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -35,7 +35,7 @@ Save this as `pom.xml` in the temporary app.
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.8.0</version>
+            <version>0.9.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -130,7 +130,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.8.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.9.0-SNAPSHOT` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -256,7 +256,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -282,7 +282,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -306,7 +306,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.8.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -405,14 +405,14 @@ Download `shadow-quality-gates-<run attempt>` from a successful CI run to replay
 
 Fixed sampling is the default. On LOCAL and REMOTE SOURCE, set `enabled: true` and at least one rate property under `shadow.adaptive-sampling` to enable feedback. The rate defaults are `min-rate: 0.01`, `max-rate: 1.0` and `target-error-rate: 0.01`. These are fractions. Enabling adaptive sampling with only `queue-reserve` keeps the 0.6.1 queue-based behavior.
 
-The controller starts at the configured maximum, capped by the engine and request rates. It reacts to queue usage before the queue fills and uses successful completions relative to offered work to reduce the rate under pressure. Falling below the lower queue watermark and observing three consecutive healthy one-second windows permits a bounded increase. Empty windows and comparison errors interrupt recovery. Queue limits, report capacity, deadlines and circuit admission still apply at the minimum rate. Circuit probes can bypass adaptive thinning within the fixed sample rate and existing protection limits. A candidate mismatch still counts as throughput and separately affects readiness.
+The controller starts at the configured maximum, capped by the engine and request rates. It reacts to queue usage before the queue fills and uses successful completions relative to offered work to reduce the rate under pressure. The controller increases the rate after three healthy one-second windows with a low queue. With error-free completions and enough measured capacity above the configured maximum, it can take a larger step after two healthy windows. Empty windows and comparison errors interrupt recovery. Queue limits, report capacity, deadlines and circuit admission still apply at the minimum rate. Circuit probes can bypass adaptive thinning within the fixed sample rate and existing protection limits. A candidate mismatch still counts as throughput and separately affects readiness.
 
 The validation app includes an [adaptive profile](../validation-sample/src/main/resources/application-adaptive.yml) with an explicit rate range, error target and readiness criteria. Start it locally, trigger a synthetic batch with `POST /sample/run`, and use the settled JSON reports generated in the configured output directory. A single batch is useful for exploring the report and falls below the profile’s 100-comparison minimum.
 
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.8.0.jar \
+java -jar validation-sample/target/validation-sample-0.9.0-SNAPSHOT.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # Run from a second terminal after the app starts.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -436,6 +436,8 @@ Use `lost_comparisons` for targets lost after fixed and adaptive rate exclusions
 ## Distributed readiness windows
 
 Enable `shadow.readiness-windows` on LOCAL or REMOTE SOURCE instances. Each request is attributed to the UTC window in which it was offered. The system waits for the settlement interval, then freezes the result. Requests still pending at the deadline make the affected operation inconclusive. A process that started partway through a window cannot establish complete coverage for that window.
+
+In 0.9.0-SNAPSHOT the Redis poll reads the primary generation, member leases, and their evidence together. Include `INFO` and `PTTL` in the Redis ACL along with the existing script and key permissions. When the poll detects lost storage, an unavailable member, or a changed primary or lease owner, the live result becomes `INCONCLUSIVE`. After a successful poll with the full roster, only windows that start at or after `fresh_after_ms` can establish readiness. `assessed_at_ms` records the completed poll, `generated_at_ms` records when the cached response was built, and `expires_at_ms` bounds its validity by the refresh budget, earliest observed lease expiry, and window rollover. `evidence_status` explains why evidence is withheld. Cached READY can still be observed between a failure and the next detection or expiration. Account for that interval in the operational decision.
 
 ```yaml
 shadow:
@@ -486,6 +488,12 @@ done
 curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 ```
 
+
+### Operations profile and metrics
+
+Start the synthetic validation sample with `--spring.profiles.active=operations` and call `POST /sample/run` to exercise adaptive sampling, local readiness windows, and startup diagnostics. Reports go to `${java.io.tmpdir}/spring-shadow-operations` unless you set `--sample.output`. Set `shadow.diagnostics.enabled=true` to log resolved sampling, worker, queue, and report budgets in your app. The line excludes endpoints, credentials, and request values.
+
+`shadow.collection.delivery.end_to_end` measures from comparison submission until the collector returns successfully. `shadow.collection.lost` sums capture and report capacity losses and collector failures. `shadow.collection.drain.undelivered` records outstanding reports when shutdown returns. Outstanding work can finish later if the blocked collector or baseline returns. Use queue depth and comparison exclusions to locate other shortfalls. The [operations skill](../.agents/skills/spring-shadow-operations/SKILL.md) describes how to propose a change and verify it under the same load.
 
 ## HTML and Grafana
 

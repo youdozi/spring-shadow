@@ -1,0 +1,256 @@
+#!/usr/bin/env python3
+"""Compare the reactor libraries to the byte-verified Maven Central 0.8.0 release."""
+
+import argparse
+from collections import Counter
+from contextlib import ExitStack
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import struct
+import subprocess
+import time
+from urllib.parse import unquote, urlsplit
+from urllib.error import URLError
+from urllib.request import urlopen
+import xml.etree.ElementTree as ET
+from zipfile import ZipFile
+
+
+ROOT = Path(__file__).resolve().parents[1]
+RELEASE = "0.8.0"
+CENTRAL = ("https://maven-central.storage-download.googleapis.com/maven2/", "https://repo.maven.apache.org/maven2/")
+MODULES = {
+    "shadow-core": "32f9b0e6b38cbc96994534d834f6542abf092f74c383a0eea8a0c67dae4f14d2",
+    "shadow-spring-boot-starter": "a71eb104ec012c179899d876d1fd267b1ccd469ec4bce7af30807b13a9d2c6de",
+}
+DEPENDENCIES = {
+    "opentelemetry-api": "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a",
+    "opentelemetry-context": "9ca2a322fbe6736c610086e2fecec8d292daca6fd755bd5670f751bb373c2b70",
+}
+JAPICMP = ("com/github/siom79/japicmp/japicmp/0.25.0/japicmp-0.25.0-jar-with-dependencies.jar",
+           "3414e4ef03a4f70f309efd5e973cde65febca1d0d70fc54081592f6388f5f2bc")
+PHASES = ("normal", "overload", "recovery")
+LANES = ("direct", "fixed", "adaptive")
+NS = 1_000_000_000
+
+
+def fetch(directory, relative, expected):
+    path = directory / relative.rsplit("/", 1)[-1]
+    if not path.exists():
+        for mirror in CENTRAL:
+            try:
+                with urlopen(mirror + relative, timeout=20) as response:
+                    data = response.read(64 * 1024 * 1024 + 1)
+                break
+            except (URLError, TimeoutError) as unavailable:
+                print(f"Maven Central endpoint unavailable for {path.name}: {unavailable}", flush=True)
+        else:
+            raise OSError(f"Both Maven Central endpoints failed for {relative}")
+        if sha256(data).hexdigest() != expected:
+            raise ValueError(f"Unexpected Maven Central bytes for {relative}")
+        path.write_bytes(data)
+    if sha256(path.read_bytes()).hexdigest() != expected:
+        raise ValueError(f"Unexpected local bytes for {path.name}")
+    return path
+
+
+def compare_api(output, baseline, candidate):
+    tool = fetch(output, *JAPICMP)
+    command = ["java", "-jar", str(tool), "-a", "protected", "--only-modified",
+               "--error-on-binary-incompatibility", "--error-on-source-incompatibility",
+               "--ignore-missing-classes",
+               "--old", ";".join(map(str, baseline)), "--new"]
+    result = subprocess.run([*command, ";".join(map(str, candidate))], text=True, capture_output=True, timeout=30)
+    (output / "api.txt").write_text(result.stdout + result.stderr)
+    result.check_returncode()
+    broken = output / "mutated-shadow-core.jar"
+    with ZipFile(candidate[0]) as source, ZipFile(broken, "w") as target:
+        removed = "local/shadow/Shadow.class"
+        assert removed in source.namelist()
+        for item in source.infolist():
+            if item.filename != removed:
+                target.writestr(item, source.read(item))
+    mutation = subprocess.run([*command, ";".join(map(str, (broken, candidate[1])))],
+                              text=True, capture_output=True, timeout=30)
+    (output / "api-mutation.txt").write_text(mutation.stdout + mutation.stderr)
+    assert mutation.returncode == 1 and "REMOVED CLASS: PUBLIC" in mutation.stdout and "local.shadow.Shadow" in mutation.stdout
+
+
+def percentile(values, percent):
+    return sorted(values)[(len(values) * percent + 99) // 100 - 1] if values else None
+
+
+def window_stats(folder, rows, rate):
+    result = {}
+    windows = [row for row in rows if "window" in row]
+    assert [row["window"] for row in windows] == list(PHASES)
+    for window in windows:
+        phase, seconds = window["window"], window["seconds"]
+        cutoff, planned = seconds * NS, seconds * rate
+        assert window["rate"] == rate
+        lanes = {}
+        for lane in LANES:
+            raw = (folder / f"{phase}-{lane}.bin").read_bytes()
+            durations, delays, buckets, statuses, started, late = [], [], [0] * seconds, Counter(), 0, 0
+            assert len(raw) == planned * struct.calcsize(">qqB")
+            for index, (begin, end, status) in enumerate(struct.iter_unpack(">qqB", raw)):
+                statuses[status] += 1
+                assert 1 <= status <= 6
+                if status >= 4:
+                    assert begin == end == 0
+                    continue
+                due, next_due = index * NS // rate, (index + 1) * NS // rate
+                assert due <= begin < next_due and begin <= end
+                buckets[begin // NS] += 1
+                delays.append(begin - due)
+                durations.append(end - begin)
+                started += 1
+                late += end >= cutoff
+            metrics = {"planned": planned, "started": started, "completed_in_window": started - late,
+                       "completed_after_window": late, "original_errors": statuses[2], "original_wrong": statuses[3],
+                       "scheduler_missed": statuses[4], "mailbox_busy": statuses[5], "worker_missed": statuses[6],
+                       "catch_up": 0, "starts_per_second": buckets, "p95_ns": percentile(durations, 95),
+                       "start_lag_p95_ns": percentile(delays, 95), "sha256": sha256(raw).hexdigest()}
+            if lane != "direct":
+                comparison, = [row for row in rows if row.get("phase") == phase and row.get("variant") == lane
+                               and "offered" in row]
+                assert comparison["offered"] == started and comparison["unoffered"] == planned - started
+                assert comparison["original_errors"] == statuses[2]
+                metrics["coverage"] = comparison["valid"] / started if started else 0
+                metrics["comparison"] = comparison
+                metrics["timeouts"] = next((row["count"] for row in rows
+                                            if row.get("outcome") == "TIMED_OUT"
+                                            and row.get("variant") == f"{phase}/{lane}"), 0)
+            lanes[lane] = metrics
+        raw = (folder / f"{phase}-telemetry.bin").read_bytes()
+        samples = list(struct.iter_unpack(">qdqii", raw))
+        assert len(samples) == seconds * 20
+        result[phase] = {
+            "window": window, "lanes": lanes, "adaptive_rate_95_ms": next(
+                (elapsed / 1e6 for elapsed, sample, *_ in samples if sample >= .95), None),
+            "adaptive_queue_peak": max(row[4] for row in samples), "fixed_queue_peak": max(row[3] for row in samples),
+            "adaptive_valid_observed_through_window": max((row[2] for row in samples if row[0] < cutoff), default=0),
+            "telemetry_sha256": sha256(raw).hexdigest(),
+            "resources": [row for row in rows if row.get("resource_phase") == phase],
+        }
+    return result
+
+
+def compare_performance(args, baseline, candidate):
+    output = args.out
+    dependencies = [fetch(output, f"io/opentelemetry/{module}/1.68.0/{module}-1.68.0.jar", digest)
+                    for module, digest in DEPENDENCIES.items()]
+    classes = output / "classes"
+    classes.mkdir()
+    subprocess.run(["javac", "-cp", os.pathsep.join(map(str, [*baseline, *dependencies])),
+                    "-d", classes, ROOT / "scripts/ShadowSoak.java"], check=True)
+    libraries = {"candidate": candidate} if args.candidate_only else {"baseline": baseline, "candidate": candidate}
+    cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else []
+    if args.isolated and len(cpus) < len(libraries) * 2:
+        raise ValueError("The comparison requires two distinct available CPUs per JVM")
+    allocation = {}
+    with ExitStack() as stack:
+        processes = {}
+        for index, (label, jars) in enumerate(libraries.items()):
+            folder = output / label
+            folder.mkdir()
+            log = stack.enter_context((folder / "run.jsonl").open("w"))
+            allocation[label] = cpus[index * 2:index * 2 + 2] if args.isolated else []
+            affinity = ["taskset", "-c", ",".join(map(str, allocation[label]))] if args.isolated else []
+            processes[label] = subprocess.Popen([
+                *affinity, "java", "-Xms64m", "-Xmx128m", "-Dshadow.public.starter=true",
+                f"-Dshadow.pacing.dir={folder}", f"-Xlog:gc*,safepoint:file={folder / 'jvm.log'}:time,uptimemillis,tags",
+                "-cp", os.pathsep.join(map(str, [classes, *jars, *dependencies])),
+                "ShadowSoak", str(args.seconds), str(args.rate), "independent",
+            ], stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + args.seconds + 90
+            while any(proc.poll() is None for proc in processes.values()):
+                if any(proc.poll() not in (None, 0) for proc in processes.values()) or time.monotonic() > deadline:
+                    raise ValueError("An independent JVM failed or exceeded the measurement deadline")
+                time.sleep(1)
+            failures = {label: proc.returncode for label, proc in processes.items() if proc.returncode}
+            if failures:
+                raise ValueError(f"Independent JVM exit codes {failures}. See the per-JVM run.jsonl files.")
+        finally:
+            for proc in processes.values():
+                if proc.poll() is None:
+                    proc.kill()
+                proc.wait()
+    runs = {}
+    deviations = []
+    for label, jars in libraries.items():
+        folder = output / label
+        rows = [json.loads(line) for line in (folder / "run.jsonl").read_text().splitlines()]
+        for key, jar in zip(("core_code_source", "starter_code_source"), jars, strict=True):
+            location = urlsplit(rows[0][key])
+            assert location.scheme == "file" and not location.netloc and Path(unquote(location.path)).resolve() == jar
+        assert rows[-1]["phase"] == "closed" and rows[-1]["seconds"] >= args.seconds
+        assert rows[-1]["shadow_threads"] == 0
+        stats = window_stats(folder, rows, args.rate)
+        assert sum(row["window"]["seconds"] for row in stats.values()) == args.seconds
+        for phase, row in stats.items():
+            for lane, counts in row["lanes"].items():
+                if counts["original_errors"] or counts["original_wrong"]:
+                    deviations.append(f"{label}/{phase}/{lane} produced incorrect original responses")
+                if any(count != args.rate for count in counts["starts_per_second"]) or counts["completed_after_window"]:
+                    deviations.append(f"{label}/{phase}/{lane} has missing starts or late completions")
+                if lane != "direct" and counts["comparison"]["incorrect_comparisons"]:
+                    deviations.append(f"{label}/{phase}/{lane} produced incorrect comparisons")
+        runs[label] = {"windows": stats, "closed": rows[-1],
+                       "shutdown_threads_wait_ns": next((row["shutdown_threads_wait_ns"] for row in rows
+                                                        if "shutdown_threads_wait_ns" in row), None),
+                       "inputs": {jar.name: sha256(jar.read_bytes()).hexdigest() for jar in [*jars, *dependencies]}}
+    current = runs["candidate"]["windows"]
+    recovery = current["recovery"]["adaptive_rate_95_ms"]
+    adaptive = current["overload"]["lanes"]["adaptive"]
+    recovery_p95 = current["recovery"]["lanes"]["adaptive"]["p95_ns"]
+    goals = {"overload_valid_at_least_55_percent": adaptive["coverage"] >= .55,
+             "overload_timeouts_at_most_one": adaptive["timeouts"] <= 1,
+             "recovery_rate_95_within_12_seconds": recovery is not None and recovery <= 12_000,
+             "recovery_original_p95_at_most_30us": recovery_p95 is not None and recovery_p95 <= 30_000}
+    regressions = []
+    if "baseline" in runs:
+        previous = runs["baseline"]["windows"]
+        for phase in PHASES:
+            for lane in ("fixed", "adaptive"):
+                old = previous[phase]["lanes"][lane]
+                new = current[phase]["lanes"][lane]
+                if new["coverage"] + .03 < old["coverage"]:
+                    regressions.append(f"{phase}/{lane} lost more than 3 percentage points of valid coverage")
+                if new["p95_ns"] is None or old["p95_ns"] is None or new["p95_ns"] > old["p95_ns"] * 1.25 + 5_000:
+                    regressions.append(f"{phase}/{lane} original p95 exceeded the regression allowance")
+    result = {"seconds": args.seconds, "rate": args.rate, "cpu_sets": allocation, "goals": goals,
+              "deviations": deviations, "regressions": regressions, "runs": runs}
+    (output / "comparison.json").write_text(json.dumps(result, indent=2) + "\n")
+    print(json.dumps({**result, "runs": list(runs)}))
+    correctness_failures = any("incorrect" in item for item in deviations)
+    return bool(correctness_failures or regressions or (args.exact and (deviations or not all(goals.values()))))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("mode", choices=["api", "performance"])
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--seconds", type=int, default=60)
+    parser.add_argument("--rate", type=int, default=120)
+    parser.add_argument("--isolated", action="store_true")
+    parser.add_argument("--candidate-only", action="store_true")
+    parser.add_argument("--exact", action="store_true")
+    args = parser.parse_args()
+    args.out = args.out.resolve()
+    args.out.mkdir(parents=True, exist_ok=True)
+    version = ET.parse(ROOT / "pom.xml").findtext("{*}version")
+    baseline = [fetch(args.out, f"io/github/youdozi/{name}/{RELEASE}/{name}-{RELEASE}.jar", digest)
+                for name, digest in MODULES.items()]
+    candidate = [(ROOT / name / "target" / f"{name}-{version}.jar").resolve(strict=True) for name in MODULES]
+    if args.mode == "api":
+        compare_api(args.out, baseline, candidate)
+        return 0
+    return compare_performance(args, baseline, candidate)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

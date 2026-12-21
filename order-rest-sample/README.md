@@ -24,7 +24,7 @@
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
 ```
 
 다른 터미널에서 호출합니다. 비교 로그는 비동기 작업이 끝난 뒤 실행 터미널에 표시됩니다.
@@ -53,7 +53,7 @@ quote-shadow operation=order-quote status=COMPARED final=MISMATCH steps=[member-
 실행 터미널에서 Ctrl+C로 종료합니다. 비활성 상태는 아래 명령으로 새로 실행하고 회원 주문을 다시 호출합니다. `payable`은 45,000원이며 비교 보고는 생성되지 않습니다.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar --shadow.enabled=false
 ```
 
 이 예제의 LOCAL 차단기를 사용하려면 `shadow.circuit-breaker.enabled=true`와 `shadow.circuit-breaker.local-operations[0]=order-quote`를 함께 지정합니다. 위의 배송비 차이는 비교 결과이며, 후보 실행 실패와 후보 시작 후 시간초과를 차단 조건으로 집계합니다. [런타임 제어와 차단기 설정](../docs/guide.ko.md#런타임-제어)
@@ -65,7 +65,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.8.0.jar --shadow.enabled=
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.8.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.9.0-SNAPSHOT.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
 

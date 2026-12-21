@@ -153,6 +153,10 @@ class ShadowExecutionTest {
             assertEquals(1, shadow.collectionFailureCount());
             assertEquals(0, shadow.reportRejectionCount());
             assertEquals(1, shadow.collectorFailureCount());
+            shadow.close();
+            assertEquals(1, shadow.reportDelivery().lostReports());
+            assertEquals(1, shadow.reportDelivery().timedDeliveries());
+            assertTrue(shadow.reportDelivery().maxDeliveryNanos() > 0);
         }
     }
 
@@ -191,6 +195,7 @@ class ShadowExecutionTest {
             shadow.close();
             assertEquals(0, shadow.outstandingReportCount());
             assertEquals(17, shadow.reportDeliveryCount());
+            assertEquals(4, shadow.reportDelivery().lostReports());
             assertNull(reports.poll());
         }
     }
@@ -242,6 +247,7 @@ class ShadowExecutionTest {
                 shadow.close();
                 assertEquals(1, shadow.reportDrainTimeoutCount());
                 assertEquals(2, shadow.outstandingReportCount());
+                assertEquals(2, shadow.reportDelivery().undeliveredAtShutdown());
                 assertEquals(0, shadow.reportDeliveryCount());
             } finally {
                 release.countDown();
@@ -412,6 +418,31 @@ class ShadowExecutionTest {
             assertEquals("marker", next().operation());
             assertEquals(1, shadow.outcomeCount(COMPARED));
             assertEquals(2, shadow.outcomeCount(TIMED_OUT));
+            assertNull(reports.poll());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
+    void completedComparisonAlarmDoesNotExpireTheNextComparisonEarly() throws Exception {
+        Duration timeout = Duration.ofMillis(400);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        try (Shadow shadow = shadow(1, 1, timeout)) {
+            successfulCall(shadow, "completed");
+            assertEquals(COMPARED, next().status());
+            Thread.sleep(150);
+
+            long submitted = System.nanoTime();
+            blockedCall(shadow, "later", entered, release, interrupted);
+            assertTrue(entered.await(4, TimeUnit.SECONDS));
+            Report expired = next();
+            assertEquals("later", expired.operation());
+            assertEquals(TIMED_OUT, expired.status());
+            assertTrue(System.nanoTime() - submitted >= timeout.toNanos());
+            assertTrue(interrupted.await(4, TimeUnit.SECONDS));
             assertNull(reports.poll());
         } finally {
             release.countDown();

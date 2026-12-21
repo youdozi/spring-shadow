@@ -1,6 +1,7 @@
 package local.shadow.validation;
 
 import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
@@ -72,7 +73,7 @@ public class ValidationSample {
         return sampleReports::add;
     }
 
-    @Bean(destroyMethod = "close")
+    @Bean(destroyMethod = "shutdown")
     ExecutorService sampleExecutor() {
         return Executors.newSingleThreadExecutor();
     }
@@ -187,6 +188,7 @@ public class ValidationSample {
         }
 
         private void run(int batch) throws IOException, InterruptedException {
+            Files.createDirectories(output);
             if (batch == 1) {
                 write("empty", Decision.INSUFFICIENT);
             }
