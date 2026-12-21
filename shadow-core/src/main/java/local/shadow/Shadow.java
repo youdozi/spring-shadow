@@ -132,6 +132,8 @@ public final class Shadow implements AutoCloseable {
     private final Object gate = new Object();
     private final Set<Job> pending = new LinkedHashSet<>();
     private final ArrayDeque<Job> waitingAsync = new ArrayDeque<>();
+    private ScheduledFuture<?> candidateExpiration;
+    private long nextCandidateExpiration;
     private int activeAsync;
     private boolean drainingAsync;
     private final Set<ExternalReplay.Tape> activeReplayTapes = new HashSet<>();
@@ -1269,19 +1271,20 @@ public final class Shadow implements AutoCloseable {
         }
         pending.add(job);
         long remaining = timeoutNanos - (clock.getAsLong() - job.submittedAt);
-        job.deadline = deadlines.schedule(() -> expire(job), Math.max(0, remaining), TimeUnit.NANOSECONDS);
+        long now = System.nanoTime();
+        job.expiresAt = now + Math.max(0, remaining);
+        armCandidateExpiration(job.expiresAt, now);
         if (!job.async) {
             // Arm the deadline before waking a worker that needs the same gate.
             try {
                 candidates.execute(job.task);
             } catch (RejectedExecutionException full) {
                 pending.remove(job);
-                job.deadline.cancel(false);
-                job.deadline = null;
                 job.publish(failure(job.operation, Status.SATURATED, null, false));
                 return;
             }
         }
+        job.admitted = true;
         candidateSubmissions.increment();
         if (job.async) {
             drainAsync();
@@ -1326,10 +1329,45 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
-    private void expire(Job job) {
+    private void armCandidateExpiration(long due, long now) {
+        // Leave the alarm armed when a comparison finishes. It can service later deadlines
+        // without waking the deadline thread on every submission and cancellation.
+        if (candidateExpiration != null) {
+            if (due - nextCandidateExpiration >= 0) {
+                return;
+            }
+            candidateExpiration.cancel(false);
+        }
+        nextCandidateExpiration = due;
+        candidateExpiration = deadlines.schedule(() -> expireCandidates(due), Math.max(0, due - now),
+                TimeUnit.NANOSECONDS);
+    }
+
+    private void expireCandidates(long due) {
         synchronized (gate) {
-            if (pending.contains(job)) {
-                finish(job, timeout(job), true);
+            if (closed || candidateExpiration == null || due != nextCandidateExpiration) {
+                return;
+            }
+            long now = System.nanoTime();
+            for (Job job : List.copyOf(pending)) {
+                if (job.expiresAt - now <= 0) {
+                    finish(job, timeout(job), true);
+                }
+            }
+            if (closed) {
+                return;
+            }
+            if (due == nextCandidateExpiration) {
+                candidateExpiration = null;
+            }
+            Job next = null;
+            for (Job job : pending) {
+                if (next == null || job.expiresAt - next.expiresAt < 0) {
+                    next = job;
+                }
+            }
+            if (next != null) {
+                armCandidateExpiration(next.expiresAt, System.nanoTime());
             }
         }
     }
@@ -1348,7 +1386,6 @@ public final class Shadow implements AutoCloseable {
         if (!pending.remove(job)) {
             return;
         }
-        job.deadline.cancel(false);
         try {
             if (job instanceof RemoteJob remote) {
                 remote.completeAttempt(report.status() == Status.TIMED_OUT ? Health.FAILURE : Health.IGNORED);
@@ -1836,9 +1873,10 @@ public final class Shadow implements AutoCloseable {
         boolean async;
         boolean activeAsync;
         boolean asyncStarted;
+        boolean admitted;
         long submittedAt;
+        long expiresAt;
         Long queueNanos;
-        ScheduledFuture<?> deadline;
 
         Job(String operation, AtomicReference<UUID> id, List<StepBindingMismatch> sourceMismatches,
             ExternalReplay.Tape tape) {
@@ -1875,7 +1913,7 @@ public final class Shadow implements AutoCloseable {
                     && delivery.report().status() == Status.COMPARED) {
                 serviceNanos = clock.getAsLong() - submittedAt - queueNanos;
             }
-            long elapsedBeforeDelivery = deadline == null ? -1 : Math.max(0, clock.getAsLong() - submittedAt);
+            long elapsedBeforeDelivery = admitted ? Math.max(0, clock.getAsLong() - submittedAt) : -1;
             enqueueReport(delivery.report(), id, httpNanos, sourceMismatches, delivery.differences(),
                     delivery.appliedRules(), ticket, serviceNanos, elapsedBeforeDelivery);
         }
