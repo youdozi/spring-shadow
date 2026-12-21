@@ -31,6 +31,7 @@ final class AdaptiveSampler {
     private boolean hardPressure;
     private boolean queueLow = true;
     private int healthyWindows;
+    private int measuredRoomWindows;
 
     AdaptiveSampler(ShadowSettings settings, AdaptiveSampling options) {
         this(settings, options, null);
@@ -123,6 +124,7 @@ final class AdaptiveSampler {
         boolean errorPressure = results > 0 && (double) errors / results > feedback.targetErrorRate();
         if (overloaded || errorPressure) {
             healthyWindows = 0;
+            measuredRoomWindows = 0;
             if (!firstPressure || elapsed >= PRESSURE_INTERVAL || !hadPressure) {
                 double current = Math.min(previous, ceiling);
                 double reduced;
@@ -138,11 +140,21 @@ final class AdaptiveSampler {
             }
         } else if (!queueLow || results == 0) {
             healthyWindows = 0;
+            measuredRoomWindows = 0;
         } else {
             boolean headroom = errors == 0 && results >= 8 && capacity >= feedback.maxRate() * 1.25;
+            double conservativeLimit = Math.min(feedback.maxRate(), capacity * 0.90);
+            boolean measuredRoom = errors == 0 && results >= 8
+                    && conservativeLimit - previous >= feedback.maxRate() * 0.08;
+            measuredRoomWindows = measuredRoom ? measuredRoomWindows + 1 : 0;
             if (++healthyWindows >= (headroom ? 2 : 3)) {
                 recover(previous, capacity, headroom);
                 healthyWindows = 0;
+                measuredRoomWindows = 0;
+            } else if (measuredRoomWindows == 2) {
+                target = Math.min(conservativeLimit, previous + Math.min(feedback.maxRate() * 0.12, previous * 0.30));
+                healthyWindows = 0;
+                measuredRoomWindows = 0;
             }
         }
         if (target < previous) {

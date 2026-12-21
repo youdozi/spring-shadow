@@ -79,6 +79,33 @@ class AdaptiveSamplingTest {
     }
 
     @Test
+    void usesTwoErrorFreeLowQueueWindowsToRecoverWithinMeasuredCapacity() {
+        var settings = new ShadowSettings(true, 1, Duration.ofMillis(100), 2, 32, 4, VALUE, Map.of());
+        var sampler = new AdaptiveSampler(settings, OPTIONS, new AdaptiveSampling.Feedback(0.05, 1, .02));
+        long second = TimeUnit.SECONDS.toNanos(1);
+        for (int i = 0; i < 3; i++) {
+            sampler.observe(i * second, false, true, 1);
+        }
+        sampler.offer(3 * second, 0, 0, 1, 1, sampler.rate());
+        assertEquals(.421875, sampler.rate(), .000001);
+        for (int tick = 0; tick < 240; tick++) {
+            long now = 3 * second + tick * second / 120;
+            if (tick != 0) {
+                sampler.offer(now, 0, 0, 1, 1, sampler.rate());
+            }
+            if (tick % 2 == 0) {
+                sampler.completed(now, TimeUnit.MILLISECONDS.toNanos(25));
+                sampler.observe(now, false, false, 1);
+            }
+            if (tick == 120) {
+                assertEquals(.421875, sampler.rate(), .000001);
+            }
+        }
+        sampler.offer(5 * second, 0, 0, 1, 1, sampler.rate());
+        assertEquals(.541875, sampler.rate(), .000001);
+    }
+
+    @Test
     void adaptiveRateExclusionsRemainDistinctFromFixedSamplingAndKeepOriginal() {
         var decisions = new AtomicReference<Shadow.SamplingObservation>();
         var comparison = new Shadow.Sampling(0.8, decisions::set);
