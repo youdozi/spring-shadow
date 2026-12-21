@@ -425,6 +425,31 @@ class ShadowExecutionTest {
     }
 
     @Test
+    void completedComparisonAlarmDoesNotExpireTheNextComparisonEarly() throws Exception {
+        Duration timeout = Duration.ofMillis(400);
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        CountDownLatch interrupted = new CountDownLatch(1);
+        try (Shadow shadow = shadow(1, 1, timeout)) {
+            successfulCall(shadow, "completed");
+            assertEquals(COMPARED, next().status());
+            Thread.sleep(150);
+
+            long submitted = System.nanoTime();
+            blockedCall(shadow, "later", entered, release, interrupted);
+            assertTrue(entered.await(4, TimeUnit.SECONDS));
+            Report expired = next();
+            assertEquals("later", expired.operation());
+            assertEquals(TIMED_OUT, expired.status());
+            assertTrue(System.nanoTime() - submitted >= timeout.toNanos());
+            assertTrue(interrupted.await(4, TimeUnit.SECONDS));
+            assertNull(reports.poll());
+        } finally {
+            release.countDown();
+        }
+    }
+
+    @Test
     void concurrentRequestsHaveTheirOwnStepResultsAndCandidateWorkerLimit() throws Exception {
         AtomicInteger active = new AtomicInteger();
         AtomicInteger peak = new AtomicInteger();
