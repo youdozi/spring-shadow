@@ -346,6 +346,13 @@ jobs:
           mkdir -p "$evidence"
           printf '%s\n' "$GITHUB_SHA" > "$evidence/source-sha.txt"
 
+      - name: Profile the original path on isolated x64 runners
+        if: matrix.exercise == 'profile'
+        run: |
+          lscpu -e=CPU,CORE,SOCKET,ONLINE > "$RUNNER_TEMP/shadow-extended/cpu-topology.txt"
+          python3 scripts/verify-release-baseline.py performance --seconds 90 --isolated --profile \
+            --out "$RUNNER_TEMP/shadow-extended/profile"
+
       - name: Qualify recovery latency before the 61-minute run
         if: matrix.exercise == 'comparison'
         run: |
@@ -392,6 +399,7 @@ jobs:
             ${{ runner.temp }}/shadow-extended/**/*.json
             ${{ runner.temp }}/shadow-extended/**/*.jsonl
             ${{ runner.temp }}/shadow-extended/**/*.bin
+            ${{ runner.temp }}/shadow-extended/**/*.jfr
             ${{ runner.temp }}/shadow-extended/**/*.log
             ${{ runner.temp }}/shadow-extended/**/*.txt
           if-no-files-found: error

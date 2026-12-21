@@ -159,8 +159,13 @@ def compare_performance(args, baseline, candidate):
             log = stack.enter_context((folder / "run.jsonl").open("w"))
             allocation[label] = cpus[index * 2:index * 2 + 2] if args.isolated else []
             affinity = ["taskset", "-c", ",".join(map(str, allocation[label]))] if args.isolated else []
+            profile = [] if not args.profile else [
+                "-Xlog:jfr+startup=off",
+                f"-XX:StartFlightRecording=filename={folder / 'profile.jfr'},settings=profile,"
+                "jdk.JavaMonitorEnter#threshold=1us,jdk.ThreadPark#threshold=1ms,jdk.ExecutionSample#period=1ms",
+            ]
             processes[label] = subprocess.Popen([
-                *affinity, "java", "-Xms64m", "-Xmx128m", "-Dshadow.public.starter=true",
+                *affinity, "java", *profile, "-Xms64m", "-Xmx128m", "-Dshadow.public.starter=true",
                 f"-Dshadow.pacing.dir={folder}", f"-Xlog:gc*,safepoint:file={folder / 'jvm.log'}:time,uptimemillis,tags",
                 "-cp", os.pathsep.join(map(str, [classes, *jars, *dependencies])),
                 "ShadowSoak", str(args.seconds), str(args.rate), "independent",
@@ -239,6 +244,7 @@ def main():
     parser.add_argument("--isolated", action="store_true")
     parser.add_argument("--candidate-only", action="store_true")
     parser.add_argument("--exact", action="store_true")
+    parser.add_argument("--profile", action="store_true")
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
