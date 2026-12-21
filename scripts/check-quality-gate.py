@@ -357,6 +357,20 @@ def check_distributed(report, now):
             or expires > end + width + settlement or type(gate["live"]) is not bool
             or decision != gate["decision"]):
         raise ValueError("inconsistent distributed window")
+    metadata = {"generated_at_ms", "fresh_after_ms", "evidence_status"}
+    if metadata.intersection(gate):
+        generated = count(gate, "generated_at_ms")
+        fresh_after = count(gate, "fresh_after_ms")
+        state = gate["evidence_status"]
+        if (generated < assessed or fresh_after > generated
+                or state not in {"observed", "historical", "expired", "store_unavailable", "membership_unavailable",
+                                 "store_or_membership_changed", "awaiting_fresh_window", "evidence_missing",
+                                 "evidence_invalid"}
+                or (state == "historical") == gate["live"]):
+            raise ValueError("inconsistent window freshness metadata")
+        if gate["live"] and decision == "READY" and (
+                state != "observed" or start < fresh_after or generated >= expires):
+            raise ValueError("READY conflicts with the window freshness evidence")
     stale = not gate["live"] or not assessed <= now < expires
     if stale:
         decision = "INCONCLUSIVE"

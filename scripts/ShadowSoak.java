@@ -7,6 +7,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.io.BufferedOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -15,6 +20,7 @@ import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.LockSupport;
 import java.util.function.LongUnaryOperator;
 import local.shadow.AdaptiveSampling;
@@ -45,8 +51,23 @@ class ShadowSoak {
     public static void main(String[] args) throws Exception {
         int seconds = args.length == 0 ? 3600 : Integer.parseInt(args[0]);
         int rate = args.length < 2 ? 100 : Integer.parseInt(args[1]);
-        if (seconds < 1 || seconds > 86_400 || rate < 1 || rate > 250) {
-            throw new IllegalArgumentException("Use 1–86400 seconds and 1–250 requests/s per variant");
+        if (seconds < 1 || seconds > 86_400 || rate < 1 || rate > 1000) {
+            throw new IllegalArgumentException("Use 1–86400 seconds and 1–1000 requests/s per variant");
+        }
+        if (args.length == 3 && args[2].equals("independent")) {
+            String core = Shadow.class.getProtectionDomain().getCodeSource().getLocation().toString();
+            String starter = "";
+            if (Boolean.getBoolean("shadow.public.starter")) {
+                Class<?> configuration = Class.forName("local.shadow.boot.ReadinessWindowAutoConfiguration", false,
+                        ShadowSoak.class.getClassLoader());
+                starter = configuration.getProtectionDomain().getCodeSource().getLocation().toString();
+            }
+            System.out.printf("{\"core_code_source\":\"%s\",\"starter_code_source\":\"%s\"}%n", core, starter);
+            independentExercise(9, rate, false);
+            System.gc();
+            Thread.sleep(300);
+            independentExercise(seconds, rate, true);
+            return;
         }
         if (args.length == 3 && Set.of("adaptive", "capacity").contains(args[2])) {
             adaptiveExercise(seconds, rate, args[2].equals("capacity"));
@@ -70,6 +91,227 @@ class ShadowSoak {
         } finally {
             server.stop(0);
             pool.shutdownNow();
+        }
+    }
+
+    private static void independentExercise(int seconds, int rate, boolean measured) throws Exception {
+        var settings = new ShadowSettings(true, 1, DEADLINE, 2, 32, 4, new Policy(Mode.BOTH, Duration.ZERO, 0), Map.of());
+        var guarded = Set.of(CandidateExecution.Boundary.DATABASE);
+        var fixedTiming = new AtomicReference<PairedTiming>();
+        var adaptiveTiming = new AtomicReference<PairedTiming>();
+        long started = System.nanoTime();
+        try (var fixed = new Shadow(settings, ValueComparator.DEEP_EQUALS, report -> fixedTiming.get().record(report),
+                     true, null, AdaptiveSampling.DISABLED, null, guarded);
+             var adaptive = new Shadow(settings, ValueComparator.DEEP_EQUALS, report -> adaptiveTiming.get().record(report),
+                     true, null, new AdaptiveSampling(true, 3), null, guarded, null, false, Map.of(),
+                     new AdaptiveSampling.Feedback(0.05, 1.0, 0.02))) {
+            var phases = List.of("normal", "overload", "recovery");
+            for (String phase : phases) {
+                Shadow.Operation<Long, Long, RuntimeException> candidate = (value, trace) -> {
+                    if (phase.equals("overload")) {
+                        LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(25));
+                    }
+                    return original(value);
+                };
+                var fixedBefore = new Counters(fixed);
+                var adaptiveBefore = new Counters(adaptive);
+                fixedTiming.set(new PairedTiming());
+                adaptiveTiming.set(new PairedTiming());
+                double rateBefore = adaptive.currentSampleRate();
+                int length = seconds / 3 + (phase.equals("recovery") ? seconds % 3 : 0);
+                var direct = new Lane("direct", length * rate, ShadowSoak::original);
+                var fixedLane = new Lane("fixed", length * rate, input ->
+                        fixed.compare("quote", input, (value, trace) -> original(value), candidate));
+                var adaptiveLane = new Lane("adaptive", length * rate, input ->
+                        adaptive.compare("quote", input, (value, trace) -> original(value), candidate));
+                var lanes = List.of(direct, fixedLane, adaptiveLane);
+                long start = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(150);
+                var meter = new Meter(phase, start, length, measured, fixed, adaptive);
+                for (Lane lane : lanes) {
+                    lane.start = start;
+                    lane.rate = rate;
+                    lane.worker.start();
+                }
+                meter.worker.start();
+                long wall = System.currentTimeMillis() + TimeUnit.NANOSECONDS.toMillis(start - System.nanoTime());
+                if (measured) {
+                    System.out.printf("{\"window\":\"%s\",\"start_epoch_ms\":%d,\"start_monotonic_ns\":%d,\"seconds\":%d,\"rate\":%d}%n",
+                            phase, wall, start, length, rate);
+                }
+                for (int i = 0; i < length * rate; i++) {
+                    long due = tick(start, i, rate);
+                    waitForOffer(due);
+                    long next = tick(start, i + 1, rate);
+                    for (int j = 0; j < lanes.size(); j++) {
+                        Lane lane = lanes.get((i + j) % lanes.size());
+                        if (System.nanoTime() >= next) {
+                            lane.result[i] = 4;
+                        } else if (!lane.mailbox.compareAndSet(0, i + 1)) {
+                            lane.result[i] = 5;
+                        } else {
+                            LockSupport.unpark(lane.worker);
+                        }
+                    }
+                }
+                waitForOffer(tick(start, length * rate, rate));
+                for (Lane lane : lanes) {
+                    lane.done = true;
+                    LockSupport.unpark(lane.worker);
+                    lane.worker.join();
+                }
+                meter.worker.join();
+                drain(fixed, adaptive);
+                if (measured) {
+                    var output = Path.of(System.getProperty("shadow.pacing.dir"));
+                    for (Lane lane : lanes) {
+                        lane.write(output.resolve(phase + "-" + lane.name + ".bin"));
+                    }
+                    meter.write(output.resolve(phase + "-telemetry.bin"));
+                    fixedBefore.print("fixed", phase, length * rate, fixedLane.histogram, direct.histogram.p95(),
+                            fixedTiming.get(), 1, fixed);
+                    adaptiveBefore.print("adaptive", phase, length * rate, adaptiveLane.histogram, direct.histogram.p95(),
+                            adaptiveTiming.get(), rateBefore, adaptive);
+                }
+            }
+        }
+        if (measured) {
+            resources("closed", started);
+        }
+        if (shadowThreads() != 0) {
+            throw new IllegalStateException("Engine threads did not exit");
+        }
+    }
+
+    private static long tick(long start, int index, int rate) {
+        return start + (long) index * 1_000_000_000L / rate;
+    }
+
+    private static void waitForOffer(long due) {
+        for (long remaining; (remaining = due - System.nanoTime()) > 0;) {
+            if (remaining > 2_500_000) {
+                LockSupport.parkNanos(remaining - 2_500_000);
+            } else {
+                Thread.onSpinWait();
+            }
+        }
+    }
+
+    private static final class Lane {
+        final String name;
+        final LongUnaryOperator call;
+        final long[] began;
+        final long[] ended;
+        final byte[] result;
+        final Histogram histogram = new Histogram();
+        final AtomicInteger mailbox = new AtomicInteger();
+        final Thread worker;
+        long start;
+        int rate;
+        volatile boolean done;
+
+        Lane(String name, int count, LongUnaryOperator call) {
+            this.name = name;
+            this.call = call;
+            began = new long[count];
+            ended = new long[count];
+            result = new byte[count];
+            worker = new Thread(this::run, "original-" + name);
+        }
+
+        void run() {
+            while (true) {
+                int index = mailbox.getAndSet(0) - 1;
+                if (index < 0) {
+                    if (done && mailbox.get() == 0) {
+                        return;
+                    }
+                    if (!done) {
+                        LockSupport.park();
+                    }
+                    continue;
+                }
+                long before = System.nanoTime();
+                if (before >= tick(start, index + 1, rate)) {
+                    result[index] = 6;
+                    continue;
+                }
+                began[index] = before - start;
+                try {
+                    long actual = call.applyAsLong(index + 1L);
+                    result[index] = (byte) (actual == original(index + 1L) ? 1 : 3);
+                } catch (RuntimeException error) {
+                    result[index] = 2;
+                } finally {
+                    ended[index] = System.nanoTime() - start;
+                    histogram.record(ended[index] - began[index]);
+                }
+            }
+        }
+
+        void write(Path path) throws IOException {
+            try (var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path)))) {
+                for (int i = 0; i < result.length; i++) {
+                    output.writeLong(began[i]);
+                    output.writeLong(ended[i]);
+                    output.writeByte(result[i]);
+                }
+            }
+            for (byte status : result) {
+                if (status == 0 || status == 2 || status == 3) {
+                    throw new IllegalStateException("Unaccounted tick or incorrect original result: " + name + " " + status);
+                }
+            }
+        }
+    }
+
+    private static final class Meter {
+        final long[] elapsed;
+        final double[] rate;
+        final long[] valid;
+        final int[] fixedQueue;
+        final int[] adaptiveQueue;
+        final Thread worker;
+
+        Meter(String phase, long start, int seconds, boolean measured, Shadow fixed, Shadow adaptive) {
+            int count = seconds * 20;
+            elapsed = new long[count];
+            rate = new double[count];
+            valid = new long[count];
+            fixedQueue = new int[count];
+            adaptiveQueue = new int[count];
+            long initial = adaptive.deliveredValidComparisonCount();
+            worker = new Thread(() -> {
+                for (int i = 0; i < count; i++) {
+                    long due = start + i * 50_000_000L;
+                    for (long remaining; (remaining = due - System.nanoTime()) > 0;) {
+                        LockSupport.parkNanos(remaining);
+                    }
+                    elapsed[i] = System.nanoTime() - start;
+                    rate[i] = adaptive.currentSampleRate();
+                    valid[i] = adaptive.deliveredValidComparisonCount() - initial;
+                    fixedQueue[i] = fixed.candidateQueueDepth();
+                    adaptiveQueue[i] = adaptive.candidateQueueDepth();
+                    if (measured && i % 1200 == 0) {
+                        var heap = ManagementFactory.getMemoryMXBean().getHeapMemoryUsage();
+                        System.out.printf("{\"resource_phase\":\"%s\",\"elapsed_ns\":%d,\"heap_used_bytes\":%d,"
+                                        + "\"heap_committed_bytes\":%d,\"threads\":%d}%n",
+                                phase, elapsed[i], heap.getUsed(), heap.getCommitted(),
+                                ManagementFactory.getThreadMXBean().getThreadCount());
+                    }
+                }
+            }, "comparison-meter");
+        }
+
+        void write(Path path) throws IOException {
+            try (var output = new DataOutputStream(new BufferedOutputStream(Files.newOutputStream(path)))) {
+                for (int i = 0; i < elapsed.length; i++) {
+                    output.writeLong(elapsed[i]);
+                    output.writeDouble(rate[i]);
+                    output.writeLong(valid[i]);
+                    output.writeInt(fixedQueue[i]);
+                    output.writeInt(adaptiveQueue[i]);
+                }
+            }
         }
     }
 
@@ -165,13 +407,20 @@ class ShadowSoak {
         }
     }
 
-    private record PairedTiming(Histogram baseline, Histogram candidate) {
-        PairedTiming() {
-            this(new Histogram(1000), new Histogram(1000));
-        }
+    private static final class PairedTiming {
+        final Histogram baseline = new Histogram(1000);
+        final Histogram candidate = new Histogram(1000);
+        long matches;
+        long incorrect;
 
         void record(Report report) {
-            if (CutoverReadiness.valueVerdict(report) != Report.Verdict.EXCLUDED && report.finalCheck().timing() != null) {
+            Report.Verdict verdict = CutoverReadiness.valueVerdict(report);
+            if (verdict == Report.Verdict.MATCH) {
+                matches++;
+            } else if (verdict != Report.Verdict.EXCLUDED) {
+                incorrect++;
+            }
+            if (verdict != Report.Verdict.EXCLUDED && report.finalCheck().timing() != null) {
                 baseline.record(report.finalCheck().timing().baselineNanos());
                 candidate.record(report.finalCheck().timing().candidateNanos());
             }
@@ -211,11 +460,11 @@ class ShadowSoak {
                 throw new IllegalStateException("The protected phase did not block every selected candidate");
             }
             System.out.printf("{\"phase\":\"%s\",\"variant\":\"%s\",\"offered\":%d,\"original_errors\":%d,"
-                            + "\"unoffered\":%d,\"valid\":%d,\"rate_exclusions\":%d,\"queue_skips\":%d,\"report_skips\":%d,"
+                            + "\"unoffered\":%d,\"valid\":%d,\"matches\":%d,\"incorrect_comparisons\":%d,\"rate_exclusions\":%d,\"queue_skips\":%d,\"report_skips\":%d,"
                             + "\"original_control_p95_ns\":%d,\"original_p95_ns\":%d,\"start_rate\":%.4f,\"end_rate\":%.4f,"
                             + "\"timing_pairs\":%d,\"paired_baseline_p95_ns\":%s,\"paired_candidate_p95_ns\":%s,"
                             + "\"decreases\":%d,\"increases\":%d}%n",
-                    phase, variant, offered, errors, Math.max(0, expected - offered), valid, excluded, queue, capacity,
+                    phase, variant, offered, errors, Math.max(0, expected - offered), valid, timing.matches, timing.incorrect, excluded, queue, capacity,
                     controlP95, original.p95(), initialRate, engine.currentSampleRate(),
                     timing.baseline.count, timing.baseline.p95OrNull(), timing.candidate.p95OrNull(),
                     current.decreases - decreases, current.increases - increases);

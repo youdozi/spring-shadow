@@ -153,6 +153,10 @@ class ShadowExecutionTest {
             assertEquals(1, shadow.collectionFailureCount());
             assertEquals(0, shadow.reportRejectionCount());
             assertEquals(1, shadow.collectorFailureCount());
+            shadow.close();
+            assertEquals(1, shadow.reportDelivery().lostReports());
+            assertEquals(1, shadow.reportDelivery().timedDeliveries());
+            assertTrue(shadow.reportDelivery().maxDeliveryNanos() > 0);
         }
     }
 
@@ -191,6 +195,7 @@ class ShadowExecutionTest {
             shadow.close();
             assertEquals(0, shadow.outstandingReportCount());
             assertEquals(17, shadow.reportDeliveryCount());
+            assertEquals(4, shadow.reportDelivery().lostReports());
             assertNull(reports.poll());
         }
     }
@@ -242,6 +247,7 @@ class ShadowExecutionTest {
                 shadow.close();
                 assertEquals(1, shadow.reportDrainTimeoutCount());
                 assertEquals(2, shadow.outstandingReportCount());
+                assertEquals(2, shadow.reportDelivery().undeliveredAtShutdown());
                 assertEquals(0, shadow.reportDeliveryCount());
             } finally {
                 release.countDown();

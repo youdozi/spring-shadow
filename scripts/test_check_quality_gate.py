@@ -104,6 +104,18 @@ class CheckQualityGateTest(unittest.TestCase):
         read(3, expected_instances=["a", "a", "b"])
         read(3, instances={"a": members["a"]})
         read(3, aggregate=assessment(100, 99, 1, {"100": 99, "164": 1}, 101))
+        ready = assessment(1, 1, 0, {"100": 1}, 100)
+        matching = {**members, "b": {"state": "complete", "decision": "READY", "assessment": ready,
+                                    "operations": {"quote": ready, "_other": empty}}}
+        fresh = {**gate, "instances": matching, "decision": "READY",
+                 "aggregate": assessment(100, 100, 0, {"100": 100}, 100), "generated_at_ms": now,
+                 "evidence_status": "observed", "fresh_after_ms": end - 60_000}
+        read(0, **fresh)
+        read(3, **{**fresh, "fresh_after_ms": end - 60_000 + 1})
+        read(3, **{**fresh, "evidence_status": "store_unavailable"})
+        read(3, **{**fresh, "evidence_status": "awaiting_fresh_window"})
+        read(3, **{**fresh, "generated_at_ms": now - 1})
+        read(3, **{**fresh, "generated_at_ms": fresh["expires_at_ms"]})
 
     def test_each_threshold_is_inclusive(self):
         self.check_gate(passing_gate(), 0)

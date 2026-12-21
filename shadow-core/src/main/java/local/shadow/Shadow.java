@@ -163,6 +163,10 @@ public final class Shadow implements AutoCloseable {
     private long reportCapacitySkips;
     private long maxDeliveryWaitNanos;
     private long maxCollectionNanos;
+    private long timedDeliveries;
+    private long totalDeliveryNanos;
+    private long maxEndToEndDeliveryNanos;
+    private int shutdownUndeliveredReports;
     private volatile Thread reportThread;
     private volatile boolean closed;
 
@@ -1053,6 +1057,17 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
+    public record ReportDelivery(long timedDeliveries, long totalDeliveryNanos, long maxDeliveryNanos,
+                                 long lostReports, int undeliveredAtShutdown) {}
+
+    /** Measures submitted comparisons through successful collector return. */
+    public ReportDelivery reportDelivery() {
+        synchronized (admission) {
+            return new ReportDelivery(timedDeliveries, totalDeliveryNanos, maxEndToEndDeliveryNanos,
+                    captureCapacitySkips + reportCapacitySkips + collectorFailures.sum(), shutdownUndeliveredReports);
+        }
+    }
+
     public record ReportAllocationPressure(int capacity, int captureLimit, int reportLimit,
                                            int outstandingHighWater, int downstreamHighWater,
                                            long limitChanges, long collectionEstimateNanos,
@@ -1393,7 +1408,7 @@ public final class Shadow implements AutoCloseable {
     private void enqueueReport(Report report, AtomicReference<UUID> id, Long httpNanos,
                                List<StepBindingMismatch> sourceMismatches, List<Report.FieldChange> differences,
                                List<ComparisonRules.Applied> appliedRules, ComparisonWindows.Ticket ticket,
-                               long serviceNanos) {
+                               long serviceNanos, long elapsedBeforeDelivery) {
         outcomes.get(report.status()).increment();
         // Each producer holds a slot, so the bounded report queue always has room here.
         long enqueued = System.nanoTime();
@@ -1412,10 +1427,14 @@ public final class Shadow implements AutoCloseable {
                     - candidateReportCount() + 1);
             reports.execute(() -> {
                 long started = System.nanoTime();
+                long deliveredAt = 0;
                 try {
                     collector.collect(id == null && sourceMismatches.isEmpty() ? report
                             : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos,
                                     sourceMismatches), differences, appliedRules);
+                    if (elapsedBeforeDelivery >= 0) {
+                        deliveredAt = System.nanoTime();
+                    }
                     if (ticket != null) {
                         ticket.report(report);
                     }
@@ -1436,6 +1455,12 @@ public final class Shadow implements AutoCloseable {
                     synchronized (admission) {
                         maxDeliveryWaitNanos = Math.max(maxDeliveryWaitNanos, started - enqueued);
                         maxCollectionNanos = Math.max(maxCollectionNanos, finished - started);
+                        if (deliveredAt != 0) {
+                            long elapsed = elapsedBeforeDelivery + (deliveredAt - enqueued);
+                            timedDeliveries++;
+                            totalDeliveryNanos += elapsed;
+                            maxEndToEndDeliveryNanos = Math.max(maxEndToEndDeliveryNanos, elapsed);
+                        }
                         outstandingReports--;
                         if (reportAllocation != null) {
                             reportAllocation.collected(finished, finished - started, started - enqueued);
@@ -1514,7 +1539,7 @@ public final class Shadow implements AutoCloseable {
         void publish(Report report, AtomicReference<UUID> id) {
             synchronized (gate) {
                 handedOff = true;
-                enqueueReport(report, id, null, List.of(), List.of(), List.of(), ticket, 0);
+                enqueueReport(report, id, null, List.of(), List.of(), List.of(), ticket, 0, -1);
             }
         }
 
@@ -1669,6 +1694,9 @@ public final class Shadow implements AutoCloseable {
             } catch (InterruptedException interrupted) {
                 Thread.currentThread().interrupt();
             }
+        }
+        synchronized (admission) {
+            shutdownUndeliveredReports = outstandingReports;
         }
     }
 
@@ -1835,8 +1863,9 @@ public final class Shadow implements AutoCloseable {
                     && delivery.report().status() == Status.COMPARED) {
                 serviceNanos = clock.getAsLong() - submittedAt - queueNanos;
             }
+            long elapsedBeforeDelivery = deadline == null ? -1 : Math.max(0, clock.getAsLong() - submittedAt);
             enqueueReport(delivery.report(), id, httpNanos, sourceMismatches, delivery.differences(),
-                    delivery.appliedRules(), ticket, serviceNanos);
+                    delivery.appliedRules(), ticket, serviceNanos, elapsedBeforeDelivery);
         }
 
         final Delivery compareResult(Snapshot baseline, Snapshot candidate, RemoteTrace.Definition definition, boolean replayed) {

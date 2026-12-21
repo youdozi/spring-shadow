@@ -8,6 +8,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Set;
 
 interface ReadinessWindowStore {
     String CONFLICT = "conflict";
@@ -15,6 +16,21 @@ interface ReadinessWindowStore {
     void publish(String instance, long start, String data) throws IOException;
 
     String read(String instance, long start, boolean live) throws IOException;
+
+    record LiveEvidence(String generation, Map<String, String> owners, Map<String, String> windows,
+                        long leaseMillis) {
+    }
+
+    default LiveEvidence liveEvidence(Set<String> members, long start) throws IOException {
+        var windows = new HashMap<String, String>();
+        for (String member : members) {
+            String data = read(member, start, true);
+            if (data != null) {
+                windows.put(member, data);
+            }
+        }
+        return new LiveEvidence("", Map.of(), windows, Long.MAX_VALUE);
+    }
 
     default boolean renew() throws IOException {
         return false;

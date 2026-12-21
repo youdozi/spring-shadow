@@ -6,6 +6,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
 
 import io.micrometer.core.instrument.FunctionCounter;
+import io.micrometer.core.instrument.FunctionTimer;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -142,6 +143,17 @@ public class ShadowMetricsAutoConfiguration {
                     .register(registry);
             FunctionCounter.builder("shadow.collection.drain.timeouts", shadow, Shadow::reportDrainTimeoutCount)
                     .register(registry);
+            FunctionCounter.builder("shadow.collection.lost", shadow, engine -> engine.reportDelivery().lostReports())
+                    .register(registry);
+            Gauge.builder("shadow.collection.drain.undelivered", shadow,
+                    engine -> engine.reportDelivery().undeliveredAtShutdown()).register(registry);
+            FunctionTimer.builder("shadow.collection.delivery.end_to_end", shadow,
+                    engine -> engine.reportDelivery().timedDeliveries(),
+                    engine -> engine.reportDelivery().totalDeliveryNanos(), TimeUnit.NANOSECONDS)
+                    .register(registry);
+            Gauge.builder("shadow.collection.delivery.end_to_end.max", shadow,
+                    engine -> engine.reportDelivery().maxDeliveryNanos() / 1e9)
+                    .baseUnit("seconds").register(registry);
             Gauge.builder("shadow.collection.outstanding", shadow, Shadow::outstandingReportCount).register(registry);
             Gauge.builder("shadow.collection.queue.depth", shadow, Shadow::reportQueueDepth).register(registry);
             Gauge.builder("shadow.collection.baseline", shadow, engine -> engine.reportPressure().baseline())

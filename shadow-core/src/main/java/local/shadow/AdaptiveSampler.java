@@ -138,14 +138,12 @@ final class AdaptiveSampler {
             }
         } else if (!queueLow || results == 0) {
             healthyWindows = 0;
-        } else if (++healthyWindows == 3) {
-            double room = capacity > 0 ? capacity * 0.98 - previous : feedback.maxRate() - previous;
-            if (room > (capacity > 0 ? feedback.maxRate() * 0.035 : 0)) {
-                double step = capacity > 0 ? 0.12 : 0.08;
-                target = Math.min(feedback.maxRate(), previous + Math.min(room,
-                        Math.min(feedback.maxRate() * step, previous * 0.3)));
+        } else {
+            boolean headroom = errors == 0 && results >= 8 && capacity >= feedback.maxRate() * 1.25;
+            if (++healthyWindows >= (headroom ? 2 : 3)) {
+                recover(previous, capacity, headroom);
+                healthyWindows = 0;
             }
-            healthyWindows = 0;
         }
         if (target < previous) {
             decreases++;
@@ -159,6 +157,19 @@ final class AdaptiveSampler {
         hadPressure = false;
         hardPressure = false;
         queueLow = true;
+    }
+
+    private void recover(double previous, double capacity, boolean headroom) {
+        if (headroom) {
+            target = Math.min(feedback.maxRate(), previous + feedback.maxRate() * 0.20);
+        } else {
+            double room = capacity > 0 ? capacity * 0.98 - previous : feedback.maxRate() - previous;
+            if (room > (capacity > 0 ? feedback.maxRate() * 0.035 : 0)) {
+                double step = capacity > 0 ? 0.12 : 0.08;
+                target = Math.min(feedback.maxRate(), previous + Math.min(room,
+                        Math.min(feedback.maxRate() * step, previous * 0.3)));
+            }
+        }
     }
 
     boolean reserve(int queued, int unstartedWorkers) {
