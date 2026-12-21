@@ -150,6 +150,8 @@ def compare_performance(args, baseline, candidate):
     cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else []
     if args.isolated and len(cpus) < len(libraries) * 2:
         raise ValueError("The comparison requires two distinct available CPUs per JVM")
+    if args.swap_cpus:
+        cpus = cpus[2:4] + cpus[:2]
     allocation = {}
     with ExitStack() as stack:
         processes = {}
@@ -245,12 +247,18 @@ def main():
     parser.add_argument("--candidate-only", action="store_true")
     parser.add_argument("--exact", action="store_true")
     parser.add_argument("--profile", action="store_true")
+    parser.add_argument("--reference-reactor", type=Path)
+    parser.add_argument("--swap-cpus", action="store_true")
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     version = ET.parse(ROOT / "pom.xml").findtext("{*}version")
-    baseline = [fetch(args.out, f"io/github/youdozi/{name}/{RELEASE}/{name}-{RELEASE}.jar", digest)
-                for name, digest in MODULES.items()]
+    if args.reference_reactor:
+        baseline = [(args.reference_reactor / name / "target" / f"{name}-{version}.jar").resolve(strict=True)
+                    for name in MODULES]
+    else:
+        baseline = [fetch(args.out, f"io/github/youdozi/{name}/{RELEASE}/{name}-{RELEASE}.jar", digest)
+                    for name, digest in MODULES.items()]
     candidate = [(ROOT / name / "target" / f"{name}-{version}.jar").resolve(strict=True) for name in MODULES]
     if args.mode == "api":
         compare_api(args.out, baseline, candidate)

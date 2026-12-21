@@ -346,6 +346,33 @@ jobs:
           mkdir -p "$evidence"
           printf '%s\n' "$GITHUB_SHA" > "$evidence/source-sha.txt"
 
+      - name: Compare previous and shared timers with crossed CPU assignments
+        if: matrix.exercise == 'crossover'
+        run: |
+          set -euo pipefail
+          base=5096655128f235556a2a7ed3e7d6a80c8ebd41a2
+          evidence="$RUNNER_TEMP/shadow-extended"
+          reference="$RUNNER_TEMP/previous-timer"
+          git fetch --no-tags --depth=1 origin "$base"
+          mkdir "$reference"
+          git archive "$base" | tar -xf - -C "$reference"
+          (
+            cd "$reference"
+            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+              -pl shadow-spring-boot-starter -am -DskipTests package
+          )
+          printf '%s\n' "$base" > "$evidence/reference-sha.txt"
+          lscpu -e=CPU,CORE,SOCKET,ONLINE > "$evidence/cpu-topology.txt"
+          for assignment in standard swapped; do
+            extra=()
+            if [[ "$assignment" == swapped ]]; then extra+=(--swap-cpus); fi
+            result=0
+            python3 scripts/verify-release-baseline.py performance --seconds 60 --isolated \
+              --reference-reactor "$reference" "${extra[@]}" --out "$evidence/$assignment" || result=$?
+            printf '%s\n' "$result" > "$evidence/$assignment/exit-code.txt"
+            test -s "$evidence/$assignment/comparison.json"
+          done
+
       - name: Profile the original path on isolated x64 runners
         if: matrix.exercise == 'profile'
         run: |
