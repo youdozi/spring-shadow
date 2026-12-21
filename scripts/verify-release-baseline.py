@@ -171,7 +171,9 @@ def compare_performance(args, baseline, candidate):
                 if any(proc.poll() not in (None, 0) for proc in processes.values()) or time.monotonic() > deadline:
                     raise ValueError("An independent JVM failed or exceeded the measurement deadline")
                 time.sleep(1)
-            assert all(proc.returncode == 0 for proc in processes.values())
+            failures = {label: proc.returncode for label, proc in processes.items() if proc.returncode}
+            if failures:
+                raise ValueError(f"Independent JVM exit codes {failures}. See the per-JVM run.jsonl files.")
         finally:
             for proc in processes.values():
                 if proc.poll() is None:
@@ -198,6 +200,8 @@ def compare_performance(args, baseline, candidate):
                 if lane != "direct" and counts["comparison"]["incorrect_comparisons"]:
                     deviations.append(f"{label}/{phase}/{lane} produced incorrect comparisons")
         runs[label] = {"windows": stats, "closed": rows[-1],
+                       "shutdown_threads_wait_ns": next((row["shutdown_threads_wait_ns"] for row in rows
+                                                        if "shutdown_threads_wait_ns" in row), None),
                        "inputs": {jar.name: sha256(jar.read_bytes()).hexdigest() for jar in [*jars, *dependencies]}}
     current = runs["candidate"]["windows"]
     recovery = current["recovery"]["adaptive_rate_95_ms"]

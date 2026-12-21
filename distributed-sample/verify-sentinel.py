@@ -94,7 +94,7 @@ def main():
         wait_for(lambda: all("OK 3 usable Sentinels" in redis(s, "SENTINEL", "CKQUORUM", "shadow", port="26379")
                              for s in sentinels))
         wait_for(lambda: all("master_link_status:up" in redis(n, "INFO", "replication") for n in redis_nodes[1:]))
-        for app in apps:
+        def start_app(app, member):
             start(app, "-p", "127.0.0.1::8080", "-v", f"{args.jar.resolve()}:/shadow-demo.jar:ro",
                   "--entrypoint", "java", args.java_image, "-Xms48m", "-Xmx160m", "-jar", "/shadow-demo.jar",
                   "--shadow.mode=LOCAL", "--shadow.final-check.mode=BOTH", "--shadow.tracing.enabled=false",
@@ -103,7 +103,7 @@ def main():
                   "--spring.data.redis.sentinel.nodes=" + ",".join(s + ":26379" for s in sentinels),
                   "--spring.data.redis.timeout=400ms", "--spring.data.redis.connect-timeout=400ms",
                   "--shadow.readiness-windows.enabled=true", "--shadow.readiness-windows.deployment=sentinel-test",
-                  "--shadow.readiness-windows.backend=REDIS", f"--shadow.readiness-windows.instance={app}",
+                  "--shadow.readiness-windows.backend=REDIS", f"--shadow.readiness-windows.instance={member}",
                   "--shadow.readiness-windows.window=5s", "--shadow.readiness-windows.settlement=600ms",
                   "--shadow.readiness-windows.refresh=500ms", "--shadow.readiness-windows.history-windows=5",
                   "--shadow.readiness-windows.expected-instances=" + ",".join(apps),
@@ -112,6 +112,8 @@ def main():
                   "--shadow.readiness-windows.maximum-p95-increase-percent=1000000")
             endpoints[app] = docker("port", network + "-" + app, "8080/tcp")
 
+        for app in apps:
+            start_app(app, app)
         normal = wait_for(lambda: ready_after(0))
         record("normal", normal)
 
@@ -166,7 +168,13 @@ def main():
         restore_ms = time.time_ns() // 1_000_000
         assert redis(sentinels[0], "SENTINEL", "FAILOVER", "shadow", port="26379") == "OK"
         wait_for(lambda: "role:master" in redis("primary", "INFO", "replication"))
-        restored = wait_for(lambda: ready_after(restore_ms))
+        wait_for(lambda: "role:slave" in redis("replica-a", "INFO", "replication"))
+
+        def fresh_after_failback():
+            result = ready_after(restore_ms)
+            return result if result and all(item["fresh_after_ms"] >= restore_ms for item in result) else None
+
+        restored = wait_for(fresh_after_failback)
         record("restored", restored)
         for item in recovered + restored:
             assert item["evidence_status"] == "observed"
@@ -175,10 +183,24 @@ def main():
             total = item["aggregate"]["metrics"]["valid_comparisons"]
             assert total == sum(member["assessment"]["metrics"]["valid_comparisons"]
                                 for member in item["instances"].values())
+        duplicate = "shop-c-duplicate"
+        duplicate_started = time.time_ns() // 1_000_000
+        start_app(duplicate, apps[-1])
+
+        def ready_with_duplicate():
+            assert http(duplicate, "/demo/comparison?amount=100") == {"total": 105}
+            duplicate_report = report(duplicate)
+            assert duplicate_report["decision"] == "INCONCLUSIVE"
+            result = ready_after(duplicate_started)
+            if result and duplicate_report["evidence_status"] == "store_unavailable":
+                return {"roster": result, "duplicate": duplicate_report}
+            return None
+
+        record("duplicate", wait_for(ready_with_duplicate))
         print(json.dumps({"verdict": "passed", "boot_instances": 3, "sentinels": 3,
-                          "redis_replicas": 2, "original_http_errors": 0}))
+                          "redis_replicas": 2, "duplicate": "excluded", "original_http_errors": 0}))
     finally:
-        for app in apps:
+        for app in (*apps, "shop-c-duplicate"):
             if app in containers:
                 with (args.out / (app + ".log")).open("w") as log:
                     subprocess.run(["docker", "logs", network + "-" + app], stdout=log, stderr=log)

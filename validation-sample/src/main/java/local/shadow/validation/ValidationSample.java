@@ -72,7 +72,7 @@ public class ValidationSample {
         return sampleReports::add;
     }
 
-    @Bean(destroyMethod = "close")
+    @Bean(destroyMethod = "shutdown")
     ExecutorService sampleExecutor() {
         return Executors.newSingleThreadExecutor();
     }

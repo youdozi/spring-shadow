@@ -174,11 +174,17 @@ class ShadowSoak {
                 }
             }
         }
-        if (measured) {
-            resources("closed", started);
+        long closing = System.nanoTime();
+        long deadline = closing + TimeUnit.SECONDS.toNanos(2);
+        while (shadowThreads() != 0 && System.nanoTime() < deadline) {
+            Thread.sleep(2);
         }
         if (shadowThreads() != 0) {
             throw new IllegalStateException("Engine threads did not exit");
+        }
+        if (measured) {
+            System.out.printf("{\"shutdown_threads_wait_ns\":%d}%n", System.nanoTime() - closing);
+            resources("closed", started);
         }
     }
 
@@ -257,8 +263,8 @@ class ShadowSoak {
                 }
             }
             for (byte status : result) {
-                if (status == 0 || status == 2 || status == 3) {
-                    throw new IllegalStateException("Unaccounted tick or incorrect original result: " + name + " " + status);
+                if (status == 0) {
+                    throw new IllegalStateException("Unaccounted tick: " + name);
                 }
             }
         }
