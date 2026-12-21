@@ -419,8 +419,6 @@ public final class Shadow implements AutoCloseable {
                 return result;
             }
             return compareLocal(operation, immutableInput, baseline, candidate, slot, circuit);
-        } finally {
-            release(selection);
         }
     }
 
@@ -561,8 +559,6 @@ public final class Shadow implements AutoCloseable {
                 return result;
             }
             return compareSelectedRemote(operation, immutableInput, baseline, exchange, asyncExchange, projection, definition, circuit, slot);
-        } finally {
-            release(selection);
         }
     }
 
@@ -890,14 +886,6 @@ public final class Shadow implements AutoCloseable {
             // The observer cannot change the comparison decision or AS-IS result.
         }
         return selected;
-    }
-
-    private void release(Selection selection) {
-        if (selection == Selection.RESERVED) {
-            synchronized (gate) {
-                adaptive.release();
-            }
-        }
     }
 
     @FunctionalInterface
@@ -1241,7 +1229,7 @@ public final class Shadow implements AutoCloseable {
         synchronized (gate) {
             job.ticket = slot.ticket;
             submitReserved(job);
-            slot.handedOff = true;
+            slot.handOff();
         }
     }
 
@@ -1264,7 +1252,8 @@ public final class Shadow implements AutoCloseable {
                 return;
             }
         }
-        if (candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
+        if (pending.size() >= settings.queueCapacity()
+                && candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
             reclaimExpiredCandidates();
         }
         job.submittedAt = clock.getAsLong();
@@ -1274,21 +1263,26 @@ public final class Shadow implements AutoCloseable {
                 return;
             }
             waitingAsync.addLast(job);
-        } else {
+        } else if (!waitingAsync.isEmpty() && candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
+            job.publish(failure(job.operation, Status.SATURATED, null, false));
+            return;
+        }
+        pending.add(job);
+        long remaining = timeoutNanos - (clock.getAsLong() - job.submittedAt);
+        job.deadline = deadlines.schedule(() -> expire(job), Math.max(0, remaining), TimeUnit.NANOSECONDS);
+        if (!job.async) {
+            // Arm the deadline before waking a worker that needs the same gate.
             try {
-                if (!waitingAsync.isEmpty() && candidates.getQueue().remainingCapacity() <= waitingAsync.size()) {
-                    throw new RejectedExecutionException();
-                }
                 candidates.execute(job.task);
             } catch (RejectedExecutionException full) {
+                pending.remove(job);
+                job.deadline.cancel(false);
+                job.deadline = null;
                 job.publish(failure(job.operation, Status.SATURATED, null, false));
                 return;
             }
         }
         candidateSubmissions.increment();
-        pending.add(job);
-        long remaining = timeoutNanos - (clock.getAsLong() - job.submittedAt);
-        job.deadline = deadlines.schedule(() -> expire(job), Math.max(0, remaining), TimeUnit.NANOSECONDS);
         if (job.async) {
             drainAsync();
         }
@@ -1538,8 +1532,15 @@ public final class Shadow implements AutoCloseable {
 
         void publish(Report report, AtomicReference<UUID> id) {
             synchronized (gate) {
-                handedOff = true;
+                handOff();
                 enqueueReport(report, id, null, List.of(), List.of(), List.of(), ticket, 0, -1);
+            }
+        }
+
+        private void handOff() {
+            handedOff = true;
+            if (selection == Selection.RESERVED) {
+                adaptive.release();
             }
         }
 
@@ -1557,6 +1558,11 @@ public final class Shadow implements AutoCloseable {
                         reportProducerFinished();
                     }
                 }
+                if (selection == Selection.RESERVED) {
+                    synchronized (gate) {
+                        adaptive.release();
+                    }
+                }
             }
         }
     }
@@ -1571,6 +1577,12 @@ public final class Shadow implements AutoCloseable {
                                      RemoteTrace.Definition definition, boolean replayed, Set<ComparisonRules.Applied> applied) {
         Map<Key, Observation> baselineSteps = baseline.steps();
         Map<Key, Observation> candidateSteps = candidate.steps();
+        if (baselineSteps.isEmpty() && candidateSteps.isEmpty() && definition == null) {
+            Check finalCheck = check(operation, null, baseline.result(), candidate.result(), replayed, applied);
+            Status status = finalCheck.value() == Verdict.ERROR ? Status.COMPARATOR_FAILED : Status.COMPARED;
+            return new Report(operation, status, queueNanos, true, finalCheck, List.of(), null, null,
+                    List.of(), List.of(), replayed);
+        }
         Set<Key> keys = new LinkedHashSet<>(baselineSteps.keySet());
         keys.addAll(candidateSteps.keySet());
         for (Key key : keys) {

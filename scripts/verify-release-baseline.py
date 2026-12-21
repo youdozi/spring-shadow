@@ -195,7 +195,7 @@ def compare_performance(args, baseline, candidate):
             for lane, counts in row["lanes"].items():
                 if counts["original_errors"] or counts["original_wrong"]:
                     deviations.append(f"{label}/{phase}/{lane} produced incorrect original responses")
-                if counts["started"] != counts["planned"] or counts["completed_after_window"]:
+                if any(count != args.rate for count in counts["starts_per_second"]) or counts["completed_after_window"]:
                     deviations.append(f"{label}/{phase}/{lane} has missing starts or late completions")
                 if lane != "direct" and counts["comparison"]["incorrect_comparisons"]:
                     deviations.append(f"{label}/{phase}/{lane} produced incorrect comparisons")
