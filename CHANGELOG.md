@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Verify live Redis primary generation, member leases, and window evidence before returning `READY` from `ReadinessWindows.latestJson()`, returning `INCONCLUSIVE` immediately on store failure or generation/membership change without adding Redis I/O to the original comparison path.
+- Enforce the 55% adaptive overload valid-comparison coverage goal in required CI alongside the existing 0.8.0 relative 3 percentage-point regression check.
+
 ## 0.9.0
 
 - Require fresh distributed readiness evidence after detected Redis or roster changes and expose the assessment time, cache expiry and freshness cutoff.

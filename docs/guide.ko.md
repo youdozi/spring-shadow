@@ -439,7 +439,7 @@ CI 종료 코드는 `READY` 0, 기준 위반 `NOT_READY` 1, 근거 부족 `INCON
 
 LOCAL 또는 REMOTE SOURCE에서 `shadow.readiness-windows`를 활성화합니다. 비교 요청을 받은 UTC 시간창에 기회를 기록합니다. 시간창이 끝나고 정산 시간이 지나면 증거를 확정합니다. 그때까지 남은 요청은 해당 작업의 판정을 보류하게 합니다. 시간창 도중 시작한 프로세스는 그 시간창의 전체 커버리지를 증명할 수 없습니다.
 
-0.9.0은 Redis 주 서버 세대, 멤버 임대, 시간창 근거를 한 번에 조회합니다. 기존 스크립트·키 권한에 더해 Redis ACL에서 `INFO`와 `PTTL`을 허용합니다. 저장소 장애, 멤버 이탈, 주 서버 또는 임대 소유자 변경을 감지하면 최신 응답은 `INCONCLUSIVE`가 됩니다. 전체 멤버를 다시 확인한 뒤에는 `fresh_after_ms` 이후에 시작한 완전한 창으로 판정합니다. `assessed_at_ms`는 조회 완료 시각, `generated_at_ms`는 응답 생성 시각입니다. `expires_at_ms`는 갱신 허용 시간, 가장 먼저 만료되는 임대, 다음 시간창 전환 중 앞선 시각입니다. `evidence_status`에서 근거를 사용할 수 없는 이유를 확인할 수 있습니다. 실제 장애와 다음 감지 또는 캐시 만료 사이에는 이전 READY가 응답될 수 있으므로 전환 판단에 이 간격을 반영하세요.
+0.9.0은 Redis 주 서버 세대, 멤버 임대, 시간창 근거를 한 번에 조회합니다. 기존 스크립트·키 권한에 더해 Redis ACL에서 `INFO`와 `PTTL`을 허용합니다. 저장소 장애, 멤버 이탈, 주 서버 또는 임대 소유자 변경을 감지하면 최신 응답은 `INCONCLUSIVE`가 됩니다. 전체 멤버를 다시 확인한 뒤에는 `fresh_after_ms` 이후에 시작한 완전한 창으로 판정합니다. `assessed_at_ms`는 조회 완료 시각, `generated_at_ms`는 응답 생성 시각입니다. `expires_at_ms`는 갱신 허용 시간, 가장 먼저 만료되는 임대, 다음 시간창 전환 중 앞선 시각입니다. `evidence_status`에서 근거를 사용할 수 없는 이유를 확인할 수 있습니다. REDIS 백엔드에서 `latestJson()`은 외부에 `READY`를 반환하기 전에 현재 주 서버 세대·멤버 임대·시간창 근거를 직접 재확인하며, 실패나 세대·멤버 변경 시 즉시 `INCONCLUSIVE`로 전환합니다. 원본 비교 요청 경로에는 Redis I/O를 추가하지 않습니다. 다만 장애가 발생하기 직전에 이미 조회를 마친 응답이나, 파티션 중 구 주 서버가 아직 `role:master`로 응답하는 구간에는 감지 전 0ms를 보장할 수 없으므로 전환 판단에 이 경계를 반영하세요.
 
 ```yaml
 shadow:
@@ -467,7 +467,7 @@ shadow:
 
 단일 인스턴스는 추가 의존성 없이 `MEMORY`를 사용합니다. 재시작 후 이력이 필요하면 `FILE`과 `history-directory`를 설정합니다. 하드 링크를 지원하는 로컬 파일시스템의 비공개 디렉터리를 사용합니다. 모든 백엔드의 조회 범위는 제한됩니다. FILE은 실행 중인 인스턴스가 소유한 만료 파일을 정리하고 REDIS는 키를 만료시킵니다. 저장 항목에는 설정한 작업 ID와 건수·시간 분포가 포함됩니다. 입력·반환값, 필드 차이, 비교 ID와 인증 정보는 저장하지 않습니다.
 
-기존 관리 경로나 배치 작업에 `ReadinessWindows`를 주입합니다. `latestJson()`은 캐시에서 최신 시간창을 제공하고 `historyJson(startEpochMillis)`는 호출한 관리 스레드에서 이력을 읽습니다. CI에서는 최신 응답을 받은 직후 다음 명령으로 판독합니다.
+기존 관리 경로나 배치 작업에 `ReadinessWindows`를 주입합니다. `latestJson()`은 최신 시간창을 제공하며 REDIS 백엔드에서 `READY`를 반환할 때는 현재 저장소·임대·세대 상태를 직접 재확인합니다. `historyJson(startEpochMillis)`는 호출한 관리 스레드에서 이력을 읽습니다. CI에서는 최신 응답을 받은 직후 다음 명령으로 판독합니다.
 
 ```sh
 python3 scripts/check-quality-gate.py --distributed-readiness readiness.json

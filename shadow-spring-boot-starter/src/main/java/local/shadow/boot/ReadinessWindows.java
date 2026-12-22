@@ -11,6 +11,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
 import local.shadow.ComparisonWindows;
+import local.shadow.CutoverReadiness;
 import local.shadow.DistributedReadiness;
 
 /** Publishes and reads aggregate evidence on a worker separate from the comparison executors. */
@@ -21,10 +22,13 @@ public final class ReadinessWindows implements AutoCloseable {
     private final Clock clock;
     private final long width;
     private final long maxAge;
+    private final Object stateLock = new Object();
     private final TreeMap<Long, String> pending = new TreeMap<>();
     private final ScheduledExecutorService worker;
     private long frozen = -1;
     private long published = -1;
+    private long observationSeq;
+    private long appliedSeq;
     private String generation;
     private Map<String, String> owners = Map.of();
     private long freshAfter;
@@ -36,6 +40,11 @@ public final class ReadinessWindows implements AutoCloseable {
 
     ReadinessWindows(ReadinessWindowProperties properties, ComparisonWindows recorder, ReadinessWindowStore store,
                      Clock clock) {
+        this(properties, recorder, store, clock, true);
+    }
+
+    ReadinessWindows(ReadinessWindowProperties properties, ComparisonWindows recorder, ReadinessWindowStore store,
+                     Clock clock, boolean startWorker) {
         this.properties = properties;
         this.recorder = recorder;
         this.store = store;
@@ -47,13 +56,29 @@ public final class ReadinessWindows implements AutoCloseable {
             thread.setDaemon(true);
             return thread;
         });
-        worker.scheduleWithFixedDelay(this::refresh, 0, properties.refresh().toMillis(), TimeUnit.MILLISECONDS);
+        if (startWorker) {
+            worker.scheduleWithFixedDelay(this::refresh, 0, properties.refresh().toMillis(), TimeUnit.MILLISECONDS);
+        }
     }
 
-    /** Returns the latest closed time window. Reads no files and makes no Redis calls. */
+    /**
+     * Returns the latest closed time window.
+     * For REDIS, verifies live primary generation, member leases, and window evidence before returning READY.
+     * Reads no files for MEMORY or FILE backends and adds no Redis I/O to the original comparison path.
+     */
     public String latestJson() {
         long now = clock.millis();
-        return json(latest(now), now);
+        Snapshot current = latest(now);
+        if (properties.backend() == ReadinessWindowProperties.Backend.REDIS
+                && current.result.decision() == CutoverReadiness.Decision.READY) {
+            current = verifyLiveRedis(current.start);
+            now = Math.max(clock.millis(), current.assessed);
+            if (current.result.decision() == CutoverReadiness.Decision.READY
+                    && (windowStart(now) != current.start || now >= current.expires)) {
+                current = assess(windowStart(now), true, now, null, current.freshAfter, "expired", Long.MAX_VALUE);
+            }
+        }
+        return json(current, now);
     }
 
     /** Reads a retained aligned time window on an administrative thread. */
@@ -70,9 +95,13 @@ public final class ReadinessWindows implements AutoCloseable {
         return latest(clock.millis());
     }
 
-    private Snapshot latest(long now) {
+    private long windowStart(long now) {
         long settledThrough = now - properties.settlement().toMillis();
-        long start = settledThrough - Math.floorMod(settledThrough, width) - width;
+        return settledThrough - Math.floorMod(settledThrough, width) - width;
+    }
+
+    private Snapshot latest(long now) {
+        long start = windowStart(now);
         Snapshot current = snapshot;
         if (current != null && current.start == start && current.assessed <= now && now < current.expires) {
             return current;
@@ -80,10 +109,10 @@ public final class ReadinessWindows implements AutoCloseable {
         return assess(start, true, now, null, current == null ? 0 : current.freshAfter, "expired", Long.MAX_VALUE);
     }
 
-    private void refresh() {
-        long now = clock.millis();
+    void refresh() {
         long start = recorder.latestClosedStart();
         long earliest = start - (properties.historyWindows() - 1L) * width;
+        long liveSeq = -1;
         try {
             long first = frozen < 0 ? start : Math.max(frozen + width, start - 2 * width);
             for (long window = first; window <= start; window += width) {
@@ -102,12 +131,53 @@ public final class ReadinessWindows implements AutoCloseable {
                 published = entry.getKey();
             }
             store.expire(earliest);
+            liveSeq = beginObservation();
             long observed = clock.millis();
             var evidence = store.liveEvidence(properties.expectedInstances(), start);
             long completed = clock.millis();
+            applyLiveEvidence(liveSeq, start, observed, completed, evidence);
+        } catch (IOException | RuntimeException unavailable) {
+            recordStoreUnavailable(liveSeq < 0 ? beginObservation() : liveSeq, start, clock.millis());
+        }
+    }
+
+    private Snapshot verifyLiveRedis(long start) {
+        long seq = beginObservation();
+        try {
+            long observed = clock.millis();
+            var evidence = store.liveEvidence(properties.expectedInstances(), start);
+            long completed = clock.millis();
+            return applyLiveEvidence(seq, start, observed, completed, evidence);
+        } catch (IOException | RuntimeException unavailable) {
+            return recordStoreUnavailable(seq, start, clock.millis());
+        }
+    }
+
+    private long beginObservation() {
+        synchronized (stateLock) {
+            return ++observationSeq;
+        }
+    }
+
+    private Snapshot applyLiveEvidence(long seq, long start, long observed, long completed,
+                                       ReadinessWindowStore.LiveEvidence evidence) {
+        synchronized (stateLock) {
+            if (seq < appliedSeq) {
+                Snapshot current = snapshot;
+                if (current != null && current.start == start && current.assessed <= completed
+                        && completed < current.expires) {
+                    return current;
+                }
+                return assess(start, true, completed, null, freshAfter, "expired", Long.MAX_VALUE);
+            }
+            appliedSeq = seq;
             String state = "observed";
             if (properties.backend() == ReadinessWindowProperties.Backend.REDIS) {
-                if (!evidence.owners().keySet().equals(properties.expectedInstances())) {
+                if (evidence.generation() == null || evidence.generation().isEmpty()) {
+                    generation = null;
+                    owners = Map.of();
+                    state = "evidence_invalid";
+                } else if (!evidence.owners().keySet().equals(properties.expectedInstances())) {
                     generation = null;
                     owners = Map.of();
                     state = "membership_unavailable";
@@ -126,11 +196,22 @@ public final class ReadinessWindows implements AutoCloseable {
             }
             long leaseExpiry = evidence.leaseMillis() == Long.MAX_VALUE ? Long.MAX_VALUE
                     : observed + evidence.leaseMillis();
-            snapshot = assess(start, true, completed, evidence, freshAfter, state, leaseExpiry);
-        } catch (IOException | RuntimeException unavailable) {
-            generation = null;
-            owners = Map.of();
-            snapshot = assess(start, true, clock.millis(), null, freshAfter, "store_unavailable", Long.MAX_VALUE);
+            Snapshot next = assess(start, true, completed, evidence, freshAfter, state, leaseExpiry);
+            snapshot = next;
+            return next;
+        }
+    }
+
+    private Snapshot recordStoreUnavailable(long seq, long start, long failedAt) {
+        synchronized (stateLock) {
+            Snapshot failed = assess(start, true, failedAt, null, freshAfter, "store_unavailable", Long.MAX_VALUE);
+            if (seq >= appliedSeq) {
+                appliedSeq = seq;
+                generation = null;
+                owners = Map.of();
+                snapshot = failed;
+            }
+            return failed;
         }
     }
 
