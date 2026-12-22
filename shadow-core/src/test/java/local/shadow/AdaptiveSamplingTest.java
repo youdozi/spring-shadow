@@ -79,6 +79,82 @@ class AdaptiveSamplingTest {
     }
 
     @Test
+    void shortWindowCongestionAfterResetRetainsRecentDemandCapacityInsteadOfBlindCut() {
+        var settings = new ShadowSettings(true, 1, Duration.ofMillis(100), 2, 32, 4, VALUE, Map.of());
+        var sampler = new AdaptiveSampler(settings, new AdaptiveSampling(true, 3),
+                new AdaptiveSampling.Feedback(0.05, 1, 0.02));
+        long service = TimeUnit.MILLISECONDS.toNanos(25);
+        // Establish 120 req/s demand and 25 ms service time across a 250 ms window (theoretical capacity 80/120 = 2/3).
+        for (int i = 0; i < 30; i++) {
+            long now = i * 1_000_000_000L / 120;
+            sampler.completed(now, service);
+            sampler.offer(now, 0, 0, 1, 1, 1);
+            sampler.observe(now, false, false, 1);
+        }
+        // First pressure at 250 ms establishes recent demand and clamps to capacity * 0.96 (~0.64).
+        long tReset = TimeUnit.MILLISECONDS.toNanos(250);
+        sampler.completed(tReset, service);
+        sampler.offer(tReset, 4, 0, 1, 1, 1);
+        double steady = sampler.rate();
+        assertEquals(0.64, steady, 0.01);
+        // Advance past PRESSURE_INTERVAL (250 ms) with low queue so hadPressure resets to false at t=500 ms.
+        for (int i = 1; i <= 30; i++) {
+            long now = tReset + i * 1_000_000_000L / 120;
+            sampler.completed(now, service);
+            sampler.offer(now, 1, 0, 1, 1, steady);
+            sampler.observe(now, false, false, 1);
+        }
+        // Transient burst hits high watermark 50 ms after the window reset (< PRESSURE_INTERVAL / 2, hadPressure == false).
+        long tBurst = TimeUnit.MILLISECONDS.toNanos(550);
+        sampler.completed(tBurst, service);
+        sampler.offer(tBurst, 4, 0, 1, 1, steady);
+        // Must not slash by 0.75 (~0.48) when service time and recent demand still support ~0.64.
+        assertEquals(steady, sampler.rate(), 0.01);
+        assertTrue(sampler.rate() >= 0.62);
+    }
+
+    @Test
+    void shortWindowDemandSpikeStillReducesAndStaleDemandFallsBackAfterThreeSeconds() {
+        var settings = new ShadowSettings(true, 1, Duration.ofMillis(100), 2, 32, 4, VALUE, Map.of());
+        var sampler = new AdaptiveSampler(settings, new AdaptiveSampling(true, 3),
+                new AdaptiveSampling.Feedback(0.05, 1, 0.02));
+        long service = TimeUnit.MILLISECONDS.toNanos(25);
+        for (int i = 0; i < 30; i++) {
+            long now = i * 1_000_000_000L / 120;
+            sampler.completed(now, service);
+            sampler.offer(now, 0, 0, 1, 1, 1);
+            sampler.observe(now, false, false, 1);
+        }
+        long tReset = TimeUnit.MILLISECONDS.toNanos(250);
+        sampler.completed(tReset, service);
+        sampler.offer(tReset, 4, 0, 1, 1, 1);
+        double steady = sampler.rate();
+        // Advance past the 250 ms pressure window (t=500 ms) and one 1-second healthy window (t=1500 ms)
+        // so windowStarted=1500 ms and hadPressure=false; then a 2x spike within 25 ms (6 offers in 25 ms = 240 req/s)
+        // must immediately reduce below 0.40 (~0.32).
+        long tHealthy = TimeUnit.MILLISECONDS.toNanos(1500);
+        for (int i = 1; i <= 150; i++) {
+            long now = tReset + i * 1_000_000_000L / 120;
+            sampler.completed(now, service);
+            sampler.offer(now, 1, 0, 1, 1, steady);
+            sampler.observe(now, false, false, 1);
+        }
+        for (int i = 1; i <= 5; i++) {
+            sampler.offer(tHealthy + TimeUnit.MILLISECONDS.toNanos(i * 4L), 1, 0, 1, 1, steady);
+        }
+        sampler.completed(tHealthy + TimeUnit.MILLISECONDS.toNanos(25), service);
+        sampler.offer(tHealthy + TimeUnit.MILLISECONDS.toNanos(25), 4, 0, 1, 1, steady);
+        assertTrue(sampler.rate() < 0.40, "Expected short-window spike to cut rate, got " + sampler.rate());
+        // After >= 3 seconds without a full demand window, recentDemandPerNano expires and falls back to 0.75.
+        long tStale = tHealthy + TimeUnit.MILLISECONDS.toNanos(3500);
+        sampler.offer(tStale, 1, 0, 1, 1, sampler.rate());
+        double beforeStale = sampler.rate();
+        sampler.completed(tStale + TimeUnit.MILLISECONDS.toNanos(20), service);
+        sampler.offer(tStale + TimeUnit.MILLISECONDS.toNanos(20), 4, 0, 1, 1, beforeStale);
+        assertEquals(beforeStale * 0.75, sampler.rate(), 0.000001);
+    }
+
+    @Test
     void adaptiveRateExclusionsRemainDistinctFromFixedSamplingAndKeepOriginal() {
         var decisions = new AtomicReference<Shadow.SamplingObservation>();
         var comparison = new Shadow.Sampling(0.8, decisions::set);

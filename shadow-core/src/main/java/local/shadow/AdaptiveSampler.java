@@ -23,6 +23,8 @@ final class AdaptiveSampler {
     private long errors;
     private double expectedAdmissions;
     private double offeredDemand;
+    private double recentDemandPerNano;
+    private long lastDemandUpdate;
     private double serviceNanos;
     private long lastCompletion;
     private int admissionLimit;
@@ -115,10 +117,19 @@ final class AdaptiveSampler {
     private void adjust(long now, double ceiling, boolean firstPressure) {
         double previous = target;
         long elapsed = now - windowStarted;
+        double demandPerNano = 0;
+        if (offeredDemand >= 8 && elapsed >= PRESSURE_INTERVAL / 2) {
+            demandPerNano = offeredDemand / elapsed;
+            recentDemandPerNano = demandPerNano;
+            lastDemandUpdate = now;
+        } else if (recentDemandPerNano > 0 && now - lastDemandUpdate < 3 * HEALTH_INTERVAL) {
+            demandPerNano = elapsed > 0 && offeredDemand >= 4
+                    ? Math.max(recentDemandPerNano, offeredDemand / elapsed)
+                    : recentDemandPerNano;
+        }
         // Estimate the fraction of offered work the workers can complete before the queue grows.
-        double capacity = serviceNanos > 0 && now - lastCompletion < HEALTH_INTERVAL
-                && offeredDemand >= 8 && elapsed >= PRESSURE_INTERVAL / 2
-                ? workers * ((double) elapsed / serviceNanos) / offeredDemand : 0;
+        double capacity = serviceNanos > 0 && now - lastCompletion < HEALTH_INTERVAL && demandPerNano > 0
+                ? workers / (serviceNanos * demandPerNano) : 0;
         boolean overloaded = firstPressure || hadPressure;
         boolean errorPressure = results > 0 && (double) errors / results > feedback.targetErrorRate();
         if (overloaded || errorPressure) {
