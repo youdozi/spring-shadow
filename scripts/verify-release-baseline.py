@@ -33,6 +33,12 @@ JAPICMP = ("com/github/siom79/japicmp/japicmp/0.25.0/japicmp-0.25.0-jar-with-dep
            "3414e4ef03a4f70f309efd5e973cde65febca1d0d70fc54081592f6388f5f2bc")
 PHASES = ("normal", "overload", "recovery")
 LANES = ("direct", "fixed", "adaptive")
+GOALS = (
+    "overload_valid_at_least_55_percent",
+    "overload_timeouts_at_most_one",
+    "recovery_rate_95_within_12_seconds",
+    "recovery_original_p95_at_most_30us",
+)
 NS = 1_000_000_000
 
 
@@ -138,6 +144,39 @@ def window_stats(folder, rows, rate):
     return result
 
 
+def evaluate_comparison(runs, deviations, seconds, rate, allocation, *, exact=False, required_goals=()):
+    unknown = set(required_goals) - set(GOALS)
+    if unknown:
+        raise ValueError(f"Unknown required goals: {sorted(unknown)}")
+    current = runs["candidate"]["windows"]
+    recovery = current["recovery"]["adaptive_rate_95_ms"]
+    adaptive = current["overload"]["lanes"]["adaptive"]
+    recovery_p95 = current["recovery"]["lanes"]["adaptive"]["p95_ns"]
+    goals = {"overload_valid_at_least_55_percent": adaptive["coverage"] >= .55,
+             "overload_timeouts_at_most_one": adaptive["timeouts"] <= 1,
+             "recovery_rate_95_within_12_seconds": recovery is not None and recovery <= 12_000,
+             "recovery_original_p95_at_most_30us": recovery_p95 is not None and recovery_p95 <= 30_000}
+    regressions = []
+    if "baseline" in runs:
+        previous = runs["baseline"]["windows"]
+        for phase in PHASES:
+            for lane in ("fixed", "adaptive"):
+                old = previous[phase]["lanes"][lane]
+                new = current[phase]["lanes"][lane]
+                if new["coverage"] + .03 < old["coverage"]:
+                    regressions.append(f"{phase}/{lane} lost more than 3 percentage points of valid coverage")
+                if new["p95_ns"] is None or old["p95_ns"] is None or new["p95_ns"] > old["p95_ns"] * 1.25 + 5_000:
+                    regressions.append(f"{phase}/{lane} original p95 exceeded the regression allowance")
+    required_goal_failures = [name for name in required_goals if not goals[name]]
+    result = {"seconds": seconds, "rate": rate, "cpu_sets": allocation, "goals": goals,
+              "required_goals": list(required_goals), "required_goal_failures": required_goal_failures,
+              "deviations": deviations, "regressions": regressions, "runs": runs}
+    correctness_failures = any("incorrect" in item for item in deviations)
+    failed = bool(correctness_failures or regressions or required_goal_failures
+                  or (exact and (deviations or not all(goals.values()))))
+    return result, failed
+
+
 def compare_performance(args, baseline, candidate):
     output = args.out
     dependencies = [fetch(output, f"io/opentelemetry/{module}/1.68.0/{module}-1.68.0.jar", digest)
@@ -203,31 +242,11 @@ def compare_performance(args, baseline, candidate):
                        "shutdown_threads_wait_ns": next((row["shutdown_threads_wait_ns"] for row in rows
                                                         if "shutdown_threads_wait_ns" in row), None),
                        "inputs": {jar.name: sha256(jar.read_bytes()).hexdigest() for jar in [*jars, *dependencies]}}
-    current = runs["candidate"]["windows"]
-    recovery = current["recovery"]["adaptive_rate_95_ms"]
-    adaptive = current["overload"]["lanes"]["adaptive"]
-    recovery_p95 = current["recovery"]["lanes"]["adaptive"]["p95_ns"]
-    goals = {"overload_valid_at_least_55_percent": adaptive["coverage"] >= .55,
-             "overload_timeouts_at_most_one": adaptive["timeouts"] <= 1,
-             "recovery_rate_95_within_12_seconds": recovery is not None and recovery <= 12_000,
-             "recovery_original_p95_at_most_30us": recovery_p95 is not None and recovery_p95 <= 30_000}
-    regressions = []
-    if "baseline" in runs:
-        previous = runs["baseline"]["windows"]
-        for phase in PHASES:
-            for lane in ("fixed", "adaptive"):
-                old = previous[phase]["lanes"][lane]
-                new = current[phase]["lanes"][lane]
-                if new["coverage"] + .03 < old["coverage"]:
-                    regressions.append(f"{phase}/{lane} lost more than 3 percentage points of valid coverage")
-                if new["p95_ns"] is None or old["p95_ns"] is None or new["p95_ns"] > old["p95_ns"] * 1.25 + 5_000:
-                    regressions.append(f"{phase}/{lane} original p95 exceeded the regression allowance")
-    result = {"seconds": args.seconds, "rate": args.rate, "cpu_sets": allocation, "goals": goals,
-              "deviations": deviations, "regressions": regressions, "runs": runs}
+    result, failed = evaluate_comparison(runs, deviations, args.seconds, args.rate, allocation,
+                                         exact=args.exact, required_goals=args.require_goal)
     (output / "comparison.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({**result, "runs": list(runs)}))
-    correctness_failures = any("incorrect" in item for item in deviations)
-    return bool(correctness_failures or regressions or (args.exact and (deviations or not all(goals.values()))))
+    return failed
 
 
 def main():
@@ -239,6 +258,7 @@ def main():
     parser.add_argument("--isolated", action="store_true")
     parser.add_argument("--candidate-only", action="store_true")
     parser.add_argument("--exact", action="store_true")
+    parser.add_argument("--require-goal", action="append", choices=GOALS, default=[])
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)

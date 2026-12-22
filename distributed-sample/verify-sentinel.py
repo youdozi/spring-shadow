@@ -140,16 +140,27 @@ def main():
             load()
             row = report()
             observations.append({"observed_at_ms": time.time_ns() // 1_000_000, "report": row})
+            if not args.baseline:
+                assert row["decision"] != "READY" or row["window_start_ms"] >= crash_ms, (
+                    f"Unexpected stale READY after primary kill: {row}"
+                )
             if (row["decision"] == "INCONCLUSIVE" and row["window_start_ms"] == normal["window_start_ms"]
                     and (args.baseline or row["evidence_status"] != "observed")):
                 detected = True
-            if detected and not args.baseline:
-                assert row["decision"] != "READY" or row["window_start_ms"] >= crash_ms
             return detected and "role:master" in redis("replica-a", "INFO", "replication")
 
         wait_for(promoted)
         record("crash", {"started_at_ms": crash_ms, "kill_completed_at_ms": killed_ms,
                          "observations": observations})
+        cached_ready_after_kill = sum(
+            1 for entry in observations
+            if entry["report"]["decision"] == "READY" and entry["report"]["window_start_ms"] < crash_ms
+        )
+        first_inconclusive_ms = next(
+            (entry["observed_at_ms"] - killed_ms for entry in observations
+             if entry["report"]["decision"] == "INCONCLUSIVE"),
+            None,
+        )
         if args.baseline:
             last_cached = max((entry["observed_at_ms"] - crash_ms for entry in observations
                                if entry["report"]["decision"] == "READY"), default=-1)
@@ -198,7 +209,9 @@ def main():
 
         record("duplicate", wait_for(ready_with_duplicate))
         print(json.dumps({"verdict": "passed", "boot_instances": 3, "sentinels": 3,
-                          "redis_replicas": 2, "duplicate": "excluded", "original_http_errors": 0}))
+                          "redis_replicas": 2, "duplicate": "excluded", "original_http_errors": 0,
+                          "cached_ready_after_kill": cached_ready_after_kill,
+                          "first_inconclusive_after_kill_ms": first_inconclusive_ms}))
     finally:
         for app in (*apps, "shop-c-duplicate"):
             if app in containers:
