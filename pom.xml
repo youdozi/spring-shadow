@@ -6,7 +6,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>local.shadow</groupId>
     <artifactId>spring-shadow</artifactId>
-    <version>0.9.0-SNAPSHOT</version>
+    <version>0.9.0</version>
     <packaging>pom</packaging>
     <name>Spring Shadow</name>
     <description>Compare existing and candidate implementations in the same JVM or across JVMs.</description>

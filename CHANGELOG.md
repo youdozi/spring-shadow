@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+## 0.9.0
+
+- Require fresh distributed readiness evidence after detected Redis or roster changes and expose the assessment time, cache expiry and freshness cutoff.
+- Reduce comparison submission contention and share deadline alarms across pending comparisons while retaining comparison timeouts.
+- Add report delivery latency, loss and shutdown metrics with an opt-in operations profile.
+- Align Starter and Core at `0.9.0`. See the [Korean and English release notes](docs/release-0.9.0.md) for synthetic verification, upgrade and rollback details.
+
 ## 0.8.0
 
 - Adjust opt-in adaptive sampling using candidate queue occupancy and observed service throughput. Preserve fixed sampling ceilings, queue-only settings and circuit probes.
