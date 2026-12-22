@@ -41,6 +41,8 @@ public class Pricing {
 
 호출자는 `Quote[totalCents=450]`을 받습니다. 기본 로그에는 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents` 필드가 표시됩니다. 이 합성 예제에서 `450`과 `480`도 보려면 `shadow.differences.value-paths[0]=totalCents`를 설정하세요. 비교를 일시 중지하려면 `shadow.enabled=false`를 설정합니다. [필드 차이와 문제 해결](docs/guide.ko.md#필드-차이와-문제-해결)
 
+![LOCAL 모드의 @Shadow 비교 흐름. 기존 결과를 호출자에게 반환하고, 표집된 호출은 같은 인자로 후보 메서드를 실행해 비교 리포트를 생성합니다.](docs/images/local-comparison.ko.png)
+
 ## 구성 선택
 
 | 목표 | 사용 방법 |

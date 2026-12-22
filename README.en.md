@@ -41,6 +41,8 @@ public class Pricing {
 
 The caller gets `Quote[totalCents=450]`. The default log reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` field with values withheld. To show `450` and `480`, set `shadow.differences.value-paths[0]=totalCents` for this synthetic example. Set `shadow.enabled=false` to pause comparisons. [Field differences and troubleshooting](docs/guide.en.md#field-differences-and-troubleshooting)
 
+![LOCAL comparison with @Shadow. The caller receives the original result, and sampled calls run the candidate with the same arguments and generate a comparison report.](docs/images/local-comparison.en.png)
+
 ## Choose a setup
 
 | Goal | Setup |
