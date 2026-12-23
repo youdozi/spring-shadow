@@ -22,9 +22,10 @@ final class AdaptiveSampler {
     private long results;
     private long errors;
     private double expectedAdmissions;
-    private double offeredDemand;
-    private double recentDemandPerNano;
-    private long lastDemandUpdate;
+    private double recentDemand;
+    private long offers;
+    private long firstOffer;
+    private long lastOffer;
     private double serviceNanos;
     private long lastCompletion;
     private int admissionLimit;
@@ -87,20 +88,23 @@ final class AdaptiveSampler {
             admissionLimit = queueLimit;
         }
         long occupied = Math.max(0L, (long) queued + reservations - unstartedWorkers);
-        long high = Math.max(1, Math.min(admissionLimit, (queueLimit + 3L) / 4));
-        long low = high / 2;
-        if (occupied >= high) {
+        // Work that still fits before the deadline is a burst, not congestion.
+        if (occupied >= admissionLimit) {
             if (!congested) {
                 congested = true;
                 adjust(now, ceiling, true);
             }
             hadPressure = true;
-        } else if (occupied <= low) {
+        } else if (occupied <= admissionLimit / 2) {
             congested = false;
         }
-        queueLow &= occupied <= low;
+        queueLow &= occupied < admissionLimit;
         expectedAdmissions += offeredTarget / probability;
-        offeredDemand += 1 / probability;
+        recentDemand = recentDemand * decay(now - lastOffer) + 1 / probability;
+        lastOffer = now;
+        if (offers++ == 0) {
+            firstOffer = now;
+        }
     }
 
     private void advance(long now, double ceiling) {
@@ -117,16 +121,7 @@ final class AdaptiveSampler {
     private void adjust(long now, double ceiling, boolean firstPressure) {
         double previous = target;
         long elapsed = now - windowStarted;
-        double demandPerNano = 0;
-        if (offeredDemand >= 8 && elapsed >= PRESSURE_INTERVAL / 2) {
-            demandPerNano = offeredDemand / elapsed;
-            recentDemandPerNano = demandPerNano;
-            lastDemandUpdate = now;
-        } else if (recentDemandPerNano > 0 && now - lastDemandUpdate < 3 * HEALTH_INTERVAL) {
-            demandPerNano = elapsed > 0 && offeredDemand >= 4
-                    ? Math.max(recentDemandPerNano, offeredDemand / elapsed)
-                    : recentDemandPerNano;
-        }
+        double demandPerNano = demandPerNano(now);
         // Estimate the fraction of offered work the workers can complete before the queue grows.
         double capacity = serviceNanos > 0 && now - lastCompletion < HEALTH_INTERVAL && demandPerNano > 0
                 ? workers / (serviceNanos * demandPerNano) : 0;
@@ -164,10 +159,22 @@ final class AdaptiveSampler {
         windowStarted = now;
         results = errors = 0;
         expectedAdmissions = 0;
-        offeredDemand = 0;
         hadPressure = false;
         hardPressure = false;
         queueLow = true;
+    }
+
+    /** Averaging over about a second keeps one burst from looking like lasting demand. */
+    private double demandPerNano(long now) {
+        long observed = now - firstOffer;
+        if (offers < 8 || observed < PRESSURE_INTERVAL) {
+            return 0;
+        }
+        return recentDemand * decay(now - lastOffer) / (HEALTH_INTERVAL * (1 - decay(observed)));
+    }
+
+    private static double decay(long nanos) {
+        return Math.exp(-(double) nanos / HEALTH_INTERVAL);
     }
 
     private void recover(double previous, double capacity, boolean headroom) {

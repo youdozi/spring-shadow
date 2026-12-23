@@ -12,6 +12,8 @@
 - Change the default `shadow.html-report.baseline-version` and `candidate-version` from `미지정` to `unspecified`. Set the versions, or update scripts that look for the old text.
 - Show `annotationComparisons` in the startup diagnostics. `enabled=false` alone looked as if `@Shadow` methods were not compared.
 - Skip a queued LOCAL candidate when the operation's usual run time, plus an eighth, no longer fits before the deadline. It is reported as `TIMED_OUT` with `candidateStarted=false`, possibly before the deadline itself. Workers then run candidates that can still finish, so sustained overload no longer makes almost every comparison expire. An operation that is always skipped still runs once per timeout and recovers when a run finishes. REMOTE and operations behind a circuit breaker are unchanged. `TIMED_OUT` now also counts candidates that never ran, and a candidate may run less often under overload, so do not rely on the number of candidate runs.
+- Use feedback when adaptive sampling is enabled without any rate. Earlier versions silently fell back to skipping only when the queue was nearly full. The defaults are `min-rate` 0.01, `max-rate` 1.0 and `target-error-rate` 0.01. The core constructors behave as before.
+- Keep the adaptive rate during bursts that can finish before the deadline. The rate now falls when the queue reaches the work that fits, using demand averaged over about a second. Bursts beyond capacity can complete fewer comparisons than in 0.9.1. See the release notes for the measured combinations.
 
 ## 0.9.1
 

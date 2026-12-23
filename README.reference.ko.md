@@ -253,7 +253,7 @@ shadow:
 
 REMOTE 차단기가 열려 있거나 탐색 중일 때 고정 상한을 통과한 요청은 적응형 감속을 건너뜁니다. 개방 대기 중 차단된 경우 `REMOTE_CIRCUIT_OPEN`으로 기록하며, 대기가 끝난 뒤 실제 송신 직전 한 건만 탐색 승인을 받습니다. 큐에서 기한이 지나기 전 실제로 송신할 수 있어야 탐색을 시작합니다.
 
-`shadow.sampling.rate`는 최근 64건의 적응형 승인 비율에 고정 상한을 곱한 관측값입니다. 시작 시에는 상한으로 표시합니다. 고정 추첨이나 보고 용량에서 생략됐거나 차단기가 적응형 판단을 우회한 요청은 이 계산에서 제외합니다. `shadow.sampling.adjustments`는 표시 비율이 오르거나 내린 횟수입니다. 실제 승인 여부는 각 요청 시점의 실행기 여유로 결정합니다. `shadow.candidates.submitted`, `shadow.candidates.queue.depth`, `shadow.candidates.active`는 성공적으로 실행기에 제출된 누적 건수, 현재 큐 깊이, 현재 활성 워커 수입니다.
+0.10.0부터는 비율을 지정하지 않고 켜도 부하와 오류에 따라 표집 비율을 조절합니다. 기본값은 `min-rate: 0.01`, `max-rate: 1.0`, `target-error-rate: 0.01`입니다. `shadow.sampling.rate`는 현재 적용 비율이고 `shadow.sampling.adjustments`는 비율이 오르거나 내린 횟수입니다. 비율을 통과한 요청도 그 시점에 실행기 여유가 없으면 생략합니다. `shadow.candidates.submitted`, `shadow.candidates.queue.depth`, `shadow.candidates.active`는 성공적으로 실행기에 제출된 누적 건수, 현재 큐 깊이, 현재 활성 워커 수입니다.
 
 `shadow.sampling.decisions`의 `decision=FIXED_SKIP|ADAPTIVE_SKIP|REPORT_CAPACITY_SKIP|SELECTED`는 요청별로 한 번 집계합니다. `SELECTED`에는 이후 AS-IS가 예외를 던진 요청과 차단기에 막힌 요청도 포함됩니다. `shadow.sampling.baseline.failures`는 그중 AS-IS 예외로 비교 결과가 없는 수입니다. AS-IS 예외분을 뺀 `SELECTED`는 드레인 후 `shadow.outcomes` 합계와 대응합니다. `SATURATED`, `TIMED_OUT`, `REMOTE_CIRCUIT_OPEN`, `REMOTE_TRANSPORT_FAILED`, `COMPARED` 등은 건별 종결 상태입니다. `COLLECTION_FAILED`는 비교를 위한 자료 수집 실패입니다. `shadow.remote.circuit.blocked`는 차단 종결 수와 대응하며, `shadow.remote.http.attempts`는 실제 HTTP 송신 시도를 따로 셉니다.
 

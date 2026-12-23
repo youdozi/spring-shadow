@@ -13,7 +13,7 @@ record AdaptiveSamplingProperties(@DefaultValue("false") boolean enabled,
     }
 
     AdaptiveSampling.Feedback toFeedback() {
-        if (minRate == null && maxRate == null && targetErrorRate == null) {
+        if (!enabled && minRate == null && maxRate == null && targetErrorRate == null) {
             return null;
         }
         return new AdaptiveSampling.Feedback(minRate == null ? 0.01 : minRate,

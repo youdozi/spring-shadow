@@ -9,12 +9,12 @@
     {
       "name": "shadow.adaptive-sampling.max-rate",
       "type": "java.lang.Double",
-      "description": "Highest rate used by adaptive feedback. The default is 1.0 once any rate is set."
+      "description": "Highest rate used by adaptive feedback. The default is 1.0."
     },
     {
       "name": "shadow.adaptive-sampling.min-rate",
       "type": "java.lang.Double",
-      "description": "Lowest rate used by adaptive feedback. The default is 0.01 once any rate is set."
+      "description": "Lowest rate used by adaptive feedback. The default is 0.01."
     },
     {
       "name": "shadow.adaptive-sampling.queue-reserve",
@@ -25,7 +25,7 @@
     {
       "name": "shadow.adaptive-sampling.target-error-rate",
       "type": "java.lang.Double",
-      "description": "Comparison error rate that adaptive feedback tries to stay below. The default is 0.01 once any rate is set."
+      "description": "Comparison error rate that adaptive feedback tries to stay below. The default is 0.01."
     },
     {
       "name": "shadow.candidate-protection.blocked",

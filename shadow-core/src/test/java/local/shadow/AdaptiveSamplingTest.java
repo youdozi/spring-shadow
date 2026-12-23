@@ -57,23 +57,21 @@ class AdaptiveSamplingTest {
     }
 
     @Test
-    void queueGrowthUsesCompletedThroughputBeforeTheReservationGateFills() {
+    void aBurstThatFitsBeforeTheDeadlineKeepsTheRateAndAFullQueueReducesItToThroughput() {
         var sampler = new AdaptiveSampler(settings(true, 1, 33), OPTIONS, new AdaptiveSampling.Feedback(0.05, 1, .02));
-        for (int i = 0; i < 20; i++) {
+        long service = TimeUnit.MILLISECONDS.toNanos(20);
+        for (int i = 0; i < 100; i++) {
             long now = TimeUnit.MILLISECONDS.toNanos(i * 10L);
-            sampler.offer(now, 0, 0, 1, 1, 1);
-            if (i < 10) {
-                sampler.observe(now, false, false, 1);
-            }
+            sampler.completed(now, service);
+            sampler.offer(now, 31, 0, 1, 1, 1);
+            sampler.observe(now, false, false, 1);
         }
-        sampler.offer(TimeUnit.MILLISECONDS.toNanos(200), 8, 0, 1, 1, 1);
-        assertEquals(.475, sampler.rate(), 0.000001);
-        assertTrue(sampler.reserve(8, 0));
+        assertEquals(1, sampler.rate());
+        assertTrue(sampler.reserve(31, 0));
         sampler.release();
-        for (int i = 0; i < 8; i++) {
-            long now = TimeUnit.MILLISECONDS.toNanos(201 + i);
-            sampler.offer(now, 8, 0, 1, 1, sampler.rate());
-        }
+        // One worker completes 50 of the 100 calls offered each second.
+        sampler.offer(TimeUnit.SECONDS.toNanos(1), 32, 0, 1, 1, 1);
+        assertEquals(.48, sampler.rate(), 0.01);
         assertEquals(1, sampler.decreases());
         assertEquals(0, sampler.increases());
     }
@@ -114,44 +112,32 @@ class AdaptiveSamplingTest {
     }
 
     @Test
-    void shortWindowDemandSpikeStillReducesAndStaleDemandFallsBackAfterThreeSeconds() {
+    void aBriefSpikeKeepsTheRateWhileLastingDemandReducesItWithinTwoSeconds() {
         var settings = new ShadowSettings(true, 1, Duration.ofMillis(100), 2, 32, 4, VALUE, Map.of());
         var sampler = new AdaptiveSampler(settings, new AdaptiveSampling(true, 3),
                 new AdaptiveSampling.Feedback(0.05, 1, 0.02));
         long service = TimeUnit.MILLISECONDS.toNanos(25);
-        for (int i = 0; i < 30; i++) {
+        for (int i = 0; i < 120; i++) {
             long now = i * 1_000_000_000L / 120;
             sampler.completed(now, service);
             sampler.offer(now, 0, 0, 1, 1, 1);
             sampler.observe(now, false, false, 1);
         }
-        long tReset = TimeUnit.MILLISECONDS.toNanos(250);
-        sampler.completed(tReset, service);
-        sampler.offer(tReset, 4, 0, 1, 1, 1);
+        long spike = TimeUnit.SECONDS.toNanos(1);
+        sampler.offer(spike, 4, 0, 1, 1, 1);
         double steady = sampler.rate();
-        // Advance past the 250 ms pressure window (t=500 ms) and one 1-second healthy window (t=1500 ms)
-        // so windowStarted=1500 ms and hadPressure=false; then a 2x spike within 25 ms (6 offers in 25 ms = 240 req/s)
-        // must immediately reduce below 0.40 (~0.32).
-        long tHealthy = TimeUnit.MILLISECONDS.toNanos(1500);
-        for (int i = 1; i <= 150; i++) {
-            long now = tReset + i * 1_000_000_000L / 120;
+        assertEquals(0.64, steady, 0.02);
+        // Six calls in 25 ms are twice the usual rate, but do not last.
+        for (int i = 1; i <= 6; i++) {
+            sampler.offer(spike + TimeUnit.MILLISECONDS.toNanos(i * 4L), 4, 0, 1, 1, steady);
+        }
+        assertEquals(steady, sampler.rate());
+        for (int i = 1; i <= 480; i++) {
+            long now = spike + TimeUnit.MILLISECONDS.toNanos(25) + i * 1_000_000_000L / 240;
             sampler.completed(now, service);
-            sampler.offer(now, 1, 0, 1, 1, steady);
-            sampler.observe(now, false, false, 1);
+            sampler.offer(now, 4, 0, 1, 1, sampler.rate());
         }
-        for (int i = 1; i <= 5; i++) {
-            sampler.offer(tHealthy + TimeUnit.MILLISECONDS.toNanos(i * 4L), 1, 0, 1, 1, steady);
-        }
-        sampler.completed(tHealthy + TimeUnit.MILLISECONDS.toNanos(25), service);
-        sampler.offer(tHealthy + TimeUnit.MILLISECONDS.toNanos(25), 4, 0, 1, 1, steady);
-        assertTrue(sampler.rate() < 0.40, "Expected short-window spike to cut rate, got " + sampler.rate());
-        // After >= 3 seconds without a full demand window, recentDemandPerNano expires and falls back to 0.75.
-        long tStale = tHealthy + TimeUnit.MILLISECONDS.toNanos(3500);
-        sampler.offer(tStale, 1, 0, 1, 1, sampler.rate());
-        double beforeStale = sampler.rate();
-        sampler.completed(tStale + TimeUnit.MILLISECONDS.toNanos(20), service);
-        sampler.offer(tStale + TimeUnit.MILLISECONDS.toNanos(20), 4, 0, 1, 1, beforeStale);
-        assertEquals(beforeStale * 0.75, sampler.rate(), 0.000001);
+        assertEquals(0.34, sampler.rate(), 0.03);
     }
 
     @Test
