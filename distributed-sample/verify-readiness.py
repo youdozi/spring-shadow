@@ -4,7 +4,7 @@
 import argparse
 import json
 from pathlib import Path
-import socket
+import re
 import subprocess
 import sys
 import time
@@ -20,10 +20,10 @@ def call(*args):
     return subprocess.check_output(args, text=True).strip()
 
 
-def port():
-    with socket.socket() as listener:
-        listener.bind(("127.0.0.1", 0))
-        return listener.getsockname()[1]
+def bound_port(log):
+    """The port this application's own server reports, or None before it listens."""
+    started = re.search(r"Tomcat started on port\D*(\d+)\s", log.read_text(errors="replace"))
+    return int(started.group(1)) if started else None
 
 
 def body(endpoint, path):
@@ -91,14 +91,16 @@ def main():
     try:
         redis_port = call("docker", "port", redis, "6379/tcp").rsplit(":", 1)[-1]
 
+        # Every application binds port 0 and its log names the port. A port picked here can be taken, even by another
+        # member, before the application binds it. That member then exits while another application answers for it.
         # Leases last three refreshes. At 250ms, unlucky timing between instances left every report under 500ms.
         def start(member, suffix="", mismatch=False, refresh="400ms", timeout="400ms"):
-            endpoint = port()
+            path = args.out / f"{member}{suffix}.log"
             jar = args.peer_jar if args.peer_jar and member == MEMBERS[1] else args.jar
-            with (args.out / f"{member}{suffix}.log").open("wb") as log:
+            with path.open("wb") as log:
                 process = subprocess.Popen([
                     args.java, "-Xms48m", "-Xmx128m", "-jar", str(jar.resolve()),
-                    f"--server.port={endpoint}", "--server.address=127.0.0.1", "--shadow.mode=LOCAL",
+                    "--server.port=0", "--server.address=127.0.0.1", "--shadow.mode=LOCAL",
                     "--shadow.final-check.mode=BOTH", "--shadow.tracing.enabled=false", "--shadow.demo.readiness=true",
                     "--logging.level.local.shadow.boot.ShadowAutoConfiguration=WARN",
                     "--management.health.redis.enabled=false", "--spring.data.redis.host=127.0.0.1",
@@ -117,17 +119,21 @@ def main():
                     f"--shadow.demo.candidate-mismatch={str(mismatch).lower()}",
                 ], stdout=log, stderr=subprocess.STDOUT)
             processes.append(process)
-            return endpoint, process
+            return path, process
 
-        def booted(endpoint, process):
+        def booted(log, process):
             deadline = time.monotonic() + 35
             while time.monotonic() < deadline and process.poll() is None:
-                try:
-                    load([endpoint])
-                    return
-                except (URLError, TimeoutError, ConnectionError):
-                    time.sleep(0.15)
-            raise AssertionError(f"application did not start on {endpoint}, exit={process.poll()}")
+                endpoint = bound_port(log)
+                if endpoint:
+                    try:
+                        load([endpoint])
+                        return endpoint
+                    except (URLError, TimeoutError, ConnectionError):
+                        pass
+                time.sleep(0.15)
+            tail = "\n".join(log.read_text(errors="replace").splitlines()[-20:])
+            raise AssertionError(f"application did not start, exit={process.poll()}, {log}:\n{tail}")
 
         def redis_cli(*command):
             return call("docker", "exec", redis, "redis-cli", "--raw", *command)
@@ -160,9 +166,7 @@ def main():
             assert result.returncode == expected, (result.stdout, result.stderr)
 
         instances = [start(member) for member in MEMBERS]
-        for endpoint, process in instances:
-            booted(endpoint, process)
-        ports = [endpoint for endpoint, _ in instances]
+        ports = [booted(log, process) for log, process in instances]
         observer = ports[0]
         normal, normal_times = until(observer, ports, lambda item: item["decision"] == "READY")
         save("normal", normal, 0)
@@ -172,8 +176,8 @@ def main():
         metrics = body(observer, "/actuator/prometheus").decode()
         assert "shadow_readiness_window_coverage_percent" in metrics and 'shadow_instance="shop-c"' in metrics
 
-        duplicate, duplicate_process = start(MEMBERS[2], "-duplicate")
-        booted(duplicate, duplicate_process)
+        log, duplicate_process = start(MEMBERS[2], "-duplicate")
+        duplicate = booted(log, duplicate_process)
         assert read(duplicate)["decision"] == "INCONCLUSIVE"
         ready, _ = until(observer, [*ports, duplicate], lambda item: item["decision"] == "READY")
         valid = ready["aggregate"]["metrics"]["valid_comparisons"]
@@ -188,8 +192,8 @@ def main():
                            and item["instances"][MEMBERS[-1]]["state"] in {"missing", "unavailable"})
         save("stopped", missing, 2)
 
-        mismatch, process = start(MEMBERS[2], "-mismatch", mismatch=True)
-        booted(mismatch, process)
+        log, process = start(MEMBERS[2], "-mismatch", mismatch=True)
+        mismatch = booted(log, process)
         ports[2] = mismatch
         a_load = [ports[0]] * 4 + [ports[1]] * 10 + [mismatch]
         refuted, _ = until(observer, a_load, lambda item: item["decision"] == "NOT_READY"
@@ -202,35 +206,33 @@ def main():
         save("false-ready", forged, 3)
         stop(process)
 
-        restarted, process = start(MEMBERS[2], "-restarted")
-        booted(restarted, process)
-        ports[2] = restarted
+        log, process = start(MEMBERS[2], "-restarted")
+        ports[2] = booted(log, process)
         recovered, _ = until(observer, ports, lambda item: item["decision"] == "READY")
         save("instance-recovery", recovered, 0)
 
         # A 4.5 s refresh gives a 13.5 s lease, which outlives a graceful stop.
         stop(process)
-        endpoint, process = start(MEMBERS[2], "-foreign-owner", refresh="4500ms")
-        booted(endpoint, process)
+        log, process = start(MEMBERS[2], "-foreign-owner", refresh="4500ms")
+        booted(log, process)
         key, _, _ = leased(MEMBERS[2])
         assert redis_cli("SET", key, "another-owner", "PX", "60000") == "OK"
         exit_gracefully(process)
         assert lease(MEMBERS[2])[1] == "another-owner", "Shutdown removed another owner's lease"
         assert redis_cli("DEL", key) == "1"
 
-        endpoint, process = start(MEMBERS[2], "-long-lease", refresh="4500ms")
-        booted(endpoint, process)
+        log, process = start(MEMBERS[2], "-long-lease", refresh="4500ms")
+        booted(log, process)
         _, owner, remaining = leased(MEMBERS[2])
         assert remaining > 5_000, remaining
         lease_ends = time.monotonic() + remaining / 1000
         exit_gracefully(process)
         assert lease(MEMBERS[2])[1] == "", "Graceful shutdown left its own lease"
         assert time.monotonic() < lease_ends, "The old lease could have expired before the release check"
-        endpoint, process = start(MEMBERS[2], "-immediate-restart")
+        log, process = start(MEMBERS[2], "-immediate-restart")
         assert leased(MEMBERS[2], owner)[1] != owner
         restart_margin = round((lease_ends - time.monotonic()) * 1000)
-        booted(endpoint, process)
-        ports[2] = endpoint
+        ports[2] = booted(log, process)
         reused, _ = until(observer, ports, lambda item: item["decision"] == "READY")
         save("immediate-restart", reused, 0)
 
@@ -246,8 +248,8 @@ def main():
         save("redis-recovered", restored, 0)
 
         stop(process)
-        endpoint, process = start(MEMBERS[2], "-outage-exit", timeout="60s")
-        booted(endpoint, process)
+        log, process = start(MEMBERS[2], "-outage-exit", timeout="60s")
+        booted(log, process)
         leased(MEMBERS[2])
         call("docker", "pause", redis)
         paused = True
