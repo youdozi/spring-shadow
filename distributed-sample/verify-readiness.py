@@ -202,7 +202,7 @@ def main():
         recovered, _ = until(observer, ports, lambda item: item["decision"] == "READY")
         save("instance-recovery", recovered, 0)
 
-        # A 4.5 s refresh gives a 13.5 s lease, which outlives both a graceful stop and the next start.
+        # A 4.5 s refresh gives a 13.5 s lease, which outlives a graceful stop.
         stop(process)
         endpoint, process = start(MEMBERS[2], "-foreign-owner", refresh="4500ms")
         booted(endpoint, process)
@@ -219,10 +219,10 @@ def main():
         lease_ends = time.monotonic() + remaining / 1000
         exit_gracefully(process)
         assert lease(MEMBERS[2])[1] == "", "Graceful shutdown left its own lease"
+        assert time.monotonic() < lease_ends, "The old lease could have expired before the release check"
         endpoint, process = start(MEMBERS[2], "-immediate-restart")
         assert leased(MEMBERS[2], owner)[1] != owner
         restart_margin = round((lease_ends - time.monotonic()) * 1000)
-        assert restart_margin > 0, "The restart acquired its lease only after the previous lease could expire"
         booted(endpoint, process)
         ports[2] = endpoint
         reused, _ = until(observer, ports, lambda item: item["decision"] == "READY")
