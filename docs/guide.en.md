@@ -65,7 +65,7 @@ All three runs print `quote=450`. The default run reports `status=COMPARED`, `mi
 
 ## Install
 
-Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Once version `0.9.1` appears on Maven Central, add the dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
+Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Add the `0.9.1` dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
 
 ```xml
 <dependency>
@@ -185,7 +185,7 @@ JAVA_HOME="$JDK25" python3 scripts/verify-compatibility.py "$work/shadow-compati
 
 ## How comparison works
 
-The starter is disabled by default. Set `shadow.enabled=true` to allow sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. When disabled, Shadow runs only AS-IS and leaves its step advisor and auto-proxy creator unregistered.
+When `shadow.enabled` is not set, `@Shadow` methods compare and `Shadow.compare` runs only the original. Setting `true` or `false` applies to both. When comparison is on, the starter allows sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. With `shadow.enabled=false`, Shadow runs only AS-IS and leaves its step advisor and auto-proxy creator unregistered.
 
 Pass immutable input to both implementations and keep the comparison results immutable. The candidate cannot assume access to the request scope or transaction of the original call. Shadow measures synchronous execution. The eventual completion time and result of work handed off to another thread or returned asynchronously fall outside that measurement.
 
@@ -422,7 +422,7 @@ curl -fsS -X POST http://127.0.0.1:8080/sample/run
 python3 scripts/check-quality-gate.py --readiness /tmp/shadow-readiness/hold.json
 ```
 
-For an integrated app, enable `shadow.html-report.enabled` and `shadow.html-report.readiness.enabled`, collect during a representative interval, let the workload settle, then use `HtmlReportObserver.writeJson`. Read `readiness.metrics` with the criteria and reason codes. The older `quality_gate` retains its thresholds and denominator.
+For an integrated app, enable `shadow.html-report.enabled` and `shadow.html-report.readiness.enabled`, collect during a representative interval, let the workload settle, then use `HtmlReportObserver.writeJson`. Read `readiness.metrics` with the criteria and reason codes. `shadow.html-report.readiness.minimum-coverage-percent` defaults to 100, while the default in `shadow.readiness-windows` is 95. Set both if you use both. The older `quality_gate` retains its thresholds and denominator.
 
 | Evidence | Definition |
 | --- | --- |
@@ -465,7 +465,7 @@ shadow:
     maximum-p95-increase-percent: 5
 ```
 
-Use the same deployment name, roster, operation IDs, window, settlement, and decision thresholds across the group. Give each live instance a unique roster entry. List operation IDs under `operations` exactly as the comparisons use them. Since 0.10.0 this includes the default `@Shadow` ID, which is the class name, `#` and the method name, for example `com.shop.Pricing#quote`. An ID can have up to 256 letters, digits or `_ $ . : # -`. 0.9.1 and its report reader accept only 80 characters without `#` or `$`, so set `@Shadow(operation = "quote")` if you may roll back. REMOTE contract names keep their own rule of up to 64 characters from `A-Z a-z 0-9 _ . @ -`. Change the deployment name when a baseline, candidate, or comparison contract changes so the evidence stays isolated. Synchronize instance clocks. Add `spring-boot-starter-data-redis` for the REDIS backend and configure the application's `StringRedisTemplate` with a private Redis, TLS and credentials where needed, and bounded command and connect timeouts. Redis holds count and timing buckets under expiring keys. The instance lease prevents a second process with the same ID from contributing twice. Use a `settlement` long enough for baseline, candidate and report delivery to finish. A Redis outage or an expired instance lease removes that member's current readiness evidence. On restart, a member needs a complete window with fresh evidence.
+Use the same deployment name, roster, operation IDs, window, settlement, and decision thresholds across the group. Give each live instance a unique roster entry. List operation IDs under `operations` exactly as the comparisons use them. Since 0.10.0 this includes the default `@Shadow` ID, which is the class name, `#` and the method name, for example `com.shop.Pricing#quote`. An ID can have up to 256 letters, digits or `_ $ . : # -`. 0.9.1 and its report reader accept only 80 characters without `#` or `$`, so set `@Shadow(operation = "quote")` if you may roll back. REMOTE contract names keep their own rule of up to 64 characters from `A-Z a-z 0-9 _ . @ -`. Change the deployment name when a baseline, candidate, or comparison contract changes so the evidence stays isolated. Synchronize instance clocks. The REDIS backend needs Redis 6.2 or later. Add `spring-boot-starter-data-redis` and configure the application's `StringRedisTemplate` with a private Redis, TLS and credentials where needed, and bounded command and connect timeouts. Redis holds count and timing buckets under expiring keys. The instance lease prevents a second process with the same ID from contributing twice. Use a `settlement` long enough for baseline, candidate and report delivery to finish. A Redis outage or an expired instance lease removes that member's current readiness evidence. On restart, a member needs a complete window with fresh evidence.
 
 For one instance, choose `MEMORY` for in-process history without a dependency. Choose `FILE` with `history-directory` for history that survives application restarts. Point FILE at a private local directory on a filesystem that supports hard links. All backends keep a bounded number of accessible windows. FILE prunes expired windows owned by the active instance and REDIS expires its keys. The persisted evidence includes configured operation IDs, counts and timing buckets. Argument and result values, field differences, comparison IDs and credentials stay out of these records.
 
@@ -499,9 +499,25 @@ Start the synthetic validation sample with `--spring.profiles.active=operations`
 
 `shadow.collection.delivery.end_to_end` measures from comparison submission until the collector returns successfully. `shadow.collection.lost` sums capture and report capacity losses and collector failures. `shadow.collection.drain.undelivered` records outstanding reports when shutdown returns. Shutdown first waits up to `shadow.report-drain-timeout`. If reports remain, it discards the queue, interrupts the collector and waits up to another 250 ms. Reports dropped or interrupted this way count as undelivered and stay out of `shadow.collection.lost`. The count also includes a reservation whose original call is still running. That call still returns its own result. Java cannot stop a collector that ignores interruption, so its daemon thread and the report it holds remain until the collector returns. Such a report can still arrive after it was counted as undelivered. Give blocking collectors their own I/O timeouts. A collector that calls `close()` itself returns immediately and its worker drains the remaining reports without a limit. Use queue depth and comparison exclusions to locate other shortfalls. The [operations skill](../.agents/skills/spring-shadow-operations/SKILL.md) describes how to propose a change and verify it under the same load.
 
+## Pilot in a real service
+
+Start with one read or calculation path without side effects. Let the service decide beforehand how much original p95 may increase.
+
+1. Begin with a low rate such as `shadow.sample-rate=0.01` and confirm that errors, responses and p95 of the original do not change.
+2. Once that is safe, raise the rate in steps to 100% and go through weekday peak load at that rate. The queue hardly fills at a low rate, so problems that appear at 100% stay hidden.
+3. Run for at least two weeks, including deployments and restarts. Turn Shadow off once, and roll back to the previous version once.
+
+Record these values during the pilot.
+
+- Error rate and p95 of the original. Shadow must cause no error and change no response.
+- `shadow.comparison.valid` against `shadow.comparison.targets`, with `TIMED_OUT` and `SATURATED` in `shadow.outcomes`. If valid comparisons drop, check candidate run time together with how many requests arrive at once.
+- `shadow.candidates.queue.depth`, `shadow.collection.lost`, heap use and thread count
+
+Do not apply the result of one service to another. With different candidate run times and arrival patterns, the same settings can give a very different rate of valid comparisons.
+
 ## HTML and Grafana
 
-Enable `shadow.html-report.enabled=true` on LOCAL or REMOTE SOURCE. Set `shadow.html-report.final-mode` and `shadow.html-report.steps.<id>` to match the active comparison policies. Choose `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, and `minimum-final-p95-improvement-percent` for your operation. In administrative code, inject `HtmlReportObserver` and `Shadow`, wait until `shadow.outstandingReportCount() == 0`, then publish to an existing writable directory on a filesystem that supports atomic file replacement.
+Enable `shadow.html-report.enabled=true` on LOCAL or REMOTE SOURCE. Set `shadow.html-report.final-mode` and `shadow.html-report.steps.<id>` to match the active comparison policies. The policy `shadow.final-check.mode` defaults to `VALUE` and the report's `final-mode` to `BOTH`, so with both defaults the report lacks time samples and never passes. Set `final-mode: VALUE` if you compare only values. Choose `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, and `minimum-final-p95-improvement-percent` for your operation. In administrative code, inject `HtmlReportObserver` and `Shadow`, wait until `shadow.outstandingReportCount() == 0`, then publish to an existing writable directory on a filesystem that supports atomic file replacement.
 
 ```java
 var decision = observer.write(Path.of("reports", "shadow.html"), shadow);

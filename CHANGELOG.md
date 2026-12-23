@@ -12,6 +12,8 @@
 - Change the default `shadow.html-report.baseline-version` and `candidate-version` from `미지정` to `unspecified`. Set the versions, or update scripts that look for the old text.
 - Show `annotationComparisons` in the startup diagnostics. `enabled=false` alone looked as if `@Shadow` methods were not compared.
 - Skip a queued LOCAL candidate when the operation's usual run time, plus an eighth, no longer fits before the deadline. It is reported as `TIMED_OUT` with `candidateStarted=false`, possibly before the deadline itself. Workers then run candidates that can still finish, so sustained overload no longer makes almost every comparison expire. An operation that is always skipped still runs once per timeout and recovers when a run finishes. REMOTE and operations behind a circuit breaker are unchanged. `TIMED_OUT` now also counts candidates that never ran, and a candidate may run less often under overload, so do not rely on the number of candidate runs.
+- Correct the guides: `@Shadow` compares without `shadow.enabled`, the Redis backend needs Redis 6.2 or later, and report defaults differ from policy defaults. Add guidance for a pilot in a real service.
+- Publish a [draft of the compatibility policy for 1.0.0](docs/compatibility-1.0-draft.md). It is not in effect yet.
 
 ## 0.9.1
 

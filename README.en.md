@@ -321,7 +321,7 @@ public class QuoteApplication {
 
 </details>
 
-`src/main/resources/application.yml` enables LOCAL with a 100% sample rate for this example. The starter defaults to disabled, LOCAL, a sample rate of `1.0`, and a comparison timeout of `250ms`.
+`src/main/resources/application.yml` enables LOCAL with a 100% sample rate for this example. When `shadow.enabled` is not set, `@Shadow` methods compare and `Shadow.compare` does not. This example calls `Shadow.compare`, so it needs `true`. The other defaults are LOCAL, a sample rate of `1.0`, and a comparison timeout of `250ms`.
 
 ```yaml
 server:
@@ -596,7 +596,7 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 
 ## Project links
 
-[Versioning policy](docs/versioning.md) · [Release procedure](docs/releasing.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Reporting security issues](SECURITY.md)
+[Versioning policy](docs/versioning.md) · [Compatibility policy draft for 1.0.0](docs/compatibility-1.0-draft.md) · [Release procedure](docs/releasing.md) · [Changelog](CHANGELOG.md) · [Contributing](CONTRIBUTING.md) · [Reporting security issues](SECURITY.md)
 
 [Maven Central publishing and dry runs](docs/releasing.md#maven-central-publishing)
 
