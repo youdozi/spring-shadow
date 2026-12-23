@@ -370,20 +370,21 @@ jobs:
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/shadow-extended"; mkdir -p "$out"
-          read -r kind java boot <<< "$EXERCISE"
+          read -r kind java boot version <<< "$EXERCISE"  # consumer JAVA BOOT VERSION | mixed central|source OLD NEW
           if [[ "$kind" == consumer ]]; then
             home="JAVA_HOME_${java}_X64"; export JAVA_HOME="${!home}" PATH="${!home}/bin:$PATH"
-            gradle=(--gradle); if [[ "$java $boot" == "25 3.5.16" || "$boot" == 3.0.0 ]]; then gradle=(); fi
-            python3 scripts/verify-compatibility.py --central --shadow-version 0.10.0 "${gradle[@]}" \
+            gradle=(--gradle); if [[ "$boot" == 3.0.0 ]]; then gradle=(); fi
+            python3 scripts/verify-compatibility.py --central --shadow-version "$version" "${gradle[@]}" \
               --java-major "$java" --boot "$boot" 2>&1 | tee "$out/log.txt"
             exit
           fi
           # "mixed central" resolves the libraries from Maven Central; "mixed source" builds them from the commits.
           am=(); if [[ "$java" == source ]]; then am=(-am); fi
           j17="$JAVA_HOME_17_X64"; j21="$JAVA_HOME_21_X64"
-          for pair in "0.9.1 51b061a1efcd2a63cde229cae2828db5a7ffe17c" "0.10.0 5119a35c7dcaf1771930ed66b98a5c7364f1173c"; do
-            read -r version sha <<< "$pair"
-            git fetch -q --no-tags --depth=1 origin "$sha"
+          from="$boot" to="$version"
+          for version in "$from" "$to"; do
+            git fetch -q --no-tags --depth=1 origin "refs/tags/v$version"
+            sha=$(git rev-parse FETCH_HEAD^{commit}); echo "v$version $sha" | tee -a "$out/tags.txt"
             mkdir "$RUNNER_TEMP/$version"; git archive "$sha" | tar -xf - -C "$RUNNER_TEMP/$version"
             cd "$RUNNER_TEMP/$version"
             mvn=(mvn -B -ntp -q --strict-checksums --settings .github/maven-settings.xml "${am[@]}" -DskipTests)
@@ -408,14 +409,14 @@ jobs:
             fi
             cd "$GITHUB_WORKSPACE"
           done
-          for pair in "0.9.1 0.10.0" "0.10.0 0.9.1"; do
+          for pair in "$from $to" "$to $from"; do
             read -r three four <<< "$pair"
             (cd "$RUNNER_TEMP/$four" && python3 -u order-rest-sample/scripts/verify-http.py --boot3-jar "$RUNNER_TEMP/boot3-$three.jar" \
               --boot3-java "$j17/bin/java" --boot4-java "$j21/bin/java") 2>&1 | tee "$out/remote-boot3-$three-boot4-$four.txt"
           done
           export JAVA_HOME="$j17" PATH="$j17/bin:$PATH"
-          old="$RUNNER_TEMP/0.9.1/distributed-sample/target/distributed-sample-0.9.1.jar"
-          new="$RUNNER_TEMP/0.10.0/distributed-sample/target/distributed-sample-0.10.0.jar"
+          old="$RUNNER_TEMP/$from/distributed-sample/target/distributed-sample-$from.jar"
+          new="$RUNNER_TEMP/$to/distributed-sample/target/distributed-sample-$to.jar"
           python3 distributed-sample/verify-published-upgrade.py "$old" "$new" "$out/upgrade" 2>&1 | tee "$out/upgrade.txt"
           python3 distributed-sample/verify-readiness.py --jar "$new" --peer-jar "$old" --out "$out/readiness" 2>&1 | tee "$out/readiness.txt"
 

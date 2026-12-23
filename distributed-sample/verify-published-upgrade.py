@@ -46,7 +46,7 @@ def stable(report):
 
 def run(backend, options):
     seen, results = {}, []
-    for step, jar in (("0.9.1", old), ("0.10.0", new), ("0.9.1-rollback", old)):
+    for step, jar in (("old", old), ("new", new), ("old-rollback", old)):
         process, port = start(jar, out / f"{backend}-{step}.log", options)
         try:
             for window, (writer, stored) in seen.items():

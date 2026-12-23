@@ -348,8 +348,8 @@ def main():
     if args.gradle or args.gradle_only:
         if any(boot.split(".")[0] not in GRADLE for boot in args.boot):
             parser.error("Gradle consumers require Boot 3.x or 4.x")
-        if args.java_major == 25 and any(boot.startswith("3.") for boot in args.boot):
-            parser.error("Boot 3.x uses Gradle 8, which cannot build on JDK 25")
+        if args.java_major == 25:
+            GRADLE["3"] = GRADLE["4"]  # Gradle 8 cannot run on JDK 25
 
     runtime_options = []
     if args.java_major:
