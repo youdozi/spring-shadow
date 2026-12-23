@@ -10,13 +10,17 @@ from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
 GROUP = "io.github.youdozi"
-VERSION = "0.1.3"
 CENTRAL = "https://repo.maven.apache.org/maven2/" + GROUP.replace(".", "/")
-ARTIFACTS = {
-    "shadow-core": ("3585a3b7229c555e775bc7595d3a8d9d0baa562e920e8c4173d1adb352bd9fbe",
-                    "local/shadow/Shadow.class"),
-    "shadow-spring-boot-starter": ("f9034100d2bb5321d34f2833452e26b0dd584f59983a3db2802e08012480de07",
-                                   "local/shadow/boot/RemoteWire.class"),
+CLASSES = {"shadow-core": "local/shadow/Shadow.class",
+           "shadow-spring-boot-starter": "local/shadow/boot/RemoteWire.class"}
+# Class file major version (JDK) and SHA-256 of each published JAR.
+RELEASES = {
+    "0.1.3": (21, {
+        "shadow-core": "3585a3b7229c555e775bc7595d3a8d9d0baa562e920e8c4173d1adb352bd9fbe",
+        "shadow-spring-boot-starter": "f9034100d2bb5321d34f2833452e26b0dd584f59983a3db2802e08012480de07"}),
+    "0.9.1": (17, {
+        "shadow-core": "4c28defae8a5faacd80b641f12a56138b6ab2e2d6e9ca86ac7ccc917ec90742a",
+        "shadow-spring-boot-starter": "cffc3fd9bfb538eb2531e838c7671ca8f3d4917dff47887b47ae02a9b4e81163"}),
 }
 PRIOR_V3_SHA256 = "5a8b557935e0369d540081a49aeb7f9e35d049f24ad586caba95c275e6801aca"
 REPORTS = Path("shadow-spring-boot-starter/target/surefire-reports")
@@ -26,10 +30,11 @@ HISTORICAL_TESTS = {
 }
 
 
-def download_release(directory):
-    for module, (digest, class_file) in ARTIFACTS.items():
-        name = f"{module}-{VERSION}.jar"
-        url = f"{CENTRAL}/{module}/{VERSION}/{name}"
+def download_release(directory, version):
+    java, digests = RELEASES[version]
+    for module, digest in digests.items():
+        name = f"{module}-{version}.jar"
+        url = f"{CENTRAL}/{module}/{version}/{name}"
         jar = subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", "30", url])
         if hashlib.sha256(jar).hexdigest() != digest:
             raise ValueError(f"Unexpected SHA-256 for {url}")
@@ -39,11 +44,11 @@ def download_release(directory):
             coordinates = dict(line.split("=", 1) for line in
                                archive.read(f"META-INF/maven/{GROUP}/{module}/pom.properties").decode().splitlines()
                                if line and not line.startswith("#"))
-            if coordinates != {"groupId": GROUP, "artifactId": module, "version": VERSION}:
+            if coordinates != {"groupId": GROUP, "artifactId": module, "version": version}:
                 raise ValueError(f"Unexpected Maven coordinates for {name}")
-            if archive.read(class_file)[:8] != b"\xca\xfe\xba\xbe\x00\x00\x00\x41":
-                raise ValueError(f"Expected JDK 21 bytecode in {name}")
-        print(f"Verified {GROUP}:{module}:{VERSION}, JDK 21, SHA-256 {digest}", flush=True)
+            if archive.read(CLASSES[module])[:8] != b"\xca\xfe\xba\xbe" + (java + 44).to_bytes(4, "big"):
+                raise ValueError(f"Expected JDK {java} bytecode in {name}")
+        print(f"Verified {GROUP}:{module}:{version}, JDK {java}, SHA-256 {digest}", flush=True)
 
 
 def run_tests(maven, root, tests, *properties):
@@ -85,16 +90,19 @@ def completed(root, test, count):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Verify the published JDK 21 Spring Shadow release against this checkout.")
+    parser = argparse.ArgumentParser(description="Verify published Spring Shadow releases against this checkout.")
     parser.add_argument("--maven", default="mvn", help="Maven executable (run with JAVA_HOME set to a JDK 21)")
     parser.add_argument("--prior-v3-source", type=Path, help="historical spring-shadow-nested-json-source.zip")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory(prefix="shadow-replay-release-") as temporary:
         directory = Path(temporary)
-        download_release(directory)
-        mixed = run_tests(args.maven, ROOT, "ReplayReleaseCompatibilityIT", "-Dshadow.boot.baseline=4.2.0",
-                          f"-Dshadow.replay.release.directory={directory}")
-        mixed = mixed == 0 and completed(ROOT, "ReplayReleaseCompatibilityIT", 8)
+        mixed = True
+        for version in RELEASES:
+            download_release(directory, version)
+            code = run_tests(args.maven, ROOT, "ReplayReleaseCompatibilityIT", "-Dshadow.boot.baseline=4.2.0",
+                             f"-Dshadow.replay.release.directory={directory}",
+                             f"-Dshadow.replay.release.version={version}")
+            mixed = code == 0 and completed(ROOT, "ReplayReleaseCompatibilityIT", 8) and mixed
         if args.prior_v3_source:
             historical = verify_prior_v3(args.maven, args.prior_v3_source, directory)
         else:

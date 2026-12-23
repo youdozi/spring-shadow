@@ -25,11 +25,16 @@ MODULES = {
     "shadow-core": "32f9b0e6b38cbc96994534d834f6542abf092f74c383a0eea8a0c67dae4f14d2",
     "shadow-spring-boot-starter": "a71eb104ec012c179899d876d1fd267b1ccd469ec4bce7af30807b13a9d2c6de",
 }
-# The performance baseline stays at 0.8.0. API checks also cover the latest published release.
-LATEST_RELEASE = "0.9.0"
-LATEST_MODULES = {
-    "shadow-core": "e49f9fc505a4e5116dd010e230bc784d0a645ccea608c4012de59ba661b5aca4",
-    "shadow-spring-boot-starter": "13e644219407b248eef1f05ecf02b357d25e4c1585ea0a1a660bb74d49129484",
+# The performance baseline stays at 0.8.0. API checks also cover every later published release.
+LATER_RELEASES = {
+    "0.9.0": {
+        "shadow-core": "e49f9fc505a4e5116dd010e230bc784d0a645ccea608c4012de59ba661b5aca4",
+        "shadow-spring-boot-starter": "13e644219407b248eef1f05ecf02b357d25e4c1585ea0a1a660bb74d49129484",
+    },
+    "0.9.1": {
+        "shadow-core": "4c28defae8a5faacd80b641f12a56138b6ab2e2d6e9ca86ac7ccc917ec90742a",
+        "shadow-spring-boot-starter": "cffc3fd9bfb538eb2531e838c7671ca8f3d4917dff47887b47ae02a9b4e81163",
+    },
 }
 DEPENDENCIES = {
     "opentelemetry-api": "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a",
@@ -273,9 +278,10 @@ def main():
                 for name, digest in MODULES.items()]
     candidate = [(ROOT / name / "target" / f"{name}-{version}.jar").resolve(strict=True) for name in MODULES]
     if args.mode == "api":
-        latest = [fetch(args.out, f"io/github/youdozi/{name}/{LATEST_RELEASE}/{name}-{LATEST_RELEASE}.jar", digest)
-                  for name, digest in LATEST_MODULES.items()]
-        for release, jars in ((RELEASE, baseline), (LATEST_RELEASE, latest)):
+        compare_api(args.out, RELEASE, baseline, candidate)
+        for release, modules in LATER_RELEASES.items():
+            jars = [fetch(args.out, f"io/github/youdozi/{name}/{release}/{name}-{release}.jar", digest)
+                    for name, digest in modules.items()]
             compare_api(args.out, release, jars, candidate)
         return 0
     return compare_performance(args, baseline, candidate)

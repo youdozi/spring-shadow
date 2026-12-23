@@ -1,0 +1,147 @@
+distributed_readiness.aggregate.decision string
+distributed_readiness.aggregate.evidence.baseline.* number
+distributed_readiness.aggregate.evidence.candidate.* number
+distributed_readiness.aggregate.evidence.counts.MATCH number
+distributed_readiness.aggregate.evidence.counts.OPPORTUNITIES number
+distributed_readiness.aggregate.evidence.offered_by_slice[]
+distributed_readiness.aggregate.evidence.offered_by_slice[] number
+distributed_readiness.aggregate.evidence.valid_by_slice[]
+distributed_readiness.aggregate.evidence.valid_by_slice[] number
+distributed_readiness.aggregate.metrics.adaptive_skips number
+distributed_readiness.aggregate.metrics.baseline_errors number
+distributed_readiness.aggregate.metrics.baseline_p95_lower_ns number
+distributed_readiness.aggregate.metrics.baseline_p95_ns number
+distributed_readiness.aggregate.metrics.baseline_p95_upper_ns number
+distributed_readiness.aggregate.metrics.blocked_comparisons number
+distributed_readiness.aggregate.metrics.candidate_p95_lower_ns number
+distributed_readiness.aggregate.metrics.candidate_p95_ns number
+distributed_readiness.aggregate.metrics.candidate_p95_upper_ns number
+distributed_readiness.aggregate.metrics.collector_errors number
+distributed_readiness.aggregate.metrics.comparison_errors number
+distributed_readiness.aggregate.metrics.comparison_missing_percent number
+distributed_readiness.aggregate.metrics.comparisons_without_usable_value number
+distributed_readiness.aggregate.metrics.coverage_percent number
+distributed_readiness.aggregate.metrics.error_percent number
+distributed_readiness.aggregate.metrics.fixed_sample_exclusions number
+distributed_readiness.aggregate.metrics.match_percent number
+distributed_readiness.aggregate.metrics.matches number
+distributed_readiness.aggregate.metrics.mismatches number
+distributed_readiness.aggregate.metrics.missing_comparisons number
+distributed_readiness.aggregate.metrics.missing_without_error number
+distributed_readiness.aggregate.metrics.opportunities number
+distributed_readiness.aggregate.metrics.p95_approximate boolean
+distributed_readiness.aggregate.metrics.p95_increase_lower_percent number
+distributed_readiness.aggregate.metrics.p95_increase_upper_percent number
+distributed_readiness.aggregate.metrics.pending number
+distributed_readiness.aggregate.metrics.report_capacity_skips number
+distributed_readiness.aggregate.metrics.timing_pairs number
+distributed_readiness.aggregate.metrics.valid_comparisons number
+distributed_readiness.aggregate.unknown[]
+distributed_readiness.aggregate.violations[]
+distributed_readiness.assessed_at_ms number
+distributed_readiness.criteria.maximum_error_percent number
+distributed_readiness.criteria.maximum_p95_increase_percent number
+distributed_readiness.criteria.minimum_coverage_percent number
+distributed_readiness.criteria.minimum_match_percent number
+distributed_readiness.criteria.minimum_valid_comparisons number
+distributed_readiness.decision string
+distributed_readiness.deployment string
+distributed_readiness.evidence_status string
+distributed_readiness.expected_instances[]
+distributed_readiness.expected_instances[] string
+distributed_readiness.expires_at_ms number
+distributed_readiness.fresh_after_ms number
+distributed_readiness.generated_at_ms number
+distributed_readiness.instances.*.assessment.decision string
+distributed_readiness.instances.*.assessment.evidence.baseline.* number
+distributed_readiness.instances.*.assessment.evidence.candidate.* number
+distributed_readiness.instances.*.assessment.evidence.counts.MATCH number
+distributed_readiness.instances.*.assessment.evidence.counts.OPPORTUNITIES number
+distributed_readiness.instances.*.assessment.evidence.offered_by_slice[]
+distributed_readiness.instances.*.assessment.evidence.offered_by_slice[] number
+distributed_readiness.instances.*.assessment.evidence.valid_by_slice[]
+distributed_readiness.instances.*.assessment.evidence.valid_by_slice[] number
+distributed_readiness.instances.*.assessment.metrics.adaptive_skips number
+distributed_readiness.instances.*.assessment.metrics.baseline_errors number
+distributed_readiness.instances.*.assessment.metrics.baseline_p95_lower_ns number
+distributed_readiness.instances.*.assessment.metrics.baseline_p95_ns number
+distributed_readiness.instances.*.assessment.metrics.baseline_p95_upper_ns number
+distributed_readiness.instances.*.assessment.metrics.blocked_comparisons number
+distributed_readiness.instances.*.assessment.metrics.candidate_p95_lower_ns number
+distributed_readiness.instances.*.assessment.metrics.candidate_p95_ns number
+distributed_readiness.instances.*.assessment.metrics.candidate_p95_upper_ns number
+distributed_readiness.instances.*.assessment.metrics.collector_errors number
+distributed_readiness.instances.*.assessment.metrics.comparison_errors number
+distributed_readiness.instances.*.assessment.metrics.comparison_missing_percent number
+distributed_readiness.instances.*.assessment.metrics.comparisons_without_usable_value number
+distributed_readiness.instances.*.assessment.metrics.coverage_percent number
+distributed_readiness.instances.*.assessment.metrics.error_percent number
+distributed_readiness.instances.*.assessment.metrics.fixed_sample_exclusions number
+distributed_readiness.instances.*.assessment.metrics.match_percent number
+distributed_readiness.instances.*.assessment.metrics.matches number
+distributed_readiness.instances.*.assessment.metrics.mismatches number
+distributed_readiness.instances.*.assessment.metrics.missing_comparisons number
+distributed_readiness.instances.*.assessment.metrics.missing_without_error number
+distributed_readiness.instances.*.assessment.metrics.opportunities number
+distributed_readiness.instances.*.assessment.metrics.p95_approximate boolean
+distributed_readiness.instances.*.assessment.metrics.p95_increase_lower_percent number
+distributed_readiness.instances.*.assessment.metrics.p95_increase_upper_percent number
+distributed_readiness.instances.*.assessment.metrics.pending number
+distributed_readiness.instances.*.assessment.metrics.report_capacity_skips number
+distributed_readiness.instances.*.assessment.metrics.timing_pairs number
+distributed_readiness.instances.*.assessment.metrics.valid_comparisons number
+distributed_readiness.instances.*.assessment.unknown[]
+distributed_readiness.instances.*.assessment.violations[]
+distributed_readiness.instances.*.decision string
+distributed_readiness.instances.*.operations.*.decision string
+distributed_readiness.instances.*.operations.*.evidence.baseline.* number
+distributed_readiness.instances.*.operations.*.evidence.candidate.* number
+distributed_readiness.instances.*.operations.*.evidence.counts.MATCH number
+distributed_readiness.instances.*.operations.*.evidence.counts.OPPORTUNITIES number
+distributed_readiness.instances.*.operations.*.evidence.offered_by_slice[]
+distributed_readiness.instances.*.operations.*.evidence.offered_by_slice[] number
+distributed_readiness.instances.*.operations.*.evidence.valid_by_slice[]
+distributed_readiness.instances.*.operations.*.evidence.valid_by_slice[] number
+distributed_readiness.instances.*.operations.*.metrics.adaptive_skips number
+distributed_readiness.instances.*.operations.*.metrics.baseline_errors number
+distributed_readiness.instances.*.operations.*.metrics.baseline_p95_lower_ns number
+distributed_readiness.instances.*.operations.*.metrics.baseline_p95_ns number
+distributed_readiness.instances.*.operations.*.metrics.baseline_p95_upper_ns number
+distributed_readiness.instances.*.operations.*.metrics.blocked_comparisons number
+distributed_readiness.instances.*.operations.*.metrics.candidate_p95_lower_ns number
+distributed_readiness.instances.*.operations.*.metrics.candidate_p95_ns number
+distributed_readiness.instances.*.operations.*.metrics.candidate_p95_upper_ns number
+distributed_readiness.instances.*.operations.*.metrics.collector_errors number
+distributed_readiness.instances.*.operations.*.metrics.comparison_errors number
+distributed_readiness.instances.*.operations.*.metrics.comparison_missing_percent number
+distributed_readiness.instances.*.operations.*.metrics.comparisons_without_usable_value number
+distributed_readiness.instances.*.operations.*.metrics.coverage_percent number
+distributed_readiness.instances.*.operations.*.metrics.error_percent number
+distributed_readiness.instances.*.operations.*.metrics.fixed_sample_exclusions number
+distributed_readiness.instances.*.operations.*.metrics.match_percent number
+distributed_readiness.instances.*.operations.*.metrics.matches number
+distributed_readiness.instances.*.operations.*.metrics.mismatches number
+distributed_readiness.instances.*.operations.*.metrics.missing_comparisons number
+distributed_readiness.instances.*.operations.*.metrics.missing_without_error number
+distributed_readiness.instances.*.operations.*.metrics.opportunities number
+distributed_readiness.instances.*.operations.*.metrics.p95_approximate boolean
+distributed_readiness.instances.*.operations.*.metrics.p95_increase_lower_percent number
+distributed_readiness.instances.*.operations.*.metrics.p95_increase_upper_percent number
+distributed_readiness.instances.*.operations.*.metrics.pending number
+distributed_readiness.instances.*.operations.*.metrics.report_capacity_skips number
+distributed_readiness.instances.*.operations.*.metrics.timing_pairs number
+distributed_readiness.instances.*.operations.*.metrics.valid_comparisons number
+distributed_readiness.instances.*.operations.*.offered_by_slice[]
+distributed_readiness.instances.*.operations.*.offered_by_slice[] number
+distributed_readiness.instances.*.operations.*.unknown[]
+distributed_readiness.instances.*.operations.*.valid_by_slice[]
+distributed_readiness.instances.*.operations.*.valid_by_slice[] number
+distributed_readiness.instances.*.operations.*.violations[]
+distributed_readiness.instances.*.state string
+distributed_readiness.live boolean
+distributed_readiness.operations[]
+distributed_readiness.operations[] string
+distributed_readiness.schema_version number
+distributed_readiness.settlement_ms number
+distributed_readiness.window_end_ms number
+distributed_readiness.window_start_ms number
