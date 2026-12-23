@@ -589,7 +589,7 @@ The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local
 | Setting | Default and behavior |
 | --- | --- |
 | `shadow.sample-rate` | 1.0. When a call supplies a probability through `Shadow.Sampling`, Shadow draws once at the lower of the two rates. Zero always skips. |
-| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. LOCAL counts a queued candidate as `TIMED_OUT` without running it when the operation's recent run time (median plus an eighth) exceeds the time left. This does not apply to REMOTE or to operations behind a circuit breaker. |
 | `shadow.adaptive-sampling.enabled`, `queue-reserve` | Disabled by default, with a reserve of 1. LOCAL and SOURCE skip candidates based on incoming work and available queue space. |
 | `shadow.report-capacity`, `report-drain-timeout` | Default to `max(16, queue-capacity) + 65` and 5s. One dedicated worker delivers reports. An exhausted reservation gives `REPORT_CAPACITY_SKIP`. At its default of 0, `report-capture-capacity` shares reservations. Setting it above 0 allows optional `dynamic-report-allocation`. The in-memory buffer ends with the JVM. |
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | Default to 65,536 bytes and 32,768 UUIDs. TARGET returns 409 for an active UUID or a repeat within 60 seconds of completion and 503 for a new UUID when the registry is full. |

@@ -589,7 +589,7 @@ TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address
 | 설정 | 기본값과 확인할 점 |
 | --- | --- |
 | `shadow.sample-rate` | 1.0. 요청별 `Shadow.Sampling` 확률을 주면 두 값 중 작은 확률로 한 번 추첨합니다. 0은 생략합니다. |
-| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. LOCAL은 업무의 최근 실행 시간(중앙값에 1/8을 더한 값)이 남은 기한보다 길면 대기 중인 후보를 실행하지 않고 `TIMED_OUT`으로 집계합니다. 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다. |
 | `shadow.adaptive-sampling.enabled`, `queue-reserve` | 기본 false, 대기 여유 1. LOCAL·SOURCE에서 유입과 큐 상태에 따라 후보를 생략합니다. |
 | `shadow.report-capacity`, `report-drain-timeout` | 기본 `max(16, queue-capacity) + 65`, 5s. 보고는 전용 워커 하나가 전달합니다. 예약 부족은 `REPORT_CAPACITY_SKIP`입니다. `report-capture-capacity` 기본 0은 예약을 공유하며, 별도 양수 용량을 설정하면 `dynamic-report-allocation`을 선택할 수 있습니다. 메모리 버퍼는 JVM 종료 후 남지 않습니다. |
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | 기본 65,536바이트, 32,768 UUID. TARGET은 실행 중이거나 완료 후 60초 이내에 같은 UUID를 409로 거부하고, 한도가 차면 새 요청에 503을 반환합니다. |
