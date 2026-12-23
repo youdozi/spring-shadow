@@ -65,7 +65,7 @@ java -jar target/shadow-annotation-1.jar --shadow.enabled=false
 
 ## 설치
 
-JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 Central에 반영된 뒤 `0.9.1` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 `0.9.1` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
@@ -185,7 +185,7 @@ JAVA_HOME="$JDK25" python3 scripts/verify-compatibility.py "$work/shadow-compati
 
 ## 비교는 어떻게 동작하나요?
 
-Starter는 기본적으로 비활성입니다. `shadow.enabled=true`로 켜면 성공한 AS-IS 호출 중 표집된 호출의 후보를 유한 실행기와 큐에 제출합니다. AS-IS는 요청 스레드에서 한 번 실행되고 결과나 예외를 그대로 전달합니다. 후보 실행, 비교 판정, 보고 수집은 비동기로 진행됩니다. AS-IS가 예외를 던지면 후보를 제출하지 않습니다. 비활성일 때는 AS-IS만 실행하고 Shadow의 구간 advisor와 프록시 생성기를 등록하지 않습니다.
+`shadow.enabled`를 생략하면 `@Shadow` 메서드는 비교하고 `Shadow.compare`는 원본만 실행합니다. `true`나 `false`를 지정하면 둘 다 그 값을 따릅니다. 비교가 켜지면 성공한 AS-IS 호출 중 표집된 호출의 후보를 유한 실행기와 큐에 제출합니다. AS-IS는 요청 스레드에서 한 번 실행되고 결과나 예외를 그대로 전달합니다. 후보 실행, 비교 판정, 보고 수집은 비동기로 진행됩니다. AS-IS가 예외를 던지면 후보를 제출하지 않습니다. `shadow.enabled=false`이면 AS-IS만 실행하고 Shadow의 구간 advisor와 프록시 생성기를 등록하지 않습니다.
 
 두 계산에 불변 입력을 전달하고 비교할 결과도 불변으로 유지하세요. 요청 범위 빈이나 트랜잭션을 후보에 캡처하면 원본 호출과 같은 문맥을 기대할 수 없습니다. 별도 스레드를 만드는 후보나 비동기 반환형은 실제 비동기 작업의 완료 시간과 결과까지 계측하지 않습니다.
 
@@ -422,7 +422,7 @@ curl -fsS -X POST http://127.0.0.1:8080/sample/run
 python3 scripts/check-quality-gate.py --readiness /tmp/shadow-readiness/hold.json
 ```
 
-실제 앱에서는 `shadow.html-report.enabled`와 `shadow.html-report.readiness.enabled`를 켭니다. 대표 입력이 포함된 구간을 수집한 뒤 작업을 드레인하고 `HtmlReportObserver.writeJson`으로 JSON을 저장합니다. `readiness.metrics`의 분모와 설정 기준, 사유를 함께 읽으세요. 기존 `quality_gate`의 기준과 분모는 유지됩니다.
+실제 앱에서는 `shadow.html-report.enabled`와 `shadow.html-report.readiness.enabled`를 켭니다. 대표 입력이 포함된 구간을 수집한 뒤 작업을 드레인하고 `HtmlReportObserver.writeJson`으로 JSON을 저장합니다. `readiness.metrics`의 분모와 설정 기준, 사유를 함께 읽으세요. `shadow.html-report.readiness.minimum-coverage-percent`의 기본값은 100이고 `shadow.readiness-windows`의 기본값은 95이므로, 둘 다 쓴다면 값을 직접 맞추세요. 기존 `quality_gate`의 기준과 분모는 유지됩니다.
 
 | 근거 | 계산 방법 |
 | --- | --- |
@@ -465,7 +465,7 @@ shadow:
     maximum-p95-increase-percent: 5
 ```
 
-그룹 안에서는 배포 이름, 인스턴스 목록, 작업 ID, 시간창, 정산 시간, 판정 기준을 맞춥니다. 실행 중인 프로세스마다 고유한 인스턴스 ID를 할당하고 시계를 동기화합니다. 원본·후보 버전이나 비교 계약을 바꾸면 배포 이름도 바꿉니다. `operations`에는 비교에 쓰는 작업 ID를 그대로 적습니다. 0.10.0부터 `@Shadow`의 기본 ID인 `클래스 이름#메서드`도 쓸 수 있습니다(예: `com.shop.Pricing#quote`). ID는 문자, 숫자, `_ $ . : # -`로 256자까지 가능합니다. 0.9.1과 그 판독기는 `#`과 `$`가 없는 80자까지만 받으므로, 되돌릴 가능성이 있으면 `@Shadow(operation = "quote")`처럼 직접 지정하세요. REMOTE 계약 이름의 규칙은 그대로이며 `A-Z a-z 0-9 _ . @ -`로 64자까지입니다. REDIS 백엔드는 `spring-boot-starter-data-redis`를 추가하고 앱의 `StringRedisTemplate`을 사용합니다. 비공개 Redis에 연결하고 필요한 TLS와 인증, 명령과 연결 제한 시간을 설정합니다. Redis는 만료 키에 건수와 시간 분포를 저장합니다. 인스턴스 임대가 같은 ID의 중복 집계를 막습니다. `settlement`에는 원본·후보 실행과 리포트 전달 시간을 반영합니다. Redis 장애나 인스턴스 임대 만료 시 해당 인스턴스의 최신 판정 증거를 사용할 수 없습니다. 재시작한 인스턴스는 다시 전체 시간창을 관측해야 합니다.
+그룹 안에서는 배포 이름, 인스턴스 목록, 작업 ID, 시간창, 정산 시간, 판정 기준을 맞춥니다. 실행 중인 프로세스마다 고유한 인스턴스 ID를 할당하고 시계를 동기화합니다. 원본·후보 버전이나 비교 계약을 바꾸면 배포 이름도 바꿉니다. `operations`에는 비교에 쓰는 작업 ID를 그대로 적습니다. 0.10.0부터 `@Shadow`의 기본 ID인 `클래스 이름#메서드`도 쓸 수 있습니다(예: `com.shop.Pricing#quote`). ID는 문자, 숫자, `_ $ . : # -`로 256자까지 가능합니다. 0.9.1과 그 판독기는 `#`과 `$`가 없는 80자까지만 받으므로, 되돌릴 가능성이 있으면 `@Shadow(operation = "quote")`처럼 직접 지정하세요. REMOTE 계약 이름의 규칙은 그대로이며 `A-Z a-z 0-9 _ . @ -`로 64자까지입니다. REDIS 백엔드에는 Redis 6.2 이상이 필요합니다. `spring-boot-starter-data-redis`를 추가하고 앱의 `StringRedisTemplate`을 사용합니다. 비공개 Redis에 연결하고 필요한 TLS와 인증, 명령과 연결 제한 시간을 설정합니다. Redis는 만료 키에 건수와 시간 분포를 저장합니다. 인스턴스 임대가 같은 ID의 중복 집계를 막습니다. `settlement`에는 원본·후보 실행과 리포트 전달 시간을 반영합니다. Redis 장애나 인스턴스 임대 만료 시 해당 인스턴스의 최신 판정 증거를 사용할 수 없습니다. 재시작한 인스턴스는 다시 전체 시간창을 관측해야 합니다.
 
 단일 인스턴스는 추가 의존성 없이 `MEMORY`를 사용합니다. 재시작 후 이력이 필요하면 `FILE`과 `history-directory`를 설정합니다. 하드 링크를 지원하는 로컬 파일시스템의 비공개 디렉터리를 사용합니다. 모든 백엔드의 조회 범위는 제한됩니다. FILE은 실행 중인 인스턴스가 소유한 만료 파일을 정리하고 REDIS는 키를 만료시킵니다. 저장 항목에는 설정한 작업 ID와 건수·시간 분포가 포함됩니다. 입력·반환값, 필드 차이, 비교 ID와 인증 정보는 저장하지 않습니다.
 
@@ -499,9 +499,25 @@ curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 
 `shadow.collection.delivery.end_to_end`는 비교 제출부터 수집기가 성공적으로 반환하기까지의 시간입니다. `shadow.collection.lost`는 캡처·리포트 용량 부족과 수집기 실패를 합산합니다. `shadow.collection.drain.undelivered`는 종료 메서드가 반환할 때 남아 있는 건수입니다. 종료할 때는 먼저 `shadow.report-drain-timeout`까지 기다립니다. 리포트가 남아 있으면 대기열을 버리고 수집기에 인터럽트를 보낸 뒤 최대 250ms를 더 기다립니다. 이렇게 버리거나 중단한 리포트는 미전달로만 집계하고 `shadow.collection.lost`에는 더하지 않습니다. 원본 호출이 아직 실행 중인 예약도 미전달에 포함되며, 그 호출은 자신의 결과를 그대로 반환합니다. Java는 인터럽트를 무시하는 수집기를 강제로 멈출 수 없습니다. 이 경우 수집기가 반환할 때까지 데몬 스레드와 처리 중이던 리포트가 남고, 미전달로 집계한 리포트가 나중에 전달될 수도 있습니다. 블로킹 수집기에는 자체 I/O 타임아웃을 설정하세요. 수집기 안에서 `close()`를 호출하면 바로 반환되며, 워커는 남은 리포트를 시간 제한 없이 처리합니다. 비교 제외와 큐 깊이를 함께 보면 다른 누락 원인을 찾을 수 있습니다. [운영 분석 스킬](../.agents/skills/spring-shadow-operations/SKILL.md)의 절차에 따라 설정 하나를 바꾸고 동일한 부하에서 확인하세요.
 
+## 실제 서비스에 시범 적용하기
+
+부작용이 없는 읽기나 계산 경로 한 곳에서 시작합니다. 원본 p95 증가를 어디까지 허용할지는 서비스가 미리 정합니다.
+
+1. `shadow.sample-rate=0.01`처럼 낮은 표집률로 시작해 원본의 오류, 응답, p95가 그대로인지 확인합니다.
+2. 안전을 확인하면 표집률을 단계적으로 100%까지 올리고, 그 상태로 평일 최대 부하를 겪게 합니다. 낮은 표집률에서는 큐가 거의 차지 않으므로 100%에서 생기는 문제를 볼 수 없습니다.
+3. 최소 2주 동안 배포와 재시작까지 포함해 운영합니다. 끄기와 이전 버전으로 되돌리기도 실제로 한 번씩 해 봅니다.
+
+운영하는 동안 다음 값을 기록합니다.
+
+- 원본의 오류율과 p95. Shadow 때문에 생긴 오류나 응답 변경은 0건이어야 합니다.
+- `shadow.comparison.targets` 대비 `shadow.comparison.valid`, 그리고 `shadow.outcomes`의 `TIMED_OUT`과 `SATURATED`. 유효 비교가 줄면 후보 실행 시간과 한꺼번에 들어오는 요청 수를 함께 확인합니다.
+- `shadow.candidates.queue.depth`, `shadow.collection.lost`, 힙 사용량, 스레드 수
+
+서비스 하나의 결과를 다른 서비스에 그대로 적용하지 마세요. 후보 실행 시간과 요청이 몰리는 방식이 다르면 같은 설정에서도 유효 비교율이 크게 달라집니다.
+
 ## HTML과 Grafana
 
-LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞추고, `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
+LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞춥니다. 정책인 `shadow.final-check.mode`의 기본값은 `VALUE`이고 리포트의 `final-mode` 기본값은 `BOTH`입니다. 둘 다 기본값이면 시간 표본이 없어 통과할 수 없으므로, 값만 비교한다면 `final-mode: VALUE`로 설정하세요. `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
 
 ```java
 var decision = observer.write(Path.of("reports", "shadow.html"), shadow);
