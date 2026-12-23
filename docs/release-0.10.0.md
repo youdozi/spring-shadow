@@ -44,6 +44,7 @@ Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.0`을 �
 - 기한이 짧고 버스트가 처리량을 넘으면 적응형이 고정 표집보다 유효 비교율이 낮습니다. 유효 비교를 가장 많이 얻는 것이 목적이면 고정 표집을 사용하세요. 적응형은 후보 실행량을 줄이는 데 씁니다.
 - 후보 실행 시간이 들쭉날쭉하면 여유가 있어도 적응형 비율이 잠시 떨어질 수 있습니다.
 - 후보가 모두 기한을 넘겨 적응형 비율이 최소까지 내려가면 후보가 정상으로 돌아와도 비율이 천천히 오릅니다. 0.9.1과 같습니다.
+- 고정 표집이 과부하일 때 원본 호출 p95가 0.9.1보다 평균 약 1.2µs 늘었습니다. 6분씩 짝지은 12회에서 모두 더 높았습니다([실행 51301225895](https://github.com/youdozi/spring-shadow/actions/runs/51301225895)).
 - 실제 서비스, CPU를 많이 쓰는 후보, REMOTE에서의 과부하는 이 비교에 포함하지 않았습니다.
 
 부하 시험 수치와 태그 커밋의 CI 링크는 [GitHub 릴리스](https://github.com/youdozi/spring-shadow/releases/tag/v0.10.0)에 기록합니다.
@@ -92,6 +93,7 @@ These are valid-comparison rates against 0.9.1 on the same Linux runner, at 120 
 - With short deadlines and bursts beyond capacity, adaptive sampling completes fewer valid comparisons than fixed sampling. Use fixed sampling to get the most valid comparisons, and adaptive sampling to reduce candidate work.
 - When candidate run times vary widely, the adaptive rate can dip for a moment even with capacity to spare.
 - If every candidate expires and the adaptive rate falls to its minimum, the rate rises slowly after candidates recover, as in 0.9.1.
+- Under overload with fixed sampling, the original call's p95 was about 1.2 µs higher than in 0.9.1 on average, and higher in all 12 paired six-minute runs ([run 51301225895](https://github.com/youdozi/spring-shadow/actions/runs/51301225895)).
 - Real services, CPU-heavy candidates and REMOTE overload were not part of this comparison.
 
 Load measurements and the CI run for the tagged commit are recorded in the [GitHub release](https://github.com/youdozi/spring-shadow/releases/tag/v0.10.0).
