@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.9.0`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.9.0`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.9.1`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.9.1`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -35,7 +35,7 @@ Save this as `pom.xml` in the temporary app.
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.9.0</version>
+            <version>0.9.1</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -65,13 +65,13 @@ All three runs print `quote=450`. The default run reports `status=COMPARED`, `mi
 
 ## Install
 
-Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Once version `0.9.0` appears on Maven Central, add the dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
+Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Once version `0.9.1` appears on Maven Central, add the dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.9.0</version>
+    <version>0.9.1</version>
 </dependency>
 ```
 
@@ -85,7 +85,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.9.0")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.9.1")
 }
 ```
 
@@ -97,27 +97,27 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.9.0'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.9.1'
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.9.0` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.9.0/shadow-spring-boot-starter-0.9.0.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.9.0/shadow-core-0.9.0.pom)
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.9.1` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.9.1/shadow-spring-boot-starter-0.9.1.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.9.1/shadow-core-0.9.1.pom)
 
 For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.9.0`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.9.1`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
-To roll back to 0.8.0, restore both libraries and the previous operations and readiness settings, then rerun LOCAL and REMOTE checks and assess a fresh distributed window.
+0.9.1 keeps the 0.9.0 public API, settings and wire formats. To roll back to 0.9.0, align both libraries at `0.9.0` and rerun the same checks. Instances on 0.9.0 leave their Redis lease to expire at shutdown. To roll back to 0.8.0, restore both libraries and the previous operations and readiness settings, then rerun LOCAL and REMOTE checks and assess a fresh distributed window.
 
-Update the Maven or Gradle Starter dependency to `0.9.0`. If you also declare Core explicitly, use `0.9.0` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
+Update the Maven or Gradle Starter dependency to `0.9.1`. If you also declare Core explicitly, use `0.9.1` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
 To roll back from 0.2.3, restore 0.2.2 for both dependencies and rerun your LOCAL and REMOTE checks. For a rollback to 0.1.3, restore the previous runtime and configuration together. Central 0.1.3 requires Java 21 and was verified with Boot 4.2.0. If you migrated to Java 17 or Boot 3, restore the previous stack before running 0.1.3. For a rolling upgrade or rollback with external HTTP replay, follow [the peer compatibility checks below](#upgrade-and-rollback-across-replay-peers).
 
 ## Compatibility
 
-Spring Shadow 0.9.0 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
+Spring Shadow 0.9.1 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
 
 | Spring Boot | Tested JDK | Isolated consumer |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.9.0` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.9.1` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -258,7 +258,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.9.0.jar
+java -jar order-rest-sample/target/order-rest-sample-0.9.1.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -284,7 +284,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.9.0.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.9.1.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -308,7 +308,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.9.0.jar
+  jar=order-rest-sample/target/order-rest-sample-0.9.1.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -414,7 +414,7 @@ The validation app includes an [adaptive profile](../validation-sample/src/main/
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.9.0.jar \
+java -jar validation-sample/target/validation-sample-0.9.1.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # Run from a second terminal after the app starts.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -440,6 +440,8 @@ Use `lost_comparisons` for targets lost after fixed and adaptive rate exclusions
 Enable `shadow.readiness-windows` on LOCAL or REMOTE SOURCE instances. Each request is attributed to the UTC window in which it was offered. The system waits for the settlement interval, then freezes the result. Requests still pending at the deadline make the affected operation inconclusive. A process that started partway through a window cannot establish complete coverage for that window.
 
 In 0.9.0 the Redis poll reads the primary generation, member leases, and their evidence together. Include `INFO` and `PTTL` in the Redis ACL along with the existing script and key permissions. When the poll detects lost storage, an unavailable member, or a changed primary or lease owner, the live result becomes `INCONCLUSIVE`. After a successful poll with the full roster, only windows that start at or after `fresh_after_ms` can establish readiness. `assessed_at_ms` records the completed poll, `generated_at_ms` records when the cached response was built, and `expires_at_ms` bounds its validity by the refresh budget, earliest observed lease expiry, and window rollover. `evidence_status` explains why evidence is withheld. On the REDIS backend, `latestJson()` re-verifies the live primary generation, member leases, and window evidence before returning `READY`, and returns `INCONCLUSIVE` immediately on store failure or generation/membership change without adding Redis I/O to the original comparison request path. Responses that completed their Redis check before a failure or against a partitioned primary still reporting `role:master` cannot guarantee a 0ms pre-detection bound; account for that boundary in operational decisions.
+
+On a graceful stop, a REDIS instance deletes its own lease and leaves a lease held by another owner in place, so a process with the same instance ID can join right away. Release happens after the web server drains, before Spring Data Redis closes its connections, and waits at most 1 second. After a crash, or when Redis is unreachable during shutdown, the lease expires after up to three `refresh` intervals. Until then a restart with the same ID reports `store_unavailable`.
 
 ```yaml
 shadow:
@@ -495,7 +497,7 @@ curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 
 Start the synthetic validation sample with `--spring.profiles.active=operations` and call `POST /sample/run` to exercise adaptive sampling, local readiness windows, and startup diagnostics. Reports go to `${java.io.tmpdir}/spring-shadow-operations` unless you set `--sample.output`. Set `shadow.diagnostics.enabled=true` to log resolved sampling, worker, queue, and report budgets in your app. The line excludes endpoints, credentials, and request values.
 
-`shadow.collection.delivery.end_to_end` measures from comparison submission until the collector returns successfully. `shadow.collection.lost` sums capture and report capacity losses and collector failures. `shadow.collection.drain.undelivered` records outstanding reports when shutdown returns. Outstanding work can finish later if the blocked collector or baseline returns. Use queue depth and comparison exclusions to locate other shortfalls. The [operations skill](../.agents/skills/spring-shadow-operations/SKILL.md) describes how to propose a change and verify it under the same load.
+`shadow.collection.delivery.end_to_end` measures from comparison submission until the collector returns successfully. `shadow.collection.lost` sums capture and report capacity losses and collector failures. `shadow.collection.drain.undelivered` records outstanding reports when shutdown returns. Shutdown first waits up to `shadow.report-drain-timeout`. If reports remain, it discards the queue, interrupts the collector and waits up to another 250 ms. Reports dropped or interrupted this way count as undelivered and stay out of `shadow.collection.lost`. The count also includes a reservation whose original call is still running. That call still returns its own result. Java cannot stop a collector that ignores interruption, so its daemon thread and the report it holds remain until the collector returns. Such a report can still arrive after it was counted as undelivered. Give blocking collectors their own I/O timeouts. A collector that calls `close()` itself returns immediately and its worker drains the remaining reports without a limit. Use queue depth and comparison exclusions to locate other shortfalls. The [operations skill](../.agents/skills/spring-shadow-operations/SKILL.md) describes how to propose a change and verify it under the same load.
 
 ## HTML and Grafana
 

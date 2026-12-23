@@ -1,6 +1,7 @@
 package local.shadow.boot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
@@ -12,6 +13,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -84,6 +86,32 @@ class ReadinessWindowsTest {
         volatile IOException failure;
         volatile Runnable beforeLiveEvidence;
         final AtomicInteger liveEvidenceCalls = new AtomicInteger();
+        final AtomicInteger renewals = new AtomicInteger();
+        final AtomicInteger releases = new AtomicInteger();
+        volatile CountDownLatch renewing;
+        volatile CountDownLatch unblock;
+
+        @Override
+        public boolean renew() {
+            renewals.incrementAndGet();
+            if (renewing != null) {
+                renewing.countDown();
+                try {
+                    unblock.await();
+                } catch (InterruptedException stopped) {
+                    throw new IllegalStateException(stopped);
+                }
+            }
+            return false;
+        }
+
+        @Override
+        public void release() throws IOException {
+            releases.incrementAndGet();
+            if (failure != null) {
+                throw failure;
+            }
+        }
 
         @Override
         public void publish(String instance, long start, String data) throws IOException {
@@ -321,5 +349,67 @@ class ReadinessWindowsTest {
             windows.latestJson();
             assertEquals(callsAfterRefresh, store.liveEvidenceCalls.get());
         }
+    }
+
+    private static ReadinessWindows windows(StubRedisStore store, boolean startWorker) {
+        var clock = new MutableClock(100_000);
+        return new ReadinessWindows(redisProperties(), new ComparisonWindows(Duration.ofMillis(WINDOW_MS),
+                Duration.ofMillis(SETTLEMENT_MS), clock, Set.of("quote")), store, clock, startWorker);
+    }
+
+    @Test
+    void closeReleasesTheLeaseOnceAfterTheRefreshInProgressAndStopsRenewing() throws Exception {
+        var store = new StubRedisStore();
+        store.renewing = new CountDownLatch(1);
+        store.unblock = new CountDownLatch(1);
+        var windows = windows(store, true);
+        assertTrue(store.renewing.await(4, TimeUnit.SECONDS));
+        var close = CompletableFuture.runAsync(windows::close);
+        Thread.sleep(50);
+        assertEquals(0, store.releases.get());
+        store.unblock.countDown();
+        close.get(4, TimeUnit.SECONDS);
+        assertEquals(1, store.releases.get());
+        int renewals = store.renewals.get();
+        windows.refresh();
+        windows.close();
+        assertEquals(renewals, store.renewals.get());
+        assertEquals(1, store.releases.get());
+    }
+
+    @Test
+    void closeIsBoundedWhileTheStoreIsUnavailable() throws Exception {
+        var blocked = new StubRedisStore();
+        blocked.renewing = new CountDownLatch(1);
+        blocked.unblock = new CountDownLatch(1);
+        var waiting = windows(blocked, true);
+        assertTrue(blocked.renewing.await(4, TimeUnit.SECONDS));
+        assertTimeoutPreemptively(Duration.ofMillis(ReadinessWindows.RELEASE_TIMEOUT_MILLIS + 2_000), waiting::close);
+        assertEquals(0, blocked.releases.get());
+
+        var failing = new StubRedisStore();
+        failing.failure = new IOException("Redis unavailable");
+        assertTimeoutPreemptively(Duration.ofSeconds(2), windows(failing, false)::close);
+        assertEquals(1, failing.releases.get());
+    }
+
+    @Test
+    void lifecycleReleasesBeforeTheRedisClientStopsAndResumesOnRestart() {
+        var store = new StubRedisStore();
+        try (var windows = windows(store, false)) {
+            var lifecycle = new ReadinessWindowAutoConfiguration.LeaseLifecycle(windows);
+            assertTrue(lifecycle.getPhase() > 0);
+            lifecycle.start();
+            windows.refresh();
+            assertEquals(1, store.renewals.get());
+            lifecycle.stop();
+            assertEquals(1, store.releases.get());
+            windows.refresh();
+            assertEquals(1, store.renewals.get());
+            lifecycle.start();
+            windows.refresh();
+            assertEquals(2, store.renewals.get());
+        }
+        assertEquals(2, store.releases.get());
     }
 }

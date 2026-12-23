@@ -6,9 +6,11 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 
 import local.shadow.ComparisonWindows;
 import local.shadow.CutoverReadiness;
@@ -16,6 +18,8 @@ import local.shadow.DistributedReadiness;
 
 /** Publishes and reads aggregate evidence on a worker separate from the comparison executors. */
 public final class ReadinessWindows implements AutoCloseable {
+    static final long RELEASE_TIMEOUT_MILLIS = 1_000;
+
     private final ReadinessWindowProperties properties;
     private final ComparisonWindows recorder;
     private final ReadinessWindowStore store;
@@ -33,6 +37,7 @@ public final class ReadinessWindows implements AutoCloseable {
     private Map<String, String> owners = Map.of();
     private long freshAfter;
     private volatile Snapshot snapshot;
+    private volatile boolean paused;
 
     record Snapshot(long start, long assessed, long expires, long freshAfter, String evidenceStatus, boolean live,
                     DistributedReadiness.Result result) {
@@ -110,6 +115,9 @@ public final class ReadinessWindows implements AutoCloseable {
     }
 
     void refresh() {
+        if (paused) {
+            return;
+        }
         long start = recorder.latestClosedStart();
         long earliest = start - (properties.historyWindows() - 1L) * width;
         long liveSeq = -1;
@@ -282,8 +290,34 @@ public final class ReadinessWindows implements AutoCloseable {
         return DistributedReadiness.json(Map.of("distributed_readiness", report));
     }
 
+    /** Stops renewing and releases this process's lease, waiting at most {@link #RELEASE_TIMEOUT_MILLIS}. */
+    synchronized void pause() {
+        if (paused) {
+            return;
+        }
+        paused = true;
+        // The worker runs one task at a time, so a refresh in progress cannot renew the lease after its release.
+        var release = worker.submit(() -> {
+            store.release();
+            return null;
+        });
+        try {
+            release.get(RELEASE_TIMEOUT_MILLIS, TimeUnit.MILLISECONDS);
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+        } catch (ExecutionException | TimeoutException unavailable) {
+            // The lease expires on its own when the store cannot be reached.
+        }
+    }
+
+    synchronized void resume() {
+        paused = false;
+    }
+
+    /** Releases this process's lease when the store responds in time, then stops the worker. */
     @Override
     public void close() {
+        pause();
         worker.shutdownNow();
     }
 }

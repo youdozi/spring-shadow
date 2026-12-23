@@ -54,7 +54,9 @@ def until(endpoint, endpoints, condition, timeout=25):
     while time.monotonic() < deadline:
         timings.extend(load(endpoints))
         report = read(endpoint)
-        if condition(report):
+        # The reader starts another process, so leave it time to finish before a decisive report expires.
+        remaining = report["expires_at_ms"] - time.time_ns() // 1_000_000
+        if condition(report) and (report["decision"] == "INCONCLUSIVE" or remaining >= 500):
             return report, timings
         time.sleep(0.1)
     raise AssertionError(f"readiness condition not reached: {report}")
@@ -88,7 +90,7 @@ def main():
     try:
         redis_port = call("docker", "port", redis, "6379/tcp").rsplit(":", 1)[-1]
 
-        def start(member, suffix="", mismatch=False):
+        def start(member, suffix="", mismatch=False, refresh="250ms", timeout="400ms"):
             endpoint = port()
             with (args.out / f"{member}{suffix}.log").open("wb") as log:
                 process = subprocess.Popen([
@@ -97,11 +99,11 @@ def main():
                     "--shadow.final-check.mode=BOTH", "--shadow.tracing.enabled=false", "--shadow.demo.readiness=true",
                     "--logging.level.local.shadow.boot.ShadowAutoConfiguration=WARN",
                     "--management.health.redis.enabled=false", "--spring.data.redis.host=127.0.0.1",
-                    f"--spring.data.redis.port={redis_port}", "--spring.data.redis.timeout=400ms",
+                    f"--spring.data.redis.port={redis_port}", f"--spring.data.redis.timeout={timeout}",
                     "--spring.data.redis.connect-timeout=400ms", "--shadow.readiness-windows.enabled=true",
                     "--shadow.readiness-windows.deployment=synthetic-verify", "--shadow.readiness-windows.backend=REDIS",
                     f"--shadow.readiness-windows.instance={member}", "--shadow.readiness-windows.window=5s",
-                    "--shadow.readiness-windows.settlement=600ms", "--shadow.readiness-windows.refresh=250ms",
+                    "--shadow.readiness-windows.settlement=600ms", f"--shadow.readiness-windows.refresh={refresh}",
                     "--shadow.readiness-windows.history-windows=4",
                     f"--shadow.readiness-windows.expected-instances={','.join(MEMBERS)}",
                     "--shadow.readiness-windows.operations=demo-quote",
@@ -123,6 +125,29 @@ def main():
                 except (URLError, TimeoutError, ConnectionError):
                     time.sleep(0.15)
             raise AssertionError(f"application did not start on {endpoint}, exit={process.poll()}")
+
+        def redis_cli(*command):
+            return call("docker", "exec", redis, "redis-cli", "--raw", *command)
+
+        def lease(member):
+            key = redis_cli("--scan", "--pattern", f"shadow:readiness:*:lease:{member}")
+            owner = redis_cli("GET", key) if key else ""
+            return key, owner, int(redis_cli("PTTL", key)) if owner else 0
+
+        def leased(member, previous=""):
+            deadline = time.monotonic() + 20
+            while time.monotonic() < deadline:
+                current = lease(member)
+                if current[1] and current[1] != previous:
+                    return current
+                time.sleep(0.05)
+            raise AssertionError(f"{member} did not acquire its lease")
+
+        def exit_gracefully(process):
+            started = time.monotonic()
+            process.terminate()
+            process.wait(8)
+            return round((time.monotonic() - started) * 1000)
 
         def save(label, report, expected):
             path = args.out / f"{label}.json"
@@ -177,6 +202,32 @@ def main():
         recovered, _ = until(observer, ports, lambda item: item["decision"] == "READY")
         save("instance-recovery", recovered, 0)
 
+        # A 4.5 s refresh gives a 13.5 s lease, which outlives a graceful stop.
+        stop(process)
+        endpoint, process = start(MEMBERS[2], "-foreign-owner", refresh="4500ms")
+        booted(endpoint, process)
+        key, _, _ = leased(MEMBERS[2])
+        assert redis_cli("SET", key, "another-owner", "PX", "60000") == "OK"
+        exit_gracefully(process)
+        assert lease(MEMBERS[2])[1] == "another-owner", "Shutdown removed another owner's lease"
+        assert redis_cli("DEL", key) == "1"
+
+        endpoint, process = start(MEMBERS[2], "-long-lease", refresh="4500ms")
+        booted(endpoint, process)
+        _, owner, remaining = leased(MEMBERS[2])
+        assert remaining > 5_000, remaining
+        lease_ends = time.monotonic() + remaining / 1000
+        exit_gracefully(process)
+        assert lease(MEMBERS[2])[1] == "", "Graceful shutdown left its own lease"
+        assert time.monotonic() < lease_ends, "The old lease could have expired before the release check"
+        endpoint, process = start(MEMBERS[2], "-immediate-restart")
+        assert leased(MEMBERS[2], owner)[1] != owner
+        restart_margin = round((lease_ends - time.monotonic()) * 1000)
+        booted(endpoint, process)
+        ports[2] = endpoint
+        reused, _ = until(observer, ports, lambda item: item["decision"] == "READY")
+        save("immediate-restart", reused, 0)
+
         call("docker", "pause", redis)
         paused = True
         lost, outage_times = until(observer, ports, lambda item: item["decision"] == "INCONCLUSIVE"
@@ -187,9 +238,22 @@ def main():
         paused = False
         restored, _ = until(observer, ports, lambda item: item["decision"] == "READY")
         save("redis-recovered", restored, 0)
+
+        stop(process)
+        endpoint, process = start(MEMBERS[2], "-outage-exit", timeout="60s")
+        booted(endpoint, process)
+        leased(MEMBERS[2])
+        call("docker", "pause", redis)
+        paused = True
+        time.sleep(0.5)
+        outage_exit = exit_gracefully(process)
+        call("docker", "unpause", redis)
+        paused = False
         assert json.loads(body(observer, "/demo/comparison?amount=100")) == {"total": 105}
         print(json.dumps({"verdict": "passed", "boot_instances": 3, "duplicates": "excluded",
                           "hidden_instance_mismatch": "NOT_READY", "redis_unavailable": "INCONCLUSIVE",
+                          "foreign_lease": "preserved", "restart_before_old_lease_expiry_ms": restart_margin,
+                          "outage_exit_with_60s_redis_timeout_ms": outage_exit,
                           "original_normal_http_p95_ns": p95(normal_times),
                           "original_redis_outage_http_p95_ns": p95(outage_times)}))
     finally:

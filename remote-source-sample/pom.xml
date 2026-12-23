@@ -6,7 +6,7 @@
     <parent>
         <groupId>local.shadow</groupId>
         <artifactId>spring-shadow</artifactId>
-        <version>0.9.0</version>
+        <version>0.9.1</version>
     </parent>
     <artifactId>remote-source-sample</artifactId>
     <dependencies>

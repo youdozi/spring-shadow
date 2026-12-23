@@ -255,6 +255,23 @@ class ShadowAutoConfigurationTest {
     }
 
     @Test
+    void deliveryMetersShareOneEngineReadPerScrape() {
+        var now = new java.util.concurrent.atomic.AtomicLong();
+        var snapshot = new ShadowMetricsAutoConfiguration.DeliverySnapshot(now::get);
+        runner.run(context -> {
+            var shadow = context.getBean(Shadow.class);
+            var first = snapshot.read(shadow, 0);
+            for (int meter = 1; meter < 5; meter++) {
+                assertThat(snapshot.read(shadow, meter)).isSameAs(first);
+            }
+            var next = snapshot.read(shadow, 0);
+            assertThat(next).isNotSameAs(first);
+            now.addAndGet(java.time.Duration.ofMillis(101).toNanos());
+            assertThat(snapshot.read(shadow, 1)).isNotSameAs(next);
+        });
+    }
+
+    @Test
     void bindsExplicitPoliciesUsesCustomBeansAndRecordsMicrometerMetrics() {
         LinkedBlockingQueue<Report> reports = new LinkedBlockingQueue<>();
         runner.withBean(SimpleMeterRegistry.class, SimpleMeterRegistry::new)

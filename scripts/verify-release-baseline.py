@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compare the reactor libraries to the byte-verified Maven Central 0.8.0 release."""
+"""Compare the reactor libraries to byte-verified Maven Central releases."""
 
 import argparse
 from collections import Counter
@@ -24,6 +24,12 @@ CENTRAL = ("https://maven-central.storage-download.googleapis.com/maven2/", "htt
 MODULES = {
     "shadow-core": "32f9b0e6b38cbc96994534d834f6542abf092f74c383a0eea8a0c67dae4f14d2",
     "shadow-spring-boot-starter": "a71eb104ec012c179899d876d1fd267b1ccd469ec4bce7af30807b13a9d2c6de",
+}
+# The performance baseline stays at 0.8.0. API checks also cover the latest published release.
+LATEST_RELEASE = "0.9.0"
+LATEST_MODULES = {
+    "shadow-core": "e49f9fc505a4e5116dd010e230bc784d0a645ccea608c4012de59ba661b5aca4",
+    "shadow-spring-boot-starter": "13e644219407b248eef1f05ecf02b357d25e4c1585ea0a1a660bb74d49129484",
 }
 DEPENDENCIES = {
     "opentelemetry-api": "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a",
@@ -62,14 +68,14 @@ def fetch(directory, relative, expected):
     return path
 
 
-def compare_api(output, baseline, candidate):
+def compare_api(output, release, baseline, candidate):
     tool = fetch(output, *JAPICMP)
     command = ["java", "-jar", str(tool), "-a", "protected", "--only-modified",
                "--error-on-binary-incompatibility", "--error-on-source-incompatibility",
                "--ignore-missing-classes",
                "--old", ";".join(map(str, baseline)), "--new"]
     result = subprocess.run([*command, ";".join(map(str, candidate))], text=True, capture_output=True, timeout=30)
-    (output / "api.txt").write_text(result.stdout + result.stderr)
+    (output / f"api-{release}.txt").write_text(result.stdout + result.stderr)
     result.check_returncode()
     broken = output / "mutated-shadow-core.jar"
     with ZipFile(candidate[0]) as source, ZipFile(broken, "w") as target:
@@ -80,7 +86,7 @@ def compare_api(output, baseline, candidate):
                 target.writestr(item, source.read(item))
     mutation = subprocess.run([*command, ";".join(map(str, (broken, candidate[1])))],
                               text=True, capture_output=True, timeout=30)
-    (output / "api-mutation.txt").write_text(mutation.stdout + mutation.stderr)
+    (output / f"api-mutation-{release}.txt").write_text(mutation.stdout + mutation.stderr)
     assert mutation.returncode == 1 and "REMOVED CLASS: PUBLIC" in mutation.stdout and "local.shadow.Shadow" in mutation.stdout
 
 
@@ -267,7 +273,10 @@ def main():
                 for name, digest in MODULES.items()]
     candidate = [(ROOT / name / "target" / f"{name}-{version}.jar").resolve(strict=True) for name in MODULES]
     if args.mode == "api":
-        compare_api(args.out, baseline, candidate)
+        latest = [fetch(args.out, f"io/github/youdozi/{name}/{LATEST_RELEASE}/{name}-{LATEST_RELEASE}.jar", digest)
+                  for name, digest in LATEST_MODULES.items()]
+        for release, jars in ((RELEASE, baseline), (LATEST_RELEASE, latest)):
+            compare_api(args.out, release, jars, candidate)
         return 0
     return compare_performance(args, baseline, candidate)
 
