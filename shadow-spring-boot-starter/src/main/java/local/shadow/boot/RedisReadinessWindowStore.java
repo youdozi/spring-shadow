@@ -21,6 +21,10 @@ final class RedisReadinessWindowStore implements ReadinessWindowStore {
             end
             return 0
             """, Long.class);
+    private static final RedisScript<Long> RELEASE = RedisScript.of("""
+            if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end
+            return 0
+            """, Long.class);
     private static final RedisScript<Long> PUBLISH = RedisScript.of("""
             if redis.call('GET', KEYS[1]) ~= ARGV[1] then return 0 end
             local previous = redis.call('GET', KEYS[2])
@@ -74,6 +78,11 @@ final class RedisReadinessWindowStore implements ReadinessWindowStore {
             throw new IOException("Readiness instance lease is in use");
         }
         return renewed == 2;
+    }
+
+    @Override
+    public void release() {
+        redis.execute(RELEASE, List.of(lease(instance)), owner);
     }
 
     @Override

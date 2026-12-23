@@ -2,8 +2,17 @@
 
 ## Unreleased
 
+## 0.9.1
+
 - Verify live Redis primary generation, member leases, and window evidence before returning `READY` from `ReadinessWindows.latestJson()`, returning `INCONCLUSIVE` immediately on store failure or generation/membership change without adding Redis I/O to the original comparison path.
 - Enforce the 55% adaptive overload valid-comparison coverage goal in required CI alongside the existing 0.8.0 relative 3 percentage-point regression check.
+
+- Retain the recent demand rate across short adaptive congestion windows so sampling keeps following observed capacity under overload.
+- Stop the report worker when `Shadow.close()` reaches the drain timeout or is interrupted. Queued reports are discarded, and `undeliveredAtShutdown` counts each undelivered report once, separately from lost reports. Earlier versions kept delivering queued reports after `close()` returned. A collector that ignores interruption keeps its daemon thread until it returns.
+- Release only the instance's own Redis readiness lease on graceful shutdown, waiting at most 1 second, so the same instance ID can restart immediately.
+- Read the report delivery state once per metrics scrape instead of once per meter.
+- Check public API compatibility and mixed-version REMOTE against 0.9.0 in CI.
+- Align Starter and Core at `0.9.1`. See the [Korean and English release notes](docs/release-0.9.1.md) for verification, upgrade and rollback details.
 
 ## 0.9.0
 

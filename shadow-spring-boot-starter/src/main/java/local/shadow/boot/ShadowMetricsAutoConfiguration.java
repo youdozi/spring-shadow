@@ -4,6 +4,7 @@ import java.util.HashSet;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.LongAdder;
+import java.util.function.LongSupplier;
 
 import io.micrometer.core.instrument.FunctionCounter;
 import io.micrometer.core.instrument.FunctionTimer;
@@ -55,6 +56,34 @@ public class ShadowMetricsAutoConfiguration {
         }
         return new MicrometerMetrics(registry, executionHistogram, maxOperationTags, maxStepTags,
                 new HashSet<>(), new HashSet<>());
+    }
+
+    /**
+     * Shares one engine read across the delivery meters in a scrape. A meter that already used the snapshot, or a
+     * snapshot older than 100 ms, triggers a new read. Holds no engine reference because the meters track it weakly.
+     */
+    static final class DeliverySnapshot {
+        private static final long MAX_AGE_NANOS = TimeUnit.MILLISECONDS.toNanos(100);
+        private final LongSupplier nanos;
+        private Shadow.ReportDelivery value;
+        private long readAt;
+        private int used;
+
+        DeliverySnapshot(LongSupplier nanos) {
+            this.nanos = nanos;
+        }
+
+        synchronized Shadow.ReportDelivery read(Shadow engine, int meter) {
+            int bit = 1 << meter;
+            long now = nanos.getAsLong();
+            if (value == null || (used & bit) != 0 || now - readAt > MAX_AGE_NANOS) {
+                value = engine.reportDelivery();
+                readAt = now;
+                used = 0;
+            }
+            used |= bit;
+            return value;
+        }
     }
 
     private record MicrometerMetrics(MeterRegistry registry, boolean executionHistogram, int maxOperationTags,
@@ -143,16 +172,17 @@ public class ShadowMetricsAutoConfiguration {
                     .register(registry);
             FunctionCounter.builder("shadow.collection.drain.timeouts", shadow, Shadow::reportDrainTimeoutCount)
                     .register(registry);
-            FunctionCounter.builder("shadow.collection.lost", shadow, engine -> engine.reportDelivery().lostReports())
+            var delivery = new DeliverySnapshot(System::nanoTime);
+            FunctionCounter.builder("shadow.collection.lost", shadow, engine -> delivery.read(engine, 0).lostReports())
                     .register(registry);
             Gauge.builder("shadow.collection.drain.undelivered", shadow,
-                    engine -> engine.reportDelivery().undeliveredAtShutdown()).register(registry);
+                    engine -> delivery.read(engine, 1).undeliveredAtShutdown()).register(registry);
             FunctionTimer.builder("shadow.collection.delivery.end_to_end", shadow,
-                    engine -> engine.reportDelivery().timedDeliveries(),
-                    engine -> engine.reportDelivery().totalDeliveryNanos(), TimeUnit.NANOSECONDS)
+                    engine -> delivery.read(engine, 2).timedDeliveries(),
+                    engine -> delivery.read(engine, 3).totalDeliveryNanos(), TimeUnit.NANOSECONDS)
                     .register(registry);
             Gauge.builder("shadow.collection.delivery.end_to_end.max", shadow,
-                    engine -> engine.reportDelivery().maxDeliveryNanos() / 1e9)
+                    engine -> delivery.read(engine, 4).maxDeliveryNanos() / 1e9)
                     .baseUnit("seconds").register(registry);
             Gauge.builder("shadow.collection.outstanding", shadow, Shadow::outstandingReportCount).register(registry);
             Gauge.builder("shadow.collection.queue.depth", shadow, Shadow::reportQueueDepth).register(registry);

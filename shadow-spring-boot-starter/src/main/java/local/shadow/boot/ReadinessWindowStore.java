@@ -39,6 +39,10 @@ interface ReadinessWindowStore {
     default void expire(long before) throws IOException {
     }
 
+    /** Gives up this process's membership. Another owner's membership stays untouched. */
+    default void release() throws IOException {
+    }
+
     final class Memory implements ReadinessWindowStore {
         private final Map<Long, String> windows = new HashMap<>();
 

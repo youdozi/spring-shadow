@@ -48,6 +48,8 @@ import local.shadow.Report.Verdict;
 import local.shadow.Trace.Observation;
 
 public final class Shadow implements AutoCloseable {
+    private static final long REPORT_STOP_GRACE_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
+
     @FunctionalInterface
     public interface Operation<I, O, E extends Exception> {
         O run(I input, Trace trace) throws E;
@@ -169,6 +171,8 @@ public final class Shadow implements AutoCloseable {
     private long totalDeliveryNanos;
     private long maxEndToEndDeliveryNanos;
     private int shutdownUndeliveredReports;
+    private boolean reportsStopped;
+    private int discardedReports;
     private volatile Thread reportThread;
     private volatile boolean closed;
 
@@ -1456,9 +1460,18 @@ public final class Shadow implements AutoCloseable {
             }
             deliveryReportHighWater = Math.max(deliveryReportHighWater, outstandingReports - baselineReports
                     - candidateReportCount() + 1);
+            if (reportsStopped) {
+                // A baseline can return after close() has already stopped the report worker.
+                discardedReports++;
+                outstandingReports--;
+                reportProducerFinished();
+                return;
+            }
             reports.execute(() -> {
                 long started = System.nanoTime();
                 long deliveredAt = 0;
+                boolean delivered = false;
+                boolean valid = false;
                 try {
                     collector.collect(id == null && sourceMismatches.isEmpty() ? report
                             : withComparisonMetadata(report, id == null ? null : comparisonId(id), httpNanos,
@@ -1469,21 +1482,28 @@ public final class Shadow implements AutoCloseable {
                     if (ticket != null) {
                         ticket.report(report);
                     }
-                    deliveredReports.increment();
-                    if (CutoverReadiness.valueVerdict(report) != Verdict.EXCLUDED) {
-                        deliveredValidComparisons.increment();
-                    }
+                    valid = CutoverReadiness.valueVerdict(report) != Verdict.EXCLUDED;
+                    delivered = true;
                 } catch (Throwable failure) {
-                    collectorFailures.increment();
                     if (ticket != null) {
                         ticket.end(ComparisonWindows.Count.COLLECTOR_ERROR);
-                    }
-                    synchronized (admission) {
-                        adaptiveFeedback(true, null);
                     }
                 } finally {
                     long finished = System.nanoTime();
                     synchronized (admission) {
+                        // Settle the outcome with the reservation so close() counts each report once.
+                        if (delivered) {
+                            deliveredReports.increment();
+                            if (valid) {
+                                deliveredValidComparisons.increment();
+                            }
+                        } else if (reportsStopped) {
+                            // close() interrupted this report, so it is undelivered rather than a collector failure.
+                            discardedReports++;
+                        } else {
+                            collectorFailures.increment();
+                            adaptiveFeedback(true, null);
+                        }
                         maxDeliveryWaitNanos = Math.max(maxDeliveryWaitNanos, started - enqueued);
                         maxCollectionNanos = Math.max(maxCollectionNanos, finished - started);
                         if (deliveredAt != 0) {
@@ -1716,6 +1736,11 @@ public final class Shadow implements AutoCloseable {
         return new Report(operation, status, queueNanos, candidateStarted, null, List.of());
     }
 
+    /**
+     * Stops comparisons and waits up to the report drain timeout for the collector. When reports remain, discards the
+     * queue, interrupts the collector and waits up to 250 ms more. A collector that ignores interruption keeps its
+     * daemon thread until it returns.
+     */
     @Override
     public void close() {
         synchronized (gate) {
@@ -1739,13 +1764,25 @@ public final class Shadow implements AutoCloseable {
             try {
                 if (!reports.awaitTermination(settings.reportDrainTimeout().toNanos(), TimeUnit.NANOSECONDS)) {
                     reportDrainTimeouts.increment();
+                    stopReports();
+                    reports.awaitTermination(REPORT_STOP_GRACE_NANOS, TimeUnit.NANOSECONDS);
                 }
             } catch (InterruptedException interrupted) {
+                stopReports();
                 Thread.currentThread().interrupt();
             }
         }
         synchronized (admission) {
-            shutdownUndeliveredReports = outstandingReports;
+            shutdownUndeliveredReports = outstandingReports + discardedReports;
+        }
+    }
+
+    private void stopReports() {
+        synchronized (admission) {
+            reportsStopped = true;
+            int discarded = reports.shutdownNow().size();
+            discardedReports += discarded;
+            outstandingReports -= discarded;
         }
     }
 

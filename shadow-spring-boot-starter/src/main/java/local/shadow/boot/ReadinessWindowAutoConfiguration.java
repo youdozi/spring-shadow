@@ -15,6 +15,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Lazy;
@@ -45,6 +46,45 @@ public class ReadinessWindowAutoConfiguration {
         };
         shadow.trackComparisonWindows(recorder);
         return new ReadinessWindows(properties, recorder, store, clock);
+    }
+
+    @Bean
+    LeaseLifecycle shadowReadinessWindowLifecycle(ReadinessWindows windows) {
+        return new LeaseLifecycle(windows);
+    }
+
+    /** Releases the lease after the web server drains and before Spring Data Redis stops its connections in phase 0. */
+    static final class LeaseLifecycle implements SmartLifecycle {
+        static final int PHASE = Integer.MAX_VALUE / 2;
+
+        private final ReadinessWindows windows;
+        private volatile boolean running;
+
+        LeaseLifecycle(ReadinessWindows windows) {
+            this.windows = windows;
+        }
+
+        @Override
+        public void start() {
+            windows.resume();
+            running = true;
+        }
+
+        @Override
+        public void stop() {
+            running = false;
+            windows.pause();
+        }
+
+        @Override
+        public boolean isRunning() {
+            return running;
+        }
+
+        @Override
+        public int getPhase() {
+            return PHASE;
+        }
     }
 
     private static String cohort(ReadinessWindowProperties properties) {

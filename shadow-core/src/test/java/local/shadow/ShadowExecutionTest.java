@@ -15,6 +15,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -232,10 +233,12 @@ class ShadowExecutionTest {
     }
 
     @Test
-    void drainDeadlineLetsCloseReturnAndKeepsQueuedReportsForRecovery() throws Exception {
+    void drainDeadlineStopsTheReportWorkerAndCountsEveryUndeliveredReport() throws Exception {
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
+        var worker = new AtomicReference<Thread>();
         try (Shadow shadow = new Shadow(reportSettings(2, Duration.ofMillis(20)), ValueComparator.DEEP_EQUALS, report -> {
+            worker.set(Thread.currentThread());
             entered.countDown();
             assertTrue(release.await(4, TimeUnit.SECONDS));
             reports.add(report);
@@ -246,14 +249,126 @@ class ShadowExecutionTest {
                 invalidCapture(shadow, 2);
                 shadow.close();
                 assertEquals(1, shadow.reportDrainTimeoutCount());
-                assertEquals(2, shadow.outstandingReportCount());
+                assertEquals(0, shadow.outstandingReportCount());
                 assertEquals(2, shadow.reportDelivery().undeliveredAtShutdown());
+                assertEquals(0, shadow.reportDelivery().lostReports());
+                assertEquals(0, shadow.collectorFailureCount());
                 assertEquals(0, shadow.reportDeliveryCount());
+                worker.get().join(2_000);
+                assertFalse(worker.get().isAlive());
+            } finally {
+                release.countDown();
+            }
+            assertNull(reports.poll());
+        }
+    }
+
+    @Test
+    void closeReturnsWhenTheCollectorIgnoresInterruption() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        var worker = new AtomicReference<Thread>();
+        try (Shadow shadow = new Shadow(reportSettings(3, Duration.ofMillis(20)), ValueComparator.DEEP_EQUALS, report -> {
+            worker.set(Thread.currentThread());
+            entered.countDown();
+            while (true) {
+                try {
+                    release.await();
+                    break;
+                } catch (InterruptedException ignored) {
+                    // Simulates a collector that never honors interruption.
+                }
+            }
+            reports.add(report);
+        })) {
+            try {
+                invalidCapture(shadow, 1);
+                assertTrue(entered.await(4, TimeUnit.SECONDS));
+                invalidCapture(shadow, 2);
+                invalidCapture(shadow, 3);
+                assertTimeoutPreemptively(Duration.ofSeconds(3), shadow::close);
+                assertTrue(worker.get().isAlive());
+                assertTrue(worker.get().isDaemon());
+                assertEquals(1, shadow.outstandingReportCount());
+                assertEquals(3, shadow.reportDelivery().undeliveredAtShutdown());
             } finally {
                 release.countDown();
             }
             assertEquals("invalid-1", next().operation());
-            assertEquals("invalid-2", next().operation());
+            worker.get().join(2_000);
+            assertFalse(worker.get().isAlive());
+            assertNull(reports.poll());
+            assertEquals(0, shadow.outstandingReportCount());
+            assertEquals(1, shadow.reportDeliveryCount());
+            assertEquals(3, shadow.reportDelivery().undeliveredAtShutdown());
+        }
+    }
+
+    @Test
+    void baselineReturningAfterTheDrainDeadlineKeepsItsResultAndReleasesItsReservation() throws Exception {
+        var entered = new CountDownLatch(1);
+        var release = new CountDownLatch(1);
+        try (Shadow shadow = new Shadow(reportSettings(1, Duration.ofMillis(20)), ValueComparator.DEEP_EQUALS, reports::add);
+             var callers = TestExecutor.cached()) {
+            var call = callers.submit(() -> shadow.compare("late", 7, (input, trace) -> {
+                entered.countDown();
+                assertTrue(release.await(4, TimeUnit.SECONDS));
+                return input;
+            }, (input, trace) -> { throw new AssertionError("candidate ran"); }));
+            try {
+                assertTrue(entered.await(4, TimeUnit.SECONDS));
+                shadow.close();
+                assertEquals(1, shadow.reportDelivery().undeliveredAtShutdown());
+            } finally {
+                release.countDown();
+            }
+            assertEquals(7, call.get(2, TimeUnit.SECONDS));
+            assertEquals(0, shadow.outstandingReportCount());
+            assertEquals(0, shadow.reportDeliveryCount());
+            assertEquals(1, shadow.reportDelivery().undeliveredAtShutdown());
+            assertNull(reports.poll());
+        }
+    }
+
+    @Test
+    void everyReportIsCountedOnceWhenTheDrainDeadlineRacesWithDelivery() throws Exception {
+        for (int round = 0; round < 40; round++) {
+            var delivered = new AtomicInteger();
+            var shadow = new Shadow(reportSettings(16, Duration.ofMillis(round % 8)), ValueComparator.DEEP_EQUALS,
+                    report -> {
+                        Thread.sleep(1);
+                        delivered.incrementAndGet();
+                    });
+            for (int i = 0; i < 12; i++) {
+                invalidCapture(shadow, i);
+            }
+            shadow.close();
+            assertEquals(12, shadow.reportDeliveryCount() + shadow.collectorFailureCount()
+                    + shadow.reportDelivery().undeliveredAtShutdown());
+            assertEquals(delivered.get(), shadow.reportDeliveryCount());
+            assertEquals(0, shadow.outstandingReportCount());
+        }
+    }
+
+    @Test
+    void interruptedCloseStopsTheReportWorkerAndKeepsTheInterrupt() throws Exception {
+        var entered = new CountDownLatch(1);
+        var worker = new AtomicReference<Thread>();
+        try (Shadow shadow = new Shadow(reportSettings(2, Duration.ofSeconds(30)), ValueComparator.DEEP_EQUALS, report -> {
+            worker.set(Thread.currentThread());
+            entered.countDown();
+            new CountDownLatch(1).await();
+        })) {
+            invalidCapture(shadow, 1);
+            assertTrue(entered.await(4, TimeUnit.SECONDS));
+            invalidCapture(shadow, 2);
+            Thread.currentThread().interrupt();
+            shadow.close();
+            assertTrue(Thread.interrupted());
+            assertEquals(2, shadow.reportDelivery().undeliveredAtShutdown());
+            assertEquals(0, shadow.reportDrainTimeoutCount());
+            worker.get().join(2_000);
+            assertFalse(worker.get().isAlive());
         }
     }
 
