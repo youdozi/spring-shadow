@@ -11,7 +11,7 @@
 - Add `hold_reason_codes` and `insufficient_reason_codes` to the JSON report. Each code matches the sentence at the same position. Read the codes instead of the Korean sentences, whose wording may change.
 - Change the default `shadow.html-report.baseline-version` and `candidate-version` from `미지정` to `unspecified`. Set the versions, or update scripts that look for the old text.
 - Show `annotationComparisons` in the startup diagnostics. `enabled=false` alone looked as if `@Shadow` methods were not compared.
-- Skip a queued LOCAL candidate when the operation's usual run time, plus an eighth, no longer fits before the deadline. It is reported as `TIMED_OUT` with `candidateStarted=false`, possibly before the deadline itself. Workers then run candidates that can still finish, so sustained overload no longer makes almost every comparison expire. An operation that is always skipped still runs once per timeout and recovers when a run finishes. REMOTE and operations behind a circuit breaker are unchanged.
+- Skip a queued LOCAL candidate when the operation's usual run time, plus an eighth, no longer fits before the deadline. It is reported as `TIMED_OUT` with `candidateStarted=false`, possibly before the deadline itself. Workers then run candidates that can still finish, so sustained overload no longer makes almost every comparison expire. An operation that is always skipped still runs once per timeout and recovers when a run finishes. REMOTE and operations behind a circuit breaker are unchanged. `TIMED_OUT` now also counts candidates that never ran, and a candidate may run less often under overload, so do not rely on the number of candidate runs.
 
 ## 0.9.1
 
