@@ -8,6 +8,7 @@ import java.util.TreeSet;
 import java.util.stream.Collectors;
 
 import io.micrometer.core.instrument.Tag;
+import io.micrometer.core.instrument.binder.MeterBinder;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import local.shadow.CandidateExecution.Boundary;
 import local.shadow.Mode;
@@ -50,6 +51,9 @@ class MetricsContractTest {
                 "shadow.readiness-windows.expected-instances=one", "shadow.readiness-windows.operations=quote")
                 .run(context -> {
                     collectEveryReportKind(context);
+                    // Spring Boot binds these beans when its own metrics support is present.
+                    context.getBeansOfType(MeterBinder.class).values()
+                            .forEach(binder -> binder.bindTo(context.getBean(SimpleMeterRegistry.class)));
                     Contract.verify("metrics-local.txt", meters(context));
                 });
     }
