@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.10.0
 
 - Mark 40 wiring types and the starter-only members of `Shadow` and `CandidateExecution` with `@Internal`. Nothing moved or was removed, so code built with 0.9.1 still compiles and links. Internal elements are not covered by compatibility guarantees. Use `Shadow.compare`, `RemoteSource`, `ExternalHttp` and `ReadinessWindows` instead.
 - Deprecate replacing the auto-configured `Shadow` bean. It still works and will keep working in 1.x, and startup now logs a warning because metrics, HTML reports, the LOCAL contract and circuit breakers are not connected to a custom engine. Use `shadow.*` settings with `ValueComparator` and `ReportCollector` beans.
@@ -13,9 +13,10 @@
 - Show `annotationComparisons` in the startup diagnostics. `enabled=false` alone looked as if `@Shadow` methods were not compared.
 - Skip a queued LOCAL candidate when the operation's usual run time, plus an eighth, no longer fits before the deadline. It is reported as `TIMED_OUT` with `candidateStarted=false`, possibly before the deadline itself. Workers then run candidates that can still finish, so sustained overload no longer makes almost every comparison expire. An operation that is always skipped still runs once per timeout and recovers when a run finishes. REMOTE and operations behind a circuit breaker are unchanged. `TIMED_OUT` now also counts candidates that never ran, and a candidate may run less often under overload, so do not rely on the number of candidate runs.
 - Use feedback when adaptive sampling is enabled without any rate. Earlier versions silently fell back to skipping only when the queue was nearly full. The defaults are `min-rate` 0.01, `max-rate` 1.0 and `target-error-rate` 0.01. The core constructors behave as before.
-- Keep the adaptive rate during bursts that can finish before the deadline. The rate now falls when the queue reaches the work that fits, using demand averaged over about a second. Bursts beyond capacity can complete fewer comparisons than in 0.9.1. See the release notes for the measured combinations.
+- Keep the adaptive rate during bursts that can finish before the deadline. The rate now falls when the queue reaches the work that fits, using demand averaged over about a second. Bursts beyond capacity can complete fewer comparisons than in 0.9.1. See the [known limits](docs/release-0.10.0.md#known-limits).
 - Correct the guides: `@Shadow` compares without `shadow.enabled`, the Redis backend needs Redis 6.2 or later, and report defaults differ from policy defaults. Add guidance for a pilot in a real service.
 - Publish a [draft of the compatibility policy for 1.0.0](docs/compatibility-1.0-draft.md). It is not in effect yet.
+- Align Starter and Core at `0.10.0`. See the [Korean and English release notes](docs/release-0.10.0.md) for migration, known limits and rollback.
 
 ## 0.9.1
 
