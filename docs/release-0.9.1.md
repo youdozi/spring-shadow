@@ -9,6 +9,8 @@
 - 과부하 중 짧은 혼잡 구간에서도 최근 요청률을 유지해 적응형 표집이 관측된 처리 능력을 따라갑니다. 메트릭을 수집할 때 리포트 전달 상태를 한 번만 읽습니다.
 - 0.9.0의 공개 API, 설정, REMOTE 전송 형식을 유지합니다. Maven과 Gradle에서는 `io.github.youdozi:shadow-spring-boot-starter:0.9.1`을 사용하고, Core를 직접 선언했다면 `io.github.youdozi:shadow-core:0.9.1`로 맞추세요. 롤백할 때는 두 라이브러리를 `0.9.0`으로 함께 되돌리고 LOCAL과 REMOTE를 다시 확인하세요. [설치 및 업그레이드](https://github.com/youdozi/spring-shadow/blob/v0.9.1/docs/guide.ko.md#설치)
 
+**한계:** `latestJson()`은 `READY`를 반환하기 직전에 Redis를 다시 확인합니다. 확인이 끝난 직후 장애가 나거나, 네트워크 분리 중 이전 주 서버가 계속 응답하면 이전 `READY`가 반환될 수 있습니다. 실제 운영 트래픽, 운영 Redis ACL, Redis Cluster는 검증하지 않았습니다.
+
 부하 시험 수치와 태그 커밋의 CI 링크는 [GitHub 릴리스](https://github.com/youdozi/spring-shadow/releases/tag/v0.9.1)에 기록합니다.
 
 ## English
@@ -19,5 +21,7 @@
 - Java cannot stop a collector that ignores interruption. `close()` still returns, and the daemon thread and the report it holds remain until the collector returns.
 - Adaptive sampling retains the recent demand rate across short congested intervals and keeps following observed capacity under overload. A metrics scrape reads the report delivery state once.
 - The public API, settings and REMOTE wire formats of 0.9.0 are unchanged. Use `io.github.youdozi:shadow-spring-boot-starter:0.9.1` with Maven or Gradle and align a directly declared Core at `io.github.youdozi:shadow-core:0.9.1`. To roll back, return both libraries to `0.9.0` and recheck LOCAL and REMOTE. [Installation and upgrade](https://github.com/youdozi/spring-shadow/blob/v0.9.1/docs/guide.en.md#install)
+
+**Limitations:** `latestJson()` checks Redis again immediately before returning `READY`. An earlier `READY` can still be returned if a failure occurs right after that check, or if the old primary keeps responding during a network partition. Real production traffic, production Redis ACLs and Redis Cluster have not been tested.
 
 Load measurements and the CI run for the tagged commit are recorded in the [GitHub release](https://github.com/youdozi/spring-shadow/releases/tag/v0.9.1).
