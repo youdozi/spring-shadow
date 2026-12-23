@@ -26,21 +26,24 @@ Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.0`을 �
 
 ### 알려진 한계
 
-같은 Linux 러너에서 0.9.1과 비교한 유효 비교율입니다. 초당 120건, 워커 2개, 큐 32, LOCAL이며 후보는 CPU를 쓰지 않고 정한 시간만큼 기다립니다. 30초 실행 3회의 평균이고, 릴리스 전 커밋에서 실행했습니다([51288916797](https://github.com/youdozi/spring-shadow/actions/runs/51288916797), [51289477409](https://github.com/youdozi/spring-shadow/actions/runs/51289477409)).
+같은 Linux 러너에서 0.9.1과 비교한 유효 비교율입니다. 초당 120건, 워커 2개, 큐 32, LOCAL이며 후보는 CPU를 쓰지 않고 정한 시간만큼 기다립니다. 30초 실행 3회의 평균이고, 0.10.0과 같은 라이브러리 소스로 만든 시험 커밋에서 실행했습니다([51341673783](https://github.com/youdozi/spring-shadow/actions/runs/51341673783)). 적응형에서 1%포인트 넘게 나빠진 8개 조건을 모두 적었습니다.
 
 | 표집 | 조건 | 0.9.1 | 0.10.0 |
 | --- | --- | --- | --- |
-| 고정 | 기한 250ms, 고른 유입, 후보 20ms(과부하) | 3.75% | 83.57% |
+| 고정 | 기한 250ms, 고른 유입, 후보 20ms(과부하) | 3.78% | 83.68% |
 | 고정 | 기한 250ms, 30건 버스트, 후보 10ms | 100% | 100% |
-| 적응형 | 기한 250ms, 24건 버스트, 후보 10ms | 74.26% | 100% |
-| 적응형 | 기한 250ms, 24건 버스트, 후보 평균 10ms(4ms와 34ms를 섞음) | 74.81% | 88.24% |
-| 적응형 | 기한 100ms, 24건 버스트, 후보 평균 20ms(8ms와 68ms를 섞음) | 25.82% | 16.39% |
-| 적응형 | 기한 100ms, 24건 버스트, 후보 평균 10ms(4ms와 34ms를 섞음) | 53.22% | 44.31% |
-| 적응형 | 기한 100ms, 12건 버스트, 후보 30ms | 35.42% | 27.87% |
-| 적응형 | 기한 100ms, 12건 버스트, 후보 40ms | 24.18% | 17.49% |
-| 적응형 | 기한 100ms, 24건 버스트, 후보 20ms | 25.71% | 21.97% |
+| 적응형 | 기한 250ms, 24건 버스트, 후보 10ms | 74.21% | 100% |
+| 적응형 | 기한 250ms, 24건 버스트, 후보 평균 10ms(4ms와 34ms를 섞음) | 75.42% | 88.71% |
+| 적응형 | 기한 100ms, 24건 버스트, 후보 10ms | 61.44% | 57.17% |
+| 적응형 | 기한 100ms, 24건 버스트, 후보 20ms | 27.49% | 22.30% |
+| 적응형 | 기한 100ms, 12건 버스트, 후보 30ms | 33.40% | 27.01% |
+| 적응형 | 기한 100ms, 24건 버스트, 후보 30ms | 17.04% | 15.25% |
+| 적응형 | 기한 100ms, 12건 버스트, 후보 40ms | 22.74% | 17.76% |
+| 적응형 | 기한 100ms, 24건 버스트, 후보 평균 10ms(4ms와 34ms를 섞음) | 50.29% | 44.09% |
+| 적응형 | 기한 100ms, 고른 유입, 후보 평균 20ms(8ms와 68ms를 섞음) | 37.68% | 36.30% |
+| 적응형 | 기한 100ms, 24건 버스트, 후보 평균 20ms(8ms와 68ms를 섞음) | 21.99% | 18.25% |
 
-- 고정 표집은 측정한 모든 조합에서 0.9.1보다 높거나 차이가 0.06%포인트 이내였습니다.
+- 고정 표집은 0.9.1보다 높거나 차이가 0.12%포인트 이내였습니다. 후보가 모두 기한을 넘기다가 정상으로 돌아오는 시험에서는 최대 0.82%포인트 낮았습니다.
 - 기한이 짧고 버스트가 처리량을 넘으면 적응형이 고정 표집보다 유효 비교율이 낮습니다. 유효 비교를 가장 많이 얻는 것이 목적이면 고정 표집을 사용하세요. 적응형은 후보 실행량을 줄이는 데 씁니다.
 - 후보 실행 시간이 들쭉날쭉하면 여유가 있어도 적응형 비율이 잠시 떨어질 수 있습니다.
 - 후보가 모두 기한을 넘겨 적응형 비율이 최소까지 내려가면 후보가 정상으로 돌아와도 비율이 천천히 오릅니다. 0.9.1과 같습니다.
@@ -75,21 +78,24 @@ Use `io.github.youdozi:shadow-spring-boot-starter:0.10.0` with Maven or Gradle a
 
 ### Known limits
 
-These are valid-comparison rates against 0.9.1 on the same Linux runner, at 120 calls per second with two workers, a queue of 32 and LOCAL. Candidates wait for a set time without using CPU. Each value is the mean of three 30-second runs on a commit before the release ([51288916797](https://github.com/youdozi/spring-shadow/actions/runs/51288916797), [51289477409](https://github.com/youdozi/spring-shadow/actions/runs/51289477409)).
+These are valid-comparison rates against 0.9.1 on the same Linux runner, at 120 calls per second with two workers, a queue of 32 and LOCAL. Candidates wait for a set time without using CPU. Each value is the mean of three 30-second runs on a test commit with the same library source as 0.10.0 ([51341673783](https://github.com/youdozi/spring-shadow/actions/runs/51341673783)). The table includes all eight conditions where adaptive sampling fell by more than 1 percentage point.
 
 | Sampling | Conditions | 0.9.1 | 0.10.0 |
 | --- | --- | --- | --- |
-| Fixed | 250 ms deadline, even arrivals, 20 ms candidate (overload) | 3.75% | 83.57% |
+| Fixed | 250 ms deadline, even arrivals, 20 ms candidate (overload) | 3.78% | 83.68% |
 | Fixed | 250 ms deadline, bursts of 30, 10 ms candidate | 100% | 100% |
-| Adaptive | 250 ms deadline, bursts of 24, 10 ms candidate | 74.26% | 100% |
-| Adaptive | 250 ms deadline, bursts of 24, 10 ms average (4 ms and 34 ms mixed) | 74.81% | 88.24% |
-| Adaptive | 100 ms deadline, bursts of 24, 20 ms average (8 ms and 68 ms mixed) | 25.82% | 16.39% |
-| Adaptive | 100 ms deadline, bursts of 24, 10 ms average (4 ms and 34 ms mixed) | 53.22% | 44.31% |
-| Adaptive | 100 ms deadline, bursts of 12, 30 ms candidate | 35.42% | 27.87% |
-| Adaptive | 100 ms deadline, bursts of 12, 40 ms candidate | 24.18% | 17.49% |
-| Adaptive | 100 ms deadline, bursts of 24, 20 ms candidate | 25.71% | 21.97% |
+| Adaptive | 250 ms deadline, bursts of 24, 10 ms candidate | 74.21% | 100% |
+| Adaptive | 250 ms deadline, bursts of 24, 10 ms average (4 ms and 34 ms mixed) | 75.42% | 88.71% |
+| Adaptive | 100 ms deadline, bursts of 24, 10 ms candidate | 61.44% | 57.17% |
+| Adaptive | 100 ms deadline, bursts of 24, 20 ms candidate | 27.49% | 22.30% |
+| Adaptive | 100 ms deadline, bursts of 12, 30 ms candidate | 33.40% | 27.01% |
+| Adaptive | 100 ms deadline, bursts of 24, 30 ms candidate | 17.04% | 15.25% |
+| Adaptive | 100 ms deadline, bursts of 12, 40 ms candidate | 22.74% | 17.76% |
+| Adaptive | 100 ms deadline, bursts of 24, 10 ms average (4 ms and 34 ms mixed) | 50.29% | 44.09% |
+| Adaptive | 100 ms deadline, even arrivals, 20 ms average (8 ms and 68 ms mixed) | 37.68% | 36.30% |
+| Adaptive | 100 ms deadline, bursts of 24, 20 ms average (8 ms and 68 ms mixed) | 21.99% | 18.25% |
 
-- Fixed sampling stayed within 0.06 percentage points of 0.9.1 or beat it in every combination measured.
+- Fixed sampling stayed within 0.12 percentage points of 0.9.1 or beat it. In the test where every candidate expires and then recovers, it was up to 0.82 points lower.
 - With short deadlines and bursts beyond capacity, adaptive sampling completes fewer valid comparisons than fixed sampling. Use fixed sampling to get the most valid comparisons, and adaptive sampling to reduce candidate work.
 - When candidate run times vary widely, the adaptive rate can dip for a moment even with capacity to spare.
 - If every candidate expires and the adaptive rate falls to its minimum, the rate rises slowly after candidates recover, as in 0.9.1.
