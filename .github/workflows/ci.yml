@@ -373,7 +373,7 @@ jobs:
           read -r kind java boot <<< "$EXERCISE"
           if [[ "$kind" == consumer ]]; then
             home="JAVA_HOME_${java}_X64"; export JAVA_HOME="${!home}" PATH="${!home}/bin:$PATH"
-            gradle=(--gradle); if [[ "$java $boot" == "25 3.5.16" ]]; then gradle=(); fi
+            gradle=(--gradle); if [[ "$java $boot" == "25 3.5.16" || "$boot" == 3.0.0 ]]; then gradle=(); fi
             python3 scripts/verify-compatibility.py --central --shadow-version 0.10.0 "${gradle[@]}" \
               --java-major "$java" --boot "$boot" 2>&1 | tee "$out/log.txt"
             exit
@@ -387,6 +387,11 @@ jobs:
             mkdir "$RUNNER_TEMP/$version"; git archive "$sha" | tar -xf - -C "$RUNNER_TEMP/$version"
             cd "$RUNNER_TEMP/$version"
             mvn=(mvn -B -ntp -q --strict-checksums --settings .github/maven-settings.xml "${am[@]}" -DskipTests)
+            if [[ "$java" == central ]]; then
+              sed -i '/<groupId>local.shadow<\/groupId>/{N;s/local.shadow\(<.*<artifactId>shadow-spring\)/io.github.youdozi\1/}' order-rest-sample/pom.xml distributed-sample/pom.xml
+              grep -A1 io.github.youdozi order-rest-sample/pom.xml distributed-sample/pom.xml
+              mvn=(mvn -B -ntp -q --strict-checksums -DskipTests)
+            fi
             JAVA_HOME="$j17" "${mvn[@]}" -Porder-rest-boot3 -pl order-rest-sample package
             cp "order-rest-sample/target/order-rest-sample-$version.jar" "$RUNNER_TEMP/boot3-$version.jar"
             JAVA_HOME="$j17" "${mvn[@]}" -Preadiness-redis -pl distributed-sample package

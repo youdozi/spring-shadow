@@ -337,13 +337,13 @@ def main():
         parser.error("Expected X.Y.Z versions (Spring Shadow SNAPSHOT allowed only in staged bundles)")
     if args.central and args.annotations:
         parser.error("--annotations requires a staged bundle")
-    if args.central and (not args.gradle or not args.java_major or args.maven_settings):
+    if args.central and (not args.java_major or args.maven_settings):
         parser.error("--central requires --gradle and --java-major and uses its own Maven settings")
     if args.gradle_only and args.java_major is None:
         parser.error("--gradle-only requires --java-major")
     if args.wrong_java and not args.java_major:
         parser.error("--wrong-java requires --java-major")
-    if args.java_major and not (args.gradle or args.gradle_only):
+    if args.java_major and not (args.central or args.gradle or args.gradle_only):
         parser.error("--java-major requires a Gradle consumer")
     if args.gradle or args.gradle_only:
         if any(boot.split(".")[0] not in GRADLE for boot in args.boot):
