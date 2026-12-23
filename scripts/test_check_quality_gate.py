@@ -32,6 +32,14 @@ def passing_gate():
 
 
 class CheckQualityGateTest(unittest.TestCase):
+    def test_reads_a_report_written_by_the_published_0_9_1(self):
+        path = Path(__file__).with_name("fixtures") / "report-0.9.1.json"
+        result = subprocess.run([sys.executable, READER, path], capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1, (result.stdout, result.stderr))
+        self.assertEqual(json.loads(result.stdout), {
+            "schema_version": 1, "decision": "FAIL", "exit_code": 1, "violations": ["match_percent"], "unknown": [],
+        })
+
     def check_gate(self, gate, code, replacements=None):
         report = json.dumps({"schema_version": 1, "quality_gate": gate})
         for original, replacement in (replacements or {}).items():

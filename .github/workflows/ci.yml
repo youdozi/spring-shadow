@@ -144,6 +144,12 @@ jobs:
           build_release 0.7.0 3a120385d631dc452b78667556ae8f37053d6b7a
           build_release 0.8.0 20f621c77616f8db8a82554b719514e46973b41f
           build_release 0.9.0 785890c5489fa9e22a5f3ca807ebbfd856269009
+          build_release 0.9.1 51b061a1efcd2a63cde229cae2828db5a7ffe17c
+          (
+            cd "$RUNNER_TEMP/shadow-release-0.9.1"
+            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+              -Preadiness-redis -pl distributed-sample -am -DskipTests package
+          )
 
       - name: Verify distributed readiness on Boot 3 and JDK 17
         run: |
@@ -152,8 +158,12 @@ jobs:
           python3 distributed-sample/verify-readiness.py \
             --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
             --out "$RUNNER_TEMP/shadow-readiness-boot3"
+          python3 distributed-sample/verify-readiness.py \
+            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
+            --peer-jar "$RUNNER_TEMP/shadow-release-0.9.1/distributed-sample/target/distributed-sample-0.9.1.jar" \
+            --out "$RUNNER_TEMP/shadow-readiness-released-peer"
 
-      - name: Check API compatibility with the public 0.8.0 and 0.9.0 and reject a deliberate break
+      - name: Check API compatibility with the public 0.8.0, 0.9.0 and 0.9.1 and reject a deliberate break
         run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
 
       - name: Compare 120-second paced phases against the public 0.8.0
@@ -189,6 +199,11 @@ jobs:
       - name: Build and run Maven tests
         run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
 
+      - name: Verify replay compatibility with published Spring Shadow versions
+        env:
+          MAVEN_ARGS: --strict-checksums --settings .github/maven-settings.xml
+        run: python3 scripts/verify-replay-compatibility.py
+
       - name: Verify the staged libraries with Spring Boot 4
         run: |
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
@@ -215,7 +230,7 @@ jobs:
 
       - name: Verify bidirectional REMOTE wire compatibility with released Spring Shadow versions
         run: |
-          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0 0.9.0; do
+          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0 0.9.0 0.9.1; do
             python3 -u order-rest-sample/scripts/verify-http.py \
               --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
               --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"

@@ -15,6 +15,8 @@ import static local.shadow.boot.ExternalReplayIntegrationTest.testClasspath;
 import static org.assertj.core.api.Assertions.assertThat;
 
 class ReplayReleaseCompatibilityIT {
+    private static final String RELEASE = System.getProperty("shadow.replay.release.version", "0.1.3");
+
     @TempDir Path output;
 
     @ParameterizedTest(name = "replay v{0}, published SOURCE={1}")
@@ -26,8 +28,8 @@ class ReplayReleaseCompatibilityIT {
         String source = publishedSource ? published : current;
         String target = publishedSource ? current : published;
         System.out.printf("REPLAY RELEASE wire=v%d SOURCE=%s TARGET=%s JDK=%s%n", version,
-                publishedSource ? "Central-0.1.3" : "current",
-                publishedSource ? "current" : "Central-0.1.3", Runtime.version());
+                publishedSource ? "Central-" + RELEASE : "current",
+                publishedSource ? "current" : "Central-" + RELEASE, Runtime.version());
 
         switch (version) {
             case 1 -> {
@@ -62,14 +64,14 @@ class ReplayReleaseCompatibilityIT {
         for (String entry : current.split(Pattern.quote(File.pathSeparator))) {
             Path path = Path.of(entry).toRealPath();
             if (path.equals(core)) {
-                path = release.resolve("shadow-core-0.1.3.jar").toRealPath();
+                path = release.resolve("shadow-core-" + RELEASE + ".jar").toRealPath();
             } else if (path.equals(starter)) {
-                path = release.resolve("shadow-spring-boot-starter-0.1.3.jar").toRealPath();
+                path = release.resolve("shadow-spring-boot-starter-" + RELEASE + ".jar").toRealPath();
             }
             entries.add(path.toString());
         }
-        assertThat(entries).containsOnlyOnce(release.resolve("shadow-core-0.1.3.jar").toString(),
-                release.resolve("shadow-spring-boot-starter-0.1.3.jar").toString())
+        assertThat(entries).containsOnlyOnce(release.resolve("shadow-core-" + RELEASE + ".jar").toString(),
+                release.resolve("shadow-spring-boot-starter-" + RELEASE + ".jar").toString())
                 .doesNotContain(core.toString(), starter.toString());
         return String.join(File.pathSeparator, entries);
     }

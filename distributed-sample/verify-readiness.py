@@ -79,6 +79,7 @@ def stop(process):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--jar", type=Path, required=True)
+    parser.add_argument("--peer-jar", type=Path, help="released sample JAR for shop-b, sharing Redis with --jar")
     parser.add_argument("--java", default="java")
     parser.add_argument("--redis-image", default="redis:7.4-alpine")
     parser.add_argument("--out", type=Path, required=True)
@@ -92,9 +93,10 @@ def main():
 
         def start(member, suffix="", mismatch=False, refresh="250ms", timeout="400ms"):
             endpoint = port()
+            jar = args.peer_jar if args.peer_jar and member == MEMBERS[1] else args.jar
             with (args.out / f"{member}{suffix}.log").open("wb") as log:
                 process = subprocess.Popen([
-                    args.java, "-Xms48m", "-Xmx128m", "-jar", str(args.jar.resolve()),
+                    args.java, "-Xms48m", "-Xmx128m", "-jar", str(jar.resolve()),
                     f"--server.port={endpoint}", "--server.address=127.0.0.1", "--shadow.mode=LOCAL",
                     "--shadow.final-check.mode=BOTH", "--shadow.tracing.enabled=false", "--shadow.demo.readiness=true",
                     "--logging.level.local.shadow.boot.ShadowAutoConfiguration=WARN",
@@ -163,6 +165,9 @@ def main():
         observer = ports[0]
         normal, normal_times = until(observer, ports, lambda item: item["decision"] == "READY")
         save("normal", normal, 0)
+        # Each version must read the windows the other one stored.
+        seen, _ = until(ports[1], ports, lambda item: item["decision"] == "READY")
+        save("normal-peer", seen, 0)
         metrics = body(observer, "/actuator/prometheus").decode()
         assert "shadow_readiness_window_coverage_percent" in metrics and 'shadow_instance="shop-c"' in metrics
 
@@ -250,7 +255,7 @@ def main():
         call("docker", "unpause", redis)
         paused = False
         assert json.loads(body(observer, "/demo/comparison?amount=100")) == {"total": 105}
-        print(json.dumps({"verdict": "passed", "boot_instances": 3, "duplicates": "excluded",
+        print(json.dumps({"verdict": "passed", "boot_instances": 3, "released_peer": bool(args.peer_jar), "duplicates": "excluded",
                           "hidden_instance_mismatch": "NOT_READY", "redis_unavailable": "INCONCLUSIVE",
                           "foreign_lease": "preserved", "restart_before_old_lease_expiry_ms": restart_margin,
                           "outage_exit_with_60s_redis_timeout_ms": outage_exit,
