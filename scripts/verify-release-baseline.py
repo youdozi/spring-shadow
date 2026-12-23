@@ -25,7 +25,7 @@ MODULES = {
     "shadow-core": "32f9b0e6b38cbc96994534d834f6542abf092f74c383a0eea8a0c67dae4f14d2",
     "shadow-spring-boot-starter": "a71eb104ec012c179899d876d1fd267b1ccd469ec4bce7af30807b13a9d2c6de",
 }
-# The performance baseline stays at 0.8.0. API checks also cover every later published release.
+# The default performance baseline stays at 0.8.0. API checks also cover every later published release.
 LATER_RELEASES = {
     "0.9.0": {
         "shadow-core": "e49f9fc505a4e5116dd010e230bc784d0a645ccea608c4012de59ba661b5aca4",
@@ -49,6 +49,8 @@ GOALS = (
     "overload_timeouts_at_most_one",
     "recovery_rate_95_within_12_seconds",
     "recovery_original_p95_at_most_30us",
+    "fixed_normal_valid_at_least_99_percent",
+    "fixed_overload_valid_above_baseline",
 )
 NS = 1_000_000_000
 
@@ -166,10 +168,13 @@ def evaluate_comparison(runs, deviations, seconds, rate, allocation, *, exact=Fa
     goals = {"overload_valid_at_least_55_percent": adaptive["coverage"] >= .55,
              "overload_timeouts_at_most_one": adaptive["timeouts"] <= 1,
              "recovery_rate_95_within_12_seconds": recovery is not None and recovery <= 12_000,
-             "recovery_original_p95_at_most_30us": recovery_p95 is not None and recovery_p95 <= 30_000}
+             "recovery_original_p95_at_most_30us": recovery_p95 is not None and recovery_p95 <= 30_000,
+             "fixed_normal_valid_at_least_99_percent": current["normal"]["lanes"]["fixed"]["coverage"] >= .99}
     regressions = []
     if "baseline" in runs:
         previous = runs["baseline"]["windows"]
+        goals["fixed_overload_valid_above_baseline"] = (
+            current["overload"]["lanes"]["fixed"]["coverage"] > previous["overload"]["lanes"]["fixed"]["coverage"])
         for phase in PHASES:
             for lane in ("fixed", "adaptive"):
                 old = previous[phase]["lanes"][lane]
@@ -178,7 +183,7 @@ def evaluate_comparison(runs, deviations, seconds, rate, allocation, *, exact=Fa
                     regressions.append(f"{phase}/{lane} lost more than 3 percentage points of valid coverage")
                 if new["p95_ns"] is None or old["p95_ns"] is None or new["p95_ns"] > old["p95_ns"] * 1.25 + 5_000:
                     regressions.append(f"{phase}/{lane} original p95 exceeded the regression allowance")
-    required_goal_failures = [name for name in required_goals if not goals[name]]
+    required_goal_failures = [name for name in required_goals if not goals.get(name)]
     result = {"seconds": seconds, "rate": rate, "cpu_sets": allocation, "goals": goals,
               "required_goals": list(required_goals), "required_goal_failures": required_goal_failures,
               "deviations": deviations, "regressions": regressions, "runs": runs}
@@ -268,14 +273,19 @@ def main():
     parser.add_argument("--rate", type=int, default=120)
     parser.add_argument("--isolated", action="store_true")
     parser.add_argument("--candidate-only", action="store_true")
+    parser.add_argument("--release", choices=[RELEASE, *LATER_RELEASES], default=RELEASE,
+                        help="Published baseline for the performance comparison")
     parser.add_argument("--exact", action="store_true")
     parser.add_argument("--require-goal", action="append", choices=GOALS, default=[])
     args = parser.parse_args()
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     version = ET.parse(ROOT / "pom.xml").findtext("{*}version")
-    baseline = [fetch(args.out, f"io/github/youdozi/{name}/{RELEASE}/{name}-{RELEASE}.jar", digest)
-                for name, digest in MODULES.items()]
+    releases = {RELEASE: MODULES, **LATER_RELEASES}
+    if args.mode == "api":
+        args.release = RELEASE
+    baseline = [fetch(args.out, f"io/github/youdozi/{name}/{args.release}/{name}-{args.release}.jar", digest)
+                for name, digest in releases[args.release].items()]
     candidate = [(ROOT / name / "target" / f"{name}-{version}.jar").resolve(strict=True) for name in MODULES]
     if args.mode == "api":
         compare_api(args.out, RELEASE, baseline, candidate)
