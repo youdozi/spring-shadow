@@ -11,20 +11,21 @@ SPEC.loader.exec_module(VERIFIER)
 
 def make_run(*, overload_adaptive_coverage=0.56, overload_adaptive_timeouts=0,
              recovery_rate_95_ms=4_000.0, recovery_adaptive_p95_ns=15_000,
-             base_p95_ns=15_000):
-    def phase(coverage, p95_ns, timeouts=0):
+             base_p95_ns=15_000, fixed_normal_coverage=0.99, fixed_overload_coverage=0.99):
+    def phase(coverage, p95_ns, timeouts=0, fixed=0.99):
         return {
             "lanes": {
                 "direct": {"p95_ns": p95_ns},
-                "fixed": {"coverage": 0.99, "p95_ns": p95_ns, "timeouts": 0},
+                "fixed": {"coverage": fixed, "p95_ns": p95_ns, "timeouts": 0},
                 "adaptive": {"coverage": coverage, "p95_ns": p95_ns, "timeouts": timeouts},
             }
         }
 
     return {
         "windows": {
-            "normal": phase(0.99, base_p95_ns),
-            "overload": phase(overload_adaptive_coverage, base_p95_ns, overload_adaptive_timeouts),
+            "normal": phase(0.99, base_p95_ns, fixed=fixed_normal_coverage),
+            "overload": phase(overload_adaptive_coverage, base_p95_ns, overload_adaptive_timeouts,
+                              fixed_overload_coverage),
             "recovery": {
                 **phase(0.99, recovery_adaptive_p95_ns),
                 "adaptive_rate_95_ms": recovery_rate_95_ms,
@@ -126,6 +127,17 @@ class VerifyReleaseBaselineTest(unittest.TestCase):
             required_goals=("overload_valid_at_least_55_percent",),
         )
         self.assertTrue(correctness_failed)
+
+    def test_fixed_sampling_must_beat_the_baseline_and_keep_99_percent(self):
+        required = ("fixed_normal_valid_at_least_99_percent", "fixed_overload_valid_above_baseline")
+        cases = ((0.99, 0.0002, []), (0.9899, 0.0002, required[:1]), (0.99, 0.0001, required[1:]))
+        for normal, overload, failures in cases:
+            with self.subTest(normal=normal, overload=overload):
+                runs = {"baseline": make_run(fixed_overload_coverage=0.0001),
+                        "candidate": make_run(fixed_normal_coverage=normal, fixed_overload_coverage=overload)}
+                result, failed = VERIFIER.evaluate_comparison(runs, [], 360, 120, {}, required_goals=required)
+                self.assertEqual(result["required_goal_failures"], list(failures))
+                self.assertEqual(failed, bool(failures))
 
     def test_unknown_required_goal_rejected(self):
         runs = {"candidate": make_run()}
