@@ -321,7 +321,7 @@ public class QuoteApplication {
 
 </details>
 
-`src/main/resources/application.yml`에서 LOCAL과 표집률 100%를 설정합니다. 스타터의 기본값은 비활성, LOCAL, 표집률 `1.0`, 비교 제한시간 `250ms`입니다.
+`src/main/resources/application.yml`에서 LOCAL과 표집률 100%를 설정합니다. `shadow.enabled`를 생략하면 `@Shadow` 메서드는 비교하고 `Shadow.compare`는 비교하지 않습니다. 이 예제는 `Shadow.compare`를 쓰므로 `true`가 필요합니다. 나머지 기본값은 LOCAL, 표집률 `1.0`, 비교 제한시간 `250ms`입니다.
 
 ```yaml
 server:
@@ -596,7 +596,7 @@ RemoteContract quoteContract() {
 
 ## 프로젝트 링크
 
-[버전 정책](docs/versioning.md) · [릴리스 절차](docs/releasing.md) · [변경 이력](CHANGELOG.md) · [기여 안내](CONTRIBUTING.md) · [보안 문제 신고](SECURITY.md)
+[버전 정책](docs/versioning.md) · [1.0.0 호환성 정책 초안](docs/compatibility-1.0-draft.md) · [릴리스 절차](docs/releasing.md) · [변경 이력](CHANGELOG.md) · [기여 안내](CONTRIBUTING.md) · [보안 문제 신고](SECURITY.md)
 
 [Maven Central 배포와 수동 검증](docs/releasing.md#maven-central-배포)
 

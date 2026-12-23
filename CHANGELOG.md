@@ -11,6 +11,8 @@
 - Add `hold_reason_codes` and `insufficient_reason_codes` to the JSON report. Each code matches the sentence at the same position. Read the codes instead of the Korean sentences, whose wording may change.
 - Change the default `shadow.html-report.baseline-version` and `candidate-version` from `미지정` to `unspecified`. Set the versions, or update scripts that look for the old text.
 - Show `annotationComparisons` in the startup diagnostics. `enabled=false` alone looked as if `@Shadow` methods were not compared.
+- Correct the guides: `@Shadow` compares without `shadow.enabled`, the Redis backend needs Redis 6.2 or later, and report defaults differ from policy defaults. Add guidance for a pilot in a real service.
+- Publish a [draft of the compatibility policy for 1.0.0](docs/compatibility-1.0-draft.md). It is not in effect yet.
 
 ## 0.9.1
 
