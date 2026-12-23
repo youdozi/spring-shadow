@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import local.shadow.AdaptiveSampling;
 import local.shadow.Mode;
 import local.shadow.Report;
 import local.shadow.ReportCollector;
@@ -165,6 +166,8 @@ class ShadowAutoConfigurationTest {
                     var options = context.getBean(AdaptiveSamplingProperties.class).toSettings();
                     assertThat(options.enabled()).isTrue();
                     assertThat(options.queueReserve()).isEqualTo(2);
+                    assertThat(context.getBean(AdaptiveSamplingProperties.class).toFeedback())
+                            .isEqualTo(new AdaptiveSampling.Feedback(0.01, 1, 0.01));
                     int result = shadow.compare("order", 1, (input, trace) -> input, (input, trace) -> 2);
                     assertThat(result).isEqualTo(1);
                     var meters = context.getBean(SimpleMeterRegistry.class);
