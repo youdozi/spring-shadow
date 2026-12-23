@@ -124,6 +124,8 @@ public final class Shadow implements AutoCloseable {
     private final ThreadPoolExecutor candidates;
     /** Guarded by gate. */
     private final CandidateRunTimes runTimes = new CandidateRunTimes();
+    /** Workers held by a running candidate, including one that timed out but has not returned. Guarded by gate. */
+    private int busyWorkers;
     private final ThreadPoolExecutor reports;
     private final ScheduledThreadPoolExecutor deadlines;
     private final long timeoutNanos;
@@ -2016,8 +2018,8 @@ public final class Shadow implements AutoCloseable {
                     finish(this, timeout(this), false);
                     return;
                 }
-                if (skipsLateWork() && !runTimes.canFinish(operation, clock.getAsLong(), timeoutNanos - elapsed, timeoutNanos)) {
-                    // Running it would only take the worker from a candidate that can still finish.
+                if (skipsLateWork() && runTimes.skip(operation, clock.getAsLong(), elapsed, timeoutNanos,
+                        this::othersNeedThisWorker)) {
                     finish(this, timeout(this), false);
                     return;
                 }
@@ -2035,6 +2037,9 @@ public final class Shadow implements AutoCloseable {
                         return;
                     }
                 }
+                if (!async) {
+                    busyWorkers++;
+                }
             }
             if (async) {
                 try (var ignored = ShadowTelemetry.restore(context)) {
@@ -2042,7 +2047,28 @@ public final class Shadow implements AutoCloseable {
                 }
                 return;
             }
-            settle(runWithContext());
+            Delivery delivery = null;
+            try {
+                delivery = runWithContext();
+            } finally {
+                synchronized (gate) {
+                    busyWorkers--;
+                    if (delivery != null) {
+                        settle(delivery);
+                    }
+                }
+            }
+        }
+
+        /** Counts jobs instead of the executor queue, which a free worker may not have emptied yet. */
+        private boolean othersNeedThisWorker() {
+            int waiting = 0;
+            for (Job job : pending) {
+                if (job != this && !job.async && job.queueNanos == null) {
+                    waiting++;
+                }
+            }
+            return waiting >= settings.workers() - busyWorkers;
         }
 
         final void settle(Report report) {

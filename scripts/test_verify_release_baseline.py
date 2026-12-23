@@ -139,6 +139,15 @@ class VerifyReleaseBaselineTest(unittest.TestCase):
                 self.assertEqual(result["required_goal_failures"], list(failures))
                 self.assertEqual(failed, bool(failures))
 
+    def test_a_baseline_that_skips_late_candidates_allows_equal_overload_coverage_within_3pp(self):
+        for coverage, expected in ((0.66, False), (0.64, False), (0.62, True)):
+            runs = {"baseline": make_run(fixed_overload_coverage=0.66),
+                    "candidate": make_run(fixed_overload_coverage=coverage)}
+            _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.10.0")
+            self.assertEqual(failed, expected)
+            _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.9.1")
+            self.assertTrue(failed)
+
     def test_unknown_required_goal_rejected(self):
         runs = {"candidate": make_run()}
         with self.assertRaises(ValueError):
