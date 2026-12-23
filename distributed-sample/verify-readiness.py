@@ -91,7 +91,8 @@ def main():
     try:
         redis_port = call("docker", "port", redis, "6379/tcp").rsplit(":", 1)[-1]
 
-        def start(member, suffix="", mismatch=False, refresh="250ms", timeout="400ms"):
+        # Leases last three refreshes. At 250ms, unlucky timing between instances left every report under 500ms.
+        def start(member, suffix="", mismatch=False, refresh="400ms", timeout="400ms"):
             endpoint = port()
             jar = args.peer_jar if args.peer_jar and member == MEMBERS[1] else args.jar
             with (args.out / f"{member}{suffix}.log").open("wb") as log:

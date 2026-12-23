@@ -1,0 +1,545 @@
+{
+  "properties": [
+    {
+      "name": "shadow.adaptive-sampling.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to lower the comparison rate under load. Set min-rate, max-rate or target-error-rate as well to follow measured throughput and errors.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.adaptive-sampling.max-rate",
+      "type": "java.lang.Double",
+      "description": "Highest rate used by adaptive feedback. The default is 1.0 once any rate is set."
+    },
+    {
+      "name": "shadow.adaptive-sampling.min-rate",
+      "type": "java.lang.Double",
+      "description": "Lowest rate used by adaptive feedback. The default is 0.01 once any rate is set."
+    },
+    {
+      "name": "shadow.adaptive-sampling.queue-reserve",
+      "type": "java.lang.Integer",
+      "description": "Free queue slots required before a comparison is offered when no rate is set.",
+      "defaultValue": 1
+    },
+    {
+      "name": "shadow.adaptive-sampling.target-error-rate",
+      "type": "java.lang.Double",
+      "description": "Comparison error rate that adaptive feedback tries to stay below. The default is 0.01 once any rate is set."
+    },
+    {
+      "name": "shadow.candidate-protection.blocked",
+      "type": "java.util.Set<local.shadow.CandidateExecution$Boundary>",
+      "description": "Side effects that candidates may not perform through the registered adapters."
+    },
+    {
+      "name": "shadow.circuit-breaker.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to pause candidates after repeated failures.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.circuit-breaker.failure-threshold",
+      "type": "java.lang.Integer",
+      "description": "Consecutive failures that open the circuit.",
+      "defaultValue": 3
+    },
+    {
+      "name": "shadow.circuit-breaker.local-operations",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Operation IDs that use a circuit in LOCAL mode, up to 64."
+    },
+    {
+      "name": "shadow.circuit-breaker.open-duration",
+      "type": "java.time.Duration",
+      "description": "How long the circuit stays open before one probe.",
+      "defaultValue": "1s"
+    },
+    {
+      "name": "shadow.comparison.rules",
+      "type": "java.util.List<local.shadow.ComparisonRules$Rule>",
+      "description": "Rules for record fields, each with path, kind and, where needed, numeric-tolerance or time-tolerance."
+    },
+    {
+      "name": "shadow.contract-location",
+      "type": "java.lang.String",
+      "description": "Location of the YAML comparison contract."
+    },
+    {
+      "name": "shadow.diagnostics.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to log the effective settings at startup.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.differences.masked-paths",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Record field paths whose values are always masked, including their descendants."
+    },
+    {
+      "name": "shadow.differences.value-paths",
+      "type": "java.util.List<java.lang.String>",
+      "description": "Record field paths whose values may appear in difference details."
+    },
+    {
+      "name": "shadow.dynamic-report-allocation",
+      "type": "java.lang.Boolean",
+      "description": "Whether to share report capacity between waiting stages. Requires a positive report-capture-capacity.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to run comparisons. When it is not set, @Shadow methods compare and Shadow.compare does not. Set true or false to control both."
+    },
+    {
+      "name": "shadow.external-replay.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to record external responses of the original and replay them to the candidate.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.external-replay.max-bytes",
+      "type": "java.lang.Integer",
+      "description": "Maximum size of the responses recorded for each comparison, in bytes.",
+      "defaultValue": 4096
+    },
+    {
+      "name": "shadow.external-replay.max-recording-age",
+      "type": "java.time.Duration",
+      "description": "Longest time a recording can be replayed.",
+      "defaultValue": "30s"
+    },
+    {
+      "name": "shadow.external-replay.max-records",
+      "type": "java.lang.Integer",
+      "description": "Maximum number of responses recorded for each comparison.",
+      "defaultValue": 16
+    },
+    {
+      "name": "shadow.external-replay.remote-enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to send recorded responses to a REMOTE TARGET.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.final-check.absolute-tolerance",
+      "type": "java.time.Duration",
+      "description": "Extra candidate time that is always accepted.",
+      "defaultValue": "1ms"
+    },
+    {
+      "name": "shadow.final-check.mode",
+      "type": "local.shadow.Mode",
+      "description": "What to compare for the final result.",
+      "defaultValue": "VALUE"
+    },
+    {
+      "name": "shadow.final-check.relative-tolerance",
+      "type": "java.lang.Double",
+      "description": "Extra candidate time that is accepted, as a fraction of the original time.",
+      "defaultValue": 0.2
+    },
+    {
+      "name": "shadow.html-report.baseline-version",
+      "type": "java.lang.String",
+      "description": "Version of the original shown in the report.",
+      "defaultValue": "unspecified"
+    },
+    {
+      "name": "shadow.html-report.candidate-version",
+      "type": "java.lang.String",
+      "description": "Version of the candidate shown in the report.",
+      "defaultValue": "unspecified"
+    },
+    {
+      "name": "shadow.html-report.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to collect results for HTML and JSON reports.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.html-report.final-mode",
+      "type": "local.shadow.Mode",
+      "description": "What the report expects for the final result. The final-check.mode default is VALUE, so set VALUE here as well unless time is compared.",
+      "defaultValue": "BOTH"
+    },
+    {
+      "name": "shadow.html-report.maximum-regression-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted rate of slower candidates.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.minimum-final-p95-improvement-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted p95 improvement of the final result.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.minimum-match-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted match rate.",
+      "defaultValue": 100.0
+    },
+    {
+      "name": "shadow.html-report.minimum-samples",
+      "type": "java.lang.Integer",
+      "description": "Fewest samples needed for a decision.",
+      "defaultValue": 30
+    },
+    {
+      "name": "shadow.html-report.quality-gate.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to add quality_gate to the JSON report.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.html-report.quality-gate.maximum-error-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted comparison error rate.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.quality-gate.maximum-missing-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted rate of missing comparisons.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.quality-gate.maximum-p95-increase-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted p95 increase.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.quality-gate.minimum-match-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted match rate.",
+      "defaultValue": 100.0
+    },
+    {
+      "name": "shadow.html-report.quality-gate.minimum-valid-comparisons",
+      "type": "java.lang.Long",
+      "description": "Fewest valid comparisons needed for a decision.",
+      "defaultValue": 30
+    },
+    {
+      "name": "shadow.html-report.readiness.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to add readiness to the JSON report.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.html-report.readiness.maximum-error-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted comparison error rate.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.readiness.maximum-p95-increase-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted p95 increase.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.html-report.readiness.minimum-coverage-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted share of calls with a valid comparison. The readiness-windows default is 95.",
+      "defaultValue": 100.0
+    },
+    {
+      "name": "shadow.html-report.readiness.minimum-match-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted match rate.",
+      "defaultValue": 100.0
+    },
+    {
+      "name": "shadow.html-report.readiness.minimum-valid-comparisons",
+      "type": "java.lang.Long",
+      "description": "Fewest valid comparisons needed for a decision.",
+      "defaultValue": 100
+    },
+    {
+      "name": "shadow.html-report.steps",
+      "type": "java.util.Map<java.lang.String,local.shadow.Mode>",
+      "description": "What the report expects by step ID."
+    },
+    {
+      "name": "shadow.html-report.timing-capacity",
+      "type": "java.lang.Integer",
+      "description": "Number of timing pairs kept exactly before switching to a histogram.",
+      "defaultValue": 10000
+    },
+    {
+      "name": "shadow.html-report.work",
+      "type": "java.lang.String",
+      "description": "Name of the work shown in the report.",
+      "defaultValue": "Shadow"
+    },
+    {
+      "name": "shadow.max-measured-steps",
+      "type": "java.lang.Integer",
+      "description": "Maximum number of step measurements kept for each side of a comparison.",
+      "defaultValue": 1024
+    },
+    {
+      "name": "shadow.max-payload-bytes",
+      "type": "java.lang.Integer",
+      "description": "Largest REMOTE request or response in bytes, from 256 to 1048576.",
+      "defaultValue": 65536
+    },
+    {
+      "name": "shadow.metrics.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to register Micrometer meters.",
+      "defaultValue": true
+    },
+    {
+      "name": "shadow.metrics.execution-histogram",
+      "type": "java.lang.Boolean",
+      "description": "Whether to publish execution time histograms.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.metrics.max-operation-tags",
+      "type": "java.lang.Integer",
+      "description": "Number of operation IDs that get their own tag value.",
+      "defaultValue": 64
+    },
+    {
+      "name": "shadow.metrics.max-step-tags",
+      "type": "java.lang.Integer",
+      "description": "Number of step IDs that get their own tag value.",
+      "defaultValue": 64
+    },
+    {
+      "name": "shadow.mode",
+      "type": "local.shadow.boot.RemoteProperties$ExecutionMode",
+      "description": "Where candidates run. LOCAL uses this JVM and REMOTE uses a separate TARGET.",
+      "defaultValue": "LOCAL"
+    },
+    {
+      "name": "shadow.queue-capacity",
+      "type": "java.lang.Integer",
+      "description": "Number of candidates that can wait for a worker. Further ones are reported as SATURATED.",
+      "defaultValue": 32
+    },
+    {
+      "name": "shadow.readiness-windows.backend",
+      "type": "local.shadow.boot.ReadinessWindowProperties$Backend",
+      "description": "Where windows are stored. FILE survives a restart and REDIS combines instances. REDIS needs Redis 6.2 or later.",
+      "defaultValue": "MEMORY"
+    },
+    {
+      "name": "shadow.readiness-windows.deployment",
+      "type": "java.lang.String",
+      "description": "Name of the deployment being assessed. Required."
+    },
+    {
+      "name": "shadow.readiness-windows.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to assess cutover readiness in fixed time windows.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.readiness-windows.expected-instances",
+      "type": "java.util.Set<java.lang.String>",
+      "description": "Every instance that must report, up to 16. Required."
+    },
+    {
+      "name": "shadow.readiness-windows.history-directory",
+      "type": "java.nio.file.Path",
+      "description": "Directory for the FILE backend. Required with FILE."
+    },
+    {
+      "name": "shadow.readiness-windows.history-windows",
+      "type": "java.lang.Integer",
+      "description": "Number of windows kept, from 2 to 60.",
+      "defaultValue": 10
+    },
+    {
+      "name": "shadow.readiness-windows.instance",
+      "type": "java.lang.String",
+      "description": "Unique name of this instance. Required."
+    },
+    {
+      "name": "shadow.readiness-windows.maximum-error-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted comparison error rate.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.readiness-windows.maximum-p95-increase-percent",
+      "type": "java.lang.Double",
+      "description": "Highest accepted p95 increase.",
+      "defaultValue": 0.0
+    },
+    {
+      "name": "shadow.readiness-windows.minimum-coverage-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted share of calls with a valid comparison. The html-report.readiness default is 100.",
+      "defaultValue": 95.0
+    },
+    {
+      "name": "shadow.readiness-windows.minimum-match-percent",
+      "type": "java.lang.Double",
+      "description": "Lowest accepted match rate.",
+      "defaultValue": 100.0
+    },
+    {
+      "name": "shadow.readiness-windows.minimum-valid-comparisons",
+      "type": "java.lang.Long",
+      "description": "Fewest valid comparisons needed for a decision.",
+      "defaultValue": 100
+    },
+    {
+      "name": "shadow.readiness-windows.operations",
+      "type": "java.util.Set<java.lang.String>",
+      "description": "Every operation ID that must report, up to 16. Required. The default ID of @Shadow is the class name, # and the method name."
+    },
+    {
+      "name": "shadow.readiness-windows.refresh",
+      "type": "java.time.Duration",
+      "description": "How often windows are published and read, at least 100ms and shorter than the window.",
+      "defaultValue": "1s"
+    },
+    {
+      "name": "shadow.readiness-windows.settlement",
+      "type": "java.time.Duration",
+      "description": "Time allowed for comparisons to finish after a window ends, up to the window length.",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "shadow.readiness-windows.window",
+      "type": "java.time.Duration",
+      "description": "Length of a window, from 1s to 1h.",
+      "defaultValue": "1m"
+    },
+    {
+      "name": "shadow.remote-async-http",
+      "type": "java.lang.Boolean",
+      "description": "Whether SOURCE sends REMOTE requests without holding a worker thread.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.remote-connection-preparation",
+      "type": "java.lang.Boolean",
+      "description": "Whether SOURCE opens TARGET connections at startup.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.remote-head-optimization",
+      "type": "java.lang.Boolean",
+      "description": "Whether to reduce the work of the HEAD requests that check replay contracts.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.remote-preparation-connections",
+      "type": "java.lang.Integer",
+      "description": "Number of TARGET connections opened at startup, from 1 to 16.",
+      "defaultValue": 1
+    },
+    {
+      "name": "shadow.remote-preparation-timeout",
+      "type": "java.time.Duration",
+      "description": "Time limit for opening connections at startup, from 100ms to 10s. The default is the smaller of timeout and 1s."
+    },
+    {
+      "name": "shadow.report-capacity",
+      "type": "java.lang.Integer",
+      "description": "Number of reports that can wait for delivery. The default is max(16, queue-capacity) + 65."
+    },
+    {
+      "name": "shadow.report-capture-capacity",
+      "type": "java.lang.Integer",
+      "description": "Extra report capacity reserved for captured original results.",
+      "defaultValue": 0
+    },
+    {
+      "name": "shadow.report-drain-timeout",
+      "type": "java.time.Duration",
+      "description": "How long shutdown waits for queued reports.",
+      "defaultValue": "5s"
+    },
+    {
+      "name": "shadow.role",
+      "type": "local.shadow.boot.RemoteProperties$Role",
+      "description": "Role of this instance in REMOTE mode."
+    },
+    {
+      "name": "shadow.runtime-control.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to keep the comparison infrastructure ready so that comparisons can be turned on while running.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.sample-rate",
+      "type": "java.lang.Double",
+      "description": "Fraction of calls to compare, from 0 to 1. Adaptive sampling never exceeds it.",
+      "defaultValue": 1.0
+    },
+    {
+      "name": "shadow.steps",
+      "type": "java.util.Map<java.lang.String,local.shadow.boot.ShadowProperties$BindingPolicy>",
+      "description": "Comparison policy by step ID, with mode, absolute-tolerance and relative-tolerance."
+    },
+    {
+      "name": "shadow.target.api-key",
+      "type": "java.lang.String",
+      "description": "Dedicated API key shared by SOURCE and TARGET. Set either this or token."
+    },
+    {
+      "name": "shadow.target.bind-address",
+      "type": "java.lang.String",
+      "description": "Address of the TARGET listener. Any other value requires tls.",
+      "defaultValue": "127.0.0.1"
+    },
+    {
+      "name": "shadow.target.port",
+      "type": "java.lang.Integer",
+      "description": "TARGET listener port. SOURCE uses it with loopback when url is not set.",
+      "defaultValue": 0
+    },
+    {
+      "name": "shadow.target.replay-capacity",
+      "type": "java.lang.Integer",
+      "description": "Number of request IDs the TARGET remembers to reject duplicates, from 1 to 262144.",
+      "defaultValue": 32768
+    },
+    {
+      "name": "shadow.target.tls",
+      "type": "java.lang.Boolean",
+      "description": "Whether the TARGET listener uses TLS.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.target.token",
+      "type": "java.lang.String",
+      "description": "Dedicated bearer token shared by SOURCE and TARGET. Set either this or api-key."
+    },
+    {
+      "name": "shadow.target.url",
+      "type": "java.lang.String",
+      "description": "HTTPS or loopback HTTP address of the TARGET, including the comparison path."
+    },
+    {
+      "name": "shadow.timeout",
+      "type": "java.time.Duration",
+      "description": "Time limit for a comparison, counted from submission after the original returns. It includes queue time.",
+      "defaultValue": "250ms"
+    },
+    {
+      "name": "shadow.tracing.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to record OpenTelemetry spans.",
+      "defaultValue": false
+    },
+    {
+      "name": "shadow.workers",
+      "type": "java.lang.Integer",
+      "description": "Number of candidate worker threads.",
+      "defaultValue": 2
+    }
+  ]
+}

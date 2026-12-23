@@ -31,7 +31,8 @@ final class RemoteCircuitBreaker implements Circuit {
             }
             if (failureThreshold < 1 || openDuration.isZero() || openDuration.isNegative()
                     || openDuration.compareTo(Duration.ofNanos(Long.MAX_VALUE)) > 0) {
-                throw new IllegalArgumentException("Invalid shadow.circuit-breaker failure-threshold or open-duration");
+                throw new IllegalArgumentException("Invalid shadow.circuit-breaker settings. Set failure-threshold="
+                        + failureThreshold + " to 1 or more and open-duration=" + openDuration + " above 0s");
             }
         }
     }

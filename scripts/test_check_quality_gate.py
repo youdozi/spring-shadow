@@ -107,6 +107,11 @@ class CheckQualityGateTest(unittest.TestCase):
                 self.assertEqual(result.returncode, code, result.stdout)
 
         read(1)
+        for operation, code in (("com.shop.Pricing$Inner#quote", 1), ("가격.계산#견적", 1), ("a" * 256, 1),
+                                ("a" * 257, 3), ("a b", 3), ("#quote", 3)):
+            read(code, operations=[operation], instances={
+                name: {**member, "operations": {operation: member["operations"]["quote"], "_other": empty}}
+                for name, member in members.items()})
         read(2, live=False)
         read(3, decision="READY")
         read(3, expected_instances=["a", "a", "b"])

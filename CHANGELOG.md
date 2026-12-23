@@ -5,6 +5,12 @@
 - Mark 40 wiring types and the starter-only members of `Shadow` and `CandidateExecution` with `@Internal`. Nothing moved or was removed, so code built with 0.9.1 still compiles and links. Internal elements are not covered by compatibility guarantees. Use `Shadow.compare`, `RemoteSource`, `ExternalHttp` and `ReadinessWindows` instead.
 - Deprecate replacing the auto-configured `Shadow` bean. It still works and will keep working in 1.x, and startup now logs a warning because metrics, HTML reports, the LOCAL contract and circuit breakers are not connected to a custom engine. Use `shadow.*` settings with `ValueComparator` and `ReportCollector` beans.
 - Fix the order of stored readiness counts and the text behind the history key in code, so renaming a field cannot lose or misread FILE and Redis history. Bytes and keys are the same as in 0.9.1.
+- Accept the default `@Shadow` operation ID, such as `com.shop.Pricing#quote`, in readiness windows. Operation IDs can now have up to 256 letters, digits or `_ $ . : # -`. 0.9.1 rejects such IDs at startup and in its report reader, so use an explicit `operation` if you may roll back.
+- Name the wrong key and its value when a `shadow.readiness-windows` setting is invalid, and include the value in other settings errors.
+- Include configuration metadata in the starter, so editors complete `shadow.*` keys and show types, defaults and descriptions. A misspelled key is still ignored at startup without a warning, because applications can own keys under `shadow.` too.
+- Add `hold_reason_codes` and `insufficient_reason_codes` to the JSON report. Each code matches the sentence at the same position. Read the codes instead of the Korean sentences, whose wording may change.
+- Change the default `shadow.html-report.baseline-version` and `candidate-version` from `미지정` to `unspecified`. Set the versions, or update scripts that look for the old text.
+- Show `annotationComparisons` in the startup diagnostics. `enabled=false` alone looked as if `@Shadow` methods were not compared.
 
 ## 0.9.1
 

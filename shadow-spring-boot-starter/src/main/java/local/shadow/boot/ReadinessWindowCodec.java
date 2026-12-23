@@ -83,7 +83,7 @@ final class ReadinessWindowCodec {
             var operations = new HashMap<String, Evidence>();
             for (int i = 0; i < size; i++) {
                 String name = input.readUTF();
-                if ((!ComparisonWindows.validName(name) && !ComparisonWindows.OTHER.equals(name))
+                if ((!ComparisonWindows.validOperation(name) && !ComparisonWindows.OTHER.equals(name))
                         || operations.containsKey(name)) {
                     throw new IOException("Invalid window operation");
                 }

@@ -36,7 +36,11 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         public Criteria {
             if (minimumSamples < 1 || !percent(minimumMatchPercent) || !percent(maximumRegressionPercent)
                     || !Double.isFinite(minimumFinalP95ImprovementPercent) || minimumFinalP95ImprovementPercent > 100) {
-                throw new IllegalArgumentException("Invalid validation criteria");
+                throw new IllegalArgumentException("Invalid shadow.html-report criteria. Set minimum-samples=" + minimumSamples
+                        + " to 1 or more, minimum-match-percent=" + minimumMatchPercent
+                        + " and maximum-regression-percent=" + maximumRegressionPercent
+                        + " to 0..100, and minimum-final-p95-improvement-percent=" + minimumFinalP95ImprovementPercent
+                        + " to 100 or less");
             }
         }
 
@@ -260,8 +264,8 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
     private Assessment assessment(Shadow shadow) {
         Snapshot snapshot = snapshot(shadow);
         snapshot.scopes().forEach(Scope::calculateStats);
-        List<String> holds = new ArrayList<>();
-        List<String> insufficient = new ArrayList<>();
+        List<Reason> holds = new ArrayList<>();
+        List<Reason> insufficient = new ArrayList<>();
         Decision decision = assess(snapshot, holds, insufficient);
         return new Assessment(snapshot, decision, holds, insufficient, qualityGate(snapshot), readiness(snapshot));
     }
@@ -315,7 +319,18 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         }
     }
 
-    private record Assessment(Snapshot snapshot, Decision decision, List<String> holds, List<String> insufficient,
+    /** The code is stable. The text is for people and may change. */
+    private record Reason(String code, String text) {
+        static List<String> codes(List<Reason> reasons) {
+            return reasons.stream().map(Reason::code).toList();
+        }
+
+        static List<String> texts(List<Reason> reasons) {
+            return reasons.stream().map(Reason::text).toList();
+        }
+    }
+
+    private record Assessment(Snapshot snapshot, Decision decision, List<Reason> holds, List<Reason> insufficient,
                               Map<String, Object> qualityGate, Map<String, Object> readiness) {
     }
 
@@ -330,8 +345,10 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         summary.put("started", started.toString());
         summary.put("ended", data.at.toString());
         summary.put("decision", assessment.decision);
-        summary.put("hold_reasons", assessment.holds);
-        summary.put("insufficient_reasons", assessment.insufficient);
+        summary.put("hold_reasons", Reason.texts(assessment.holds));
+        summary.put("hold_reason_codes", Reason.codes(assessment.holds));
+        summary.put("insufficient_reasons", Reason.texts(assessment.insufficient));
+        summary.put("insufficient_reason_codes", Reason.codes(assessment.insufficient));
         summary.put("flow", flow(data));
         summary.put("outcomes", data.outcomes);
         summary.put("sampling", data.sampling);
@@ -438,20 +455,24 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
         return prometheusSnapshot;
     }
 
-    private Decision assess(Snapshot snapshot, List<String> holds, List<String> insufficient) {
+    private Decision assess(Snapshot snapshot, List<Reason> holds, List<Reason> insufficient) {
         if (snapshot.pending != 0 || snapshot.observed != snapshot.emitted()
                 || snapshot.observed != snapshot.delivered + snapshot.collectorFailures) {
-            holds.add("수집 진행 중이거나 엔진과 리포트 건수가 일치하지 않습니다. 작업 종료 후 다시 생성하세요.");
+            holds.add(new Reason("collection_incomplete",
+                    "수집 진행 중이거나 엔진과 리포트 건수가 일치하지 않습니다. 작업 종료 후 다시 생성하세요."));
         }
         if (snapshot.failures() != 0 || snapshot.blocked() != 0 || snapshot.collectorFailures != 0
                 || snapshot.baselineFailures != 0 || snapshot.drainTimeouts != 0) {
-            holds.add("비교·전달 실패 또는 차단이 발생했습니다. 처리 현황을 확인하세요.");
+            holds.add(new Reason("comparisons_failed",
+                    "비교·전달 실패 또는 차단이 발생했습니다. 처리 현황을 확인하세요."));
         }
         if (snapshot.unconfigured != 0) {
-            holds.add("보고서에 설정되지 않은 구간 관측 " + snapshot.unconfigured + "건");
+            holds.add(new Reason("steps_not_configured",
+                    "보고서에 설정되지 않은 구간 관측 " + snapshot.unconfigured + "건"));
         }
         if (snapshot.scopes().stream().noneMatch(scope -> scope.values() + scope.times() > 0)) {
-            insufficient.add("활성 검증 축의 비교 표본이 없습니다.");
+            insufficient.add(new Reason("no_comparison_samples",
+                    "활성 검증 축의 비교 표본이 없습니다."));
         }
         for (Scope scope : snapshot.scopes()) {
             if (scope != snapshot.end && !scope.observed()) {
@@ -465,38 +486,47 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
             Stats left = end.baseline;
             Stats right = end.candidate;
             if (left.p95().lower() == 0) {
-                holds.add("최종 AS-IS p95가 0이므로 p95 개선율을 판정할 수 없습니다.");
+                holds.add(new Reason("baseline_p95_zero",
+                    "최종 AS-IS p95가 0이므로 p95 개선율을 판정할 수 없습니다."));
             } else if (belowCriterion(left.p95().lower(), right.p95().upper())) {
-                holds.add("최종 p95 개선율 하한이 기준에 미달합니다.");
+                holds.add(new Reason("p95_improvement_below_minimum",
+                    "최종 p95 개선율 하한이 기준에 미달합니다."));
             }
         }
         return !holds.isEmpty() ? Decision.HOLD : !insufficient.isEmpty() ? Decision.INSUFFICIENT : Decision.PASS;
     }
 
-    private void assessAxis(Scope scope, boolean value, List<String> holds, List<String> insufficient) {
+    private void assessAxis(Scope scope, boolean value, List<Reason> holds, List<Reason> insufficient) {
         boolean enabled = value ? scope.mode.valueEnabled() : scope.mode.timeEnabled();
         long comparable = value ? scope.values() : scope.times();
         long excluded = value ? scope.excludedValue : scope.excludedTime;
         long disabled = value ? scope.disabledValue : scope.disabledTime;
+        String prefix = value ? "value" : "time";
         String axis = scope.label + " / " + (value ? "값" : "시간");
         if ((!enabled && comparable + excluded > 0) || (enabled && disabled > 0)) {
-            holds.add(axis + " 관측과 보고서 설정의 활성 상태가 다릅니다.");
+            holds.add(new Reason(prefix + "_mode_mismatch",
+                    axis + " 관측과 보고서 설정의 활성 상태가 다릅니다."));
         }
         if (!enabled) {
             return;
         }
         if (comparable < criteria.minimumSamples()) {
-            insufficient.add(axis + " 표본 " + comparable + "건 (최소 " + criteria.minimumSamples() + "건)");
+            insufficient.add(new Reason(prefix + "_samples_below_minimum",
+                    axis + " 표본 " + comparable + "건 (최소 " + criteria.minimumSamples() + "건)"));
         } else if (value && rate(scope.matches, comparable) < criteria.minimumMatchPercent()) {
-            holds.add(axis + " 일치율이 기준에 미달합니다.");
+            holds.add(new Reason("value_match_below_minimum",
+                    axis + " 일치율이 기준에 미달합니다."));
         } else if (!value && rate(scope.regressions, comparable) > criteria.maximumRegressionPercent()) {
-            holds.add(axis + " 퇴행률이 기준을 초과합니다.");
+            holds.add(new Reason("time_regression_above_maximum",
+                    axis + " 퇴행률이 기준을 초과합니다."));
         }
         if (excluded != 0) {
-            holds.add(axis + " 제외 또는 비교 오류 " + excluded + "건");
+            holds.add(new Reason(prefix + "_comparisons_excluded",
+                    axis + " 제외 또는 비교 오류 " + excluded + "건"));
         }
         if (!value && !scope.completeTimings()) {
-            holds.add(axis + " 짝지은 시간 원자료 누락 " + (comparable - scope.timingPairs) + "건");
+            holds.add(new Reason("timing_pairs_missing",
+                    axis + " 짝지은 시간 원자료 누락 " + (comparable - scope.timingPairs) + "건"));
         }
     }
 
@@ -677,7 +707,7 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
                 .replace("\"", "&quot;").replace("'", "&#39;");
     }
 
-    private String render(Snapshot data, Decision decision, List<String> holds, List<String> insufficient,
+    private String render(Snapshot data, Decision decision, List<Reason> holds, List<Reason> insufficient,
                           Map<String, Object> qualityGate, Map<String, Object> readiness) {
         StringBuilder html = new StringBuilder("""
                 <!doctype html><html lang="ko"><head><meta charset="utf-8">
@@ -708,8 +738,8 @@ public final class HtmlValidationReport implements ReportCollector.WithRules {
             html.append("<p>활성 축의 표본과 판정 기준을 모두 충족했습니다.</p>");
         } else {
             html.append("<ul>");
-            for (String reason : holds) html.append("<li>").append(escape(reason)).append("</li>");
-            for (String reason : insufficient) html.append("<li>").append(escape(reason)).append("</li>");
+            for (Reason reason : holds) html.append("<li>").append(escape(reason.text)).append("</li>");
+            for (Reason reason : insufficient) html.append("<li>").append(escape(reason.text)).append("</li>");
             html.append("</ul>");
         }
         html.append("<p class=\"note\">활성 축별 최소 ").append(criteria.minimumSamples()).append("건 · 값 일치율 ≥ ")

@@ -60,7 +60,14 @@ class JsonContractTest {
                     && shadow.outstandingReportCount() == 0);
             report.writeJson(directory.resolve("report.json"), shadow);
         }
-        Contract.verify("json-report.txt", fields(Files.readString(directory.resolve("report.json"))));
+        String json = Files.readString(directory.resolve("report.json"));
+        Contract.verify("json-report.txt", fields(json));
+        var summary = new BasicJsonParser().parseMap(json);
+        for (String kind : List.of("hold", "insufficient")) {
+            assertThat((List<?>) summary.get(kind + "_reason_codes")).hasSameSizeAs((List<?>) summary.get(kind + "_reasons"))
+                    .allSatisfy(code -> assertThat((String) code).matches("[a-z][a-z0-9_]+"));
+        }
+        assertThat((List<?>) summary.get("hold_reason_codes")).asList().contains("value_match_below_minimum");
     }
 
     private static Quote quote(local.shadow.Trace trace, long total) throws Exception {

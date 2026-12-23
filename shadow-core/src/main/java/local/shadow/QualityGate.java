@@ -19,7 +19,10 @@ public final class QualityGate {
             if (minimumValidComparisons < 1 || !percent(minimumMatchPercent) || !percent(maximumErrorPercent)
                     || !percent(maximumMissingPercent) || !Double.isFinite(maximumP95IncreasePercent)
                     || maximumP95IncreasePercent < -100) {
-                throw new IllegalArgumentException("Invalid quality gate criteria");
+                throw new IllegalArgumentException("Invalid quality gate criteria. Set minimum-valid-comparisons=" + minimumValidComparisons
+                        + " to 1 or more, minimum-match-percent=" + minimumMatchPercent + ", maximum-error-percent="
+                        + maximumErrorPercent + " and maximum-missing-percent=" + maximumMissingPercent
+                        + " to 0..100, and maximum-p95-increase-percent=" + maximumP95IncreasePercent + " to -100 or more");
             }
         }
 

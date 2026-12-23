@@ -187,6 +187,7 @@ DISTRIBUTED_COUNTS = {
     "MATCH", "MISMATCH", "COLLECTOR_ERROR",
 }
 NAME = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,79}")
+OPERATION = re.compile(r"[\w$][\w$.:#-]{0,255}")
 
 
 def evidence(raw):
@@ -288,10 +289,10 @@ def combined_decision(decisions):
     return "NOT_READY" if "NOT_READY" in decisions else "INCONCLUSIVE" if "INCONCLUSIVE" in decisions else "READY"
 
 
-def roster(report, name):
+def roster(report, name, pattern=NAME):
     values = report[name]
     if (not isinstance(values, list) or not 1 <= len(values) <= 16
-            or any(not isinstance(value, str) or not NAME.fullmatch(value) for value in values)
+            or any(not isinstance(value, str) or not pattern.fullmatch(value) or value == "_other" for value in values)
             or len(set(values)) != len(values)):
         raise ValueError("invalid window roster")
     return set(values)
@@ -302,7 +303,7 @@ def check_distributed(report, now):
     if count(gate, "schema_version", 1) != 1 or not NAME.fullmatch(gate["deployment"]):
         raise ValueError("unsupported distributed readiness schema")
     expected = roster(gate, "expected_instances")
-    operations = roster(gate, "operations")
+    operations = roster(gate, "operations", OPERATION)
     members = gate["instances"]
     if set(members) != expected:
         raise ValueError("incomplete window roster")

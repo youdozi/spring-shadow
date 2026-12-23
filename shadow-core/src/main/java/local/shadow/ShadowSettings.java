@@ -37,15 +37,16 @@ public record ShadowSettings(boolean enabled, double sampleRate, Duration timeou
         steps = Map.copyOf(steps);
         Objects.requireNonNull(reportDrainTimeout, "reportDrainTimeout");
         if (!(sampleRate >= 0 && sampleRate <= 1)) {
-            throw new IllegalArgumentException("Set shadow.sample-rate between 0 and 1");
+            throw new IllegalArgumentException("Set shadow.sample-rate between 0 and 1, not " + sampleRate);
         }
         if (timeout.isZero() || timeout.isNegative() || reportDrainTimeout.isNegative()) {
             throw new IllegalArgumentException("Set shadow.timeout above zero and shadow.report-drain-timeout "
-                    + "at or above zero, using a duration such as 250ms");
+                    + "at or above zero, using a duration such as 250ms, not " + timeout + " and " + reportDrainTimeout);
         }
         if (workers < 1 || queueCapacity < 1 || maxMeasuredSteps < 1 || reportCapacity < 1) {
             throw new IllegalArgumentException("Set shadow.workers, shadow.queue-capacity, shadow.max-measured-steps "
-                    + "and shadow.report-capacity to positive integers");
+                    + "and shadow.report-capacity to positive integers, not " + workers + ", " + queueCapacity + ", "
+                    + maxMeasuredSteps + " and " + reportCapacity);
         }
         if (reportCaptureCapacity < 0 || dynamicReportAllocation && reportCaptureCapacity == 0
                 || reportCaptureCapacity > Integer.MAX_VALUE - reportCapacity) {

@@ -55,7 +55,7 @@ public final class ComparisonWindows {
         this.grace = grace.toMillis();
         if (this.width < 1000 || this.width > Duration.ofHours(1).toMillis()
                 || this.grace < 0 || this.grace > this.width || operations.isEmpty() || operations.size() > 16
-                || operations.contains(OTHER) || operations.stream().anyMatch(name -> !validName(name))) {
+                || operations.stream().anyMatch(name -> !validOperation(name))) {
             throw new IllegalArgumentException("Invalid Shadow comparison window configuration");
         }
         this.clock = Objects.requireNonNull(clock);
@@ -63,8 +63,14 @@ public final class ComparisonWindows {
         this.operations = Set.copyOf(operations);
     }
 
+    /** Deployments and instances. They become directory names and Redis key parts. */
     public static boolean validName(String name) {
         return name != null && name.matches("[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,79}");
+    }
+
+    /** Operation IDs also allow the default annotation ID, which is a class name, '#' and a method name. */
+    public static boolean validOperation(String name) {
+        return name != null && !OTHER.equals(name) && name.matches("[\\p{L}\\p{N}_$][\\p{L}\\p{N}_$.:#-]{0,255}");
     }
 
     synchronized Ticket open(String operation) {
