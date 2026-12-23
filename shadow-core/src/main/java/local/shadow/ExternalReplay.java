@@ -14,6 +14,7 @@ import javax.crypto.spec.SecretKeySpec;
 
 import local.shadow.Report.Status;
 
+@Internal
 public final class ExternalReplay {
     private static final ThreadLocal<Tape> RECORDING = new ThreadLocal<>();
     private static final ThreadLocal<Tape> PLAYING = new ThreadLocal<>();
@@ -21,6 +22,7 @@ public final class ExternalReplay {
     private ExternalReplay() {
     }
 
+    @Internal
     public record Settings(int maxRecords, int maxBytes, boolean remoteEnabled, Duration maxRecordingAge) {
         public Settings {
             if (maxRecords < 1 || maxRecords > 256 || maxBytes < 20 || maxBytes > 65_536
@@ -31,9 +33,11 @@ public final class ExternalReplay {
         }
     }
 
+    @Internal
     public record Digest(long a, long b, long c, long d) {
     }
 
+    @Internal
     public record ResponseSnapshot(int schemaVersion, List<Long> values, boolean structured, String json) {
         public static final int MAX_FIELDS = 32;
         public static final int MAX_VALUES = 1024;
@@ -73,6 +77,7 @@ public final class ExternalReplay {
         }
     }
 
+    @Internal
     public record Entry(String registration, Digest key, Digest request, ResponseSnapshot response) {
         public Entry(String registration, Digest key, Digest request, long value) {
             this(registration, key, request, new ResponseSnapshot(0, List.of(value)));
@@ -95,6 +100,7 @@ public final class ExternalReplay {
         }
     }
 
+    @Internal
     public record Payload(UUID salt, List<Entry> entries) {
         public Payload {
             entries = List.copyOf(entries);
@@ -113,6 +119,7 @@ public final class ExternalReplay {
         }
     }
 
+    @Internal
     public static final class Failure extends IllegalStateException {
         private final Status status;
 
@@ -181,6 +188,7 @@ public final class ExternalReplay {
         }
     }
 
+    @Internal
     public static final class Tape implements AutoCloseable {
         private final UUID salt;
         private final Settings settings;

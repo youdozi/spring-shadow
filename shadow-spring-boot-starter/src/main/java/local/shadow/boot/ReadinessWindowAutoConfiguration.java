@@ -87,10 +87,16 @@ public class ReadinessWindowAutoConfiguration {
         }
     }
 
+    /** Stored histories are found by this hash, so its text must not follow a rename in the code. */
     private static String cohort(ReadinessWindowProperties properties) {
+        String criteria = "Criteria[minimumValidComparisons=" + properties.minimumValidComparisons()
+                + ", minimumCoveragePercent=" + properties.minimumCoveragePercent()
+                + ", minimumMatchPercent=" + properties.minimumMatchPercent()
+                + ", maximumErrorPercent=" + properties.maximumErrorPercent()
+                + ", maximumP95IncreasePercent=" + properties.maximumP95IncreasePercent() + "]";
         String key = properties.deployment() + "|" + new TreeSet<>(properties.expectedInstances()) + "|"
                 + new TreeSet<>(properties.operations()) + "|" + properties.window().toMillis() + "|"
-                + properties.settlement().toMillis() + "|" + properties.criteria();
+                + properties.settlement().toMillis() + "|" + criteria;
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256").digest(key.getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);

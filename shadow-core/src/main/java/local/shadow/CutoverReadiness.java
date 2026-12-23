@@ -6,10 +6,12 @@ import java.util.List;
 import java.util.Map;
 
 /** Read-only cutover assessment over all enabled comparison targets. */
+@Internal
 public final class CutoverReadiness {
     private CutoverReadiness() {
     }
 
+    @Internal
     public enum Decision { READY, NOT_READY, INCONCLUSIVE }
 
     public record Criteria(long minimumValidComparisons, double minimumCoveragePercent, double minimumMatchPercent,

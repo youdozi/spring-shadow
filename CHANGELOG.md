@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Mark 40 wiring types and the starter-only members of `Shadow` and `CandidateExecution` with `@Internal`. Nothing moved or was removed, so code built with 0.9.1 still compiles and links. Internal elements are not covered by compatibility guarantees. Use `Shadow.compare`, `RemoteSource`, `ExternalHttp` and `ReadinessWindows` instead.
+- Deprecate replacing the auto-configured `Shadow` bean. It still works and will keep working in 1.x, and startup now logs a warning because metrics, HTML reports, the LOCAL contract and circuit breakers are not connected to a custom engine. Use `shadow.*` settings with `ValueComparator` and `ReportCollector` beans.
+- Fix the order of stored readiness counts and the text behind the history key in code, so renaming a field cannot lose or misread FILE and Redis history. Bytes and keys are the same as in 0.9.1.
+
 ## 0.9.1
 
 - Verify live Redis primary generation, member leases, and window evidence before returning `READY` from `ReadinessWindows.latestJson()`, returning `INCONCLUSIVE` immediately on store failure or generation/membership change without adding Redis I/O to the original comparison path.

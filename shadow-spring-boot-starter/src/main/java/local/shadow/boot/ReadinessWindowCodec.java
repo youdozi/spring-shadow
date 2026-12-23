@@ -21,6 +21,12 @@ import local.shadow.ComparisonWindows.Window;
 final class ReadinessWindowCodec {
     static final int MAX_SIZE = 2_000_000;
 
+    /** The stored order of version 1. Adding, removing or moving an entry needs a new version number. */
+    private static final List<Count> COUNTS = List.of(Count.OPPORTUNITIES, Count.FIXED_SKIP, Count.ADAPTIVE_RATE_SKIP,
+            Count.ADAPTIVE_QUEUE_SKIP, Count.CAPACITY_SKIP, Count.INVALID_RATE, Count.BASELINE_ERROR,
+            Count.SKIPPED_BASELINE_ERROR, Count.FAILED, Count.BLOCKED, Count.UNUSABLE, Count.MATCH, Count.MISMATCH,
+            Count.COLLECTOR_ERROR);
+
     private ReadinessWindowCodec() {
     }
 
@@ -34,7 +40,7 @@ final class ReadinessWindowCodec {
             for (var entry : new TreeMap<>(window.operations()).entrySet()) {
                 output.writeUTF(entry.getKey());
                 var counts = entry.getValue().counts();
-                for (Count count : Count.values()) {
+                for (Count count : COUNTS) {
                     output.writeLong(counts.getOrDefault(count, 0L));
                 }
                 writeBuckets(output, entry.getValue().baseline());
@@ -82,7 +88,7 @@ final class ReadinessWindowCodec {
                     throw new IOException("Invalid window operation");
                 }
                 var counts = new EnumMap<Count, Long>(Count.class);
-                for (Count count : Count.values()) {
+                for (Count count : COUNTS) {
                     long value = input.readLong();
                     if (value != 0) {
                         counts.put(count, value);

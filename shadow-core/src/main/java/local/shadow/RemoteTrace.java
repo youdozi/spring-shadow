@@ -18,6 +18,7 @@ import local.shadow.Report.BindingReason;
 import local.shadow.Report.Key;
 import local.shadow.Report.Status;
 
+@Internal
 public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set<BindingReason>> bindingReasons) {
     public RemoteTrace(Sample result, Map<Key, Sample> steps) {
         this(result, steps, Map.of());
@@ -48,6 +49,7 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
         return bindingReasons.keySet();
     }
 
+    @Internal
     public record Sample(Policy policy, int count, Long value, Long nanos, boolean succeeded) {
         public Sample {
             Objects.requireNonNull(policy);
@@ -60,12 +62,14 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
         }
     }
 
+    @Internal
     public interface Projection {
         void checkStep(Key key);
 
         Long value(Key key, Object value);
     }
 
+    @Internal
     public record Definition(Policy finalPolicy, Map<String, Policy> steps, Set<String> requiredSteps,
                              Map<String, MethodBinding> bindings, Shadow.StepRecorder stepRecorder) {
         public Definition(Policy finalPolicy, Map<String, Policy> steps, Set<String> requiredSteps) {
@@ -86,6 +90,7 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
         }
     }
 
+    @Internal
     public record MethodBinding(Class<?> targetClass, Method method, Object beanProxy) {
         public MethodBinding(Class<?> targetClass, Method method) {
             this(targetClass, method, null);
@@ -117,16 +122,19 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
     }
 
     @FunctionalInterface
+    @Internal
     public interface Exchange<I> {
         Reply execute(UUID id, I input) throws Exception;
     }
 
     @FunctionalInterface
+    @Internal
     public interface TransportExchange<I> {
         Reply execute(UUID id, I input, Transmission transmission) throws Exception;
     }
 
     @FunctionalInterface
+    @Internal
     public interface AsyncTransportExchange<I> {
         CompletionStage<Reply> execute(UUID id, I input, Transmission transmission);
     }
@@ -136,10 +144,12 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
      * An exchange that ignores cancellation retains its concurrency slot until completion.
      */
     @FunctionalInterface
+    @Internal
     public interface AsyncDispatch<I> {
         void execute(UUID id, I input, Transmission transmission, BiConsumer<Reply, Throwable> completion);
     }
 
+    @Internal
     public interface Transmission {
         /** Starts a non-blocking dispatch, or returns null if this job has already terminated. */
         <T> T begin(Supplier<T> dispatch);
@@ -159,8 +169,10 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
         }
     }
 
+    @Internal
     public enum Health { SUCCESS, FAILURE, IGNORED }
 
+    @Internal
     public interface Circuit {
         boolean rejectAdmission();
 
@@ -174,10 +186,12 @@ public record RemoteTrace(Sample result, Map<Key, Sample> steps, Map<String, Set
     }
 
     @FunctionalInterface
+    @Internal
     public interface Attempt {
         void complete(Health health);
     }
 
+    @Internal
     public record Reply(RemoteTrace trace, Status failure, Long httpNanos) {
         public Reply {
             if ((trace == null) == (failure == null) || (httpNanos != null && httpNanos < 0)) {

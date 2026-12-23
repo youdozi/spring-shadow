@@ -47,6 +47,17 @@ class ShadowAutoConfigurationTest {
             .withConfiguration(AutoConfigurations.of(ShadowAutoConfiguration.class, ShadowMetricsAutoConfiguration.class));
 
     @Test
+    void warnsOnlyWhenAnApplicationReplacesTheShadowBean(CapturedOutput output) {
+        runner.run(context -> assertThat(context).hasSingleBean(Shadow.class));
+        assertThat(output).doesNotContain("replaces the auto-configured Shadow");
+
+        runner.withBean("ownShadow", Shadow.class, () -> new Shadow(new local.shadow.ShadowSettings(false, 1,
+                java.time.Duration.ofMillis(250), 1, 4, 4, local.shadow.Policy.OFF, java.util.Map.of()), ValueComparator.DEEP_EQUALS, (ReportCollector) report -> { }))
+                .run(context -> assertThat(context).hasNotFailed().hasSingleBean(Shadow.class));
+        assertThat(output).containsOnlyOnce("Bean 'ownShadow' replaces the auto-configured Shadow");
+    }
+
+    @Test
     void isDisabledByDefaultAndWorksWithoutMicrometerOnClasspath() {
         runner.withClassLoader(new FilteredClassLoader("io.micrometer")).run(context -> {
             assertThat(context).hasSingleBean(Shadow.class).hasSingleBean(ReportCollector.class)

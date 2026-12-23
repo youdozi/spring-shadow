@@ -14,6 +14,7 @@ import io.opentelemetry.context.Context;
 import io.opentelemetry.context.Scope;
 import io.opentelemetry.context.propagation.TextMapGetter;
 
+@Internal
 public final class ShadowTelemetry {
     static final ShadowTelemetry DISABLED = new ShadowTelemetry();
     private static final String TRACEPARENT = "traceparent";
@@ -148,6 +149,7 @@ public final class ShadowTelemetry {
         }
     }
 
+    @Internal
     public static final class Stage implements AutoCloseable {
         private static final Stage NONE = new Stage(null, Scope.noop());
         private final Span span;
