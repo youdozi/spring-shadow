@@ -62,6 +62,17 @@ class StorageContractTest {
     }
 
     @Test
+    void everyCountIsStored() throws Exception {
+        var counts = new HashMap<Count, Long>();
+        for (Count count : Count.values()) {
+            counts.put(count, counts.size() + 1L);
+        }
+        var window = new Window(1_700_000_040_000L, true, Map.of("quote",
+                new Evidence(counts, Map.of(), Map.of(), slices(1), slices(1))));
+        assertThat(ReadinessWindowCodec.decode(ReadinessWindowCodec.encode(window))).isEqualTo(window);
+    }
+
+    @Test
     void cohortsMatchForDefaultAndCustomSettings() {
         assertThat(cohort()).isEqualTo(COHORT_0_9_1);
         assertThat(cohort("window=90s", "settlement=7s", "expected-instances=shop-b,shop-a", "operations=quote,order",

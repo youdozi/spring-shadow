@@ -13,6 +13,9 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 
+import local.shadow.Internal;
+
+@Internal
 public final class HttpConnectionPreparation implements AutoCloseable {
     public static final String PATH = "/_shadow/v1/connection-ready";
     public static final String HEADER = "Shadow-Connection-Ready";

@@ -56,6 +56,7 @@ public final class CandidateExecution {
         }
     }
 
+    @Internal
     public static ExternalReplay.Failure replayFailure(Report.Status status) {
         ExternalReplay.Failure failure = new ExternalReplay.Failure(status);
         CandidateExecution current = CURRENT.get();

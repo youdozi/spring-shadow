@@ -12,15 +12,18 @@ import java.util.Set;
 import java.util.TreeMap;
 
 /** Bounded in-memory evidence attributed to the time window in which each comparison was offered. */
+@Internal
 public final class ComparisonWindows {
     public static final String OTHER = "_other";
     public static final int SLICES = 4;
 
+    @Internal
     public enum Count {
         OPPORTUNITIES, FIXED_SKIP, ADAPTIVE_RATE_SKIP, ADAPTIVE_QUEUE_SKIP, CAPACITY_SKIP, INVALID_RATE,
         BASELINE_ERROR, SKIPPED_BASELINE_ERROR, FAILED, BLOCKED, UNUSABLE, MATCH, MISMATCH, COLLECTOR_ERROR
     }
 
+    @Internal
     public record Evidence(Map<Count, Long> counts, Map<Integer, Long> baseline, Map<Integer, Long> candidate,
                            List<Long> offeredBySlice, List<Long> validBySlice) {
         public Evidence {
@@ -32,6 +35,7 @@ public final class ComparisonWindows {
         }
     }
 
+    @Internal
     public record Window(long start, boolean complete, Map<String, Evidence> operations) {
         public Window {
             operations = Map.copyOf(operations);

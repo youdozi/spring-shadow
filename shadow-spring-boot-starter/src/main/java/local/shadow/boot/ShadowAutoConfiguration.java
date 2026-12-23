@@ -130,7 +130,8 @@ public class ShadowAutoConfiguration {
                   ObjectProvider<ShadowMetrics> meters, RemoteProperties remote, LocalShadowContract contract,
                   ObjectProvider<HtmlReportObserver> htmlReport,
                   ObjectProvider<OpenTelemetry> telemetry, @Value("${shadow.tracing.enabled:false}") boolean tracing,
-                  CandidateProtectionProperties protection, ExternalReplayProperties replay, Environment environment) {
+                  CandidateProtectionProperties protection, ExternalReplayProperties replay, Environment environment,
+                  AutoConfiguredShadow own) {
         boolean local = remote.mode() == RemoteProperties.ExecutionMode.LOCAL;
         ShadowMetrics metrics = meters.getIfAvailable();
         HtmlReportObserver observer = htmlReport.getIfAvailable();
@@ -180,12 +181,24 @@ public class ShadowAutoConfiguration {
             metrics.bind(shadow);
             localCircuits.forEach(metrics::bindLocalCircuit);
         }
+        own.engine = shadow;
         return shadow;
+    }
+
+    /** Tells the engine built here apart from one an application registers. */
+    static final class AutoConfiguredShadow {
+        private volatile Shadow engine;
+    }
+
+    @Bean
+    static AutoConfiguredShadow autoConfiguredShadow() {
+        return new AutoConfiguredShadow();
     }
 
     @Bean
     static BeanPostProcessor shadowCandidateProtectionCheck(ObjectProvider<CandidateProtectionProperties> protection,
-                                                             ObjectProvider<ExternalReplayProperties> replay) {
+                                                             ObjectProvider<ExternalReplayProperties> replay,
+                                                             ObjectProvider<AutoConfiguredShadow> own) {
         return new BeanPostProcessor() {
             @Override
             public Object postProcessBeforeInitialization(Object bean, String name) {
@@ -196,6 +209,12 @@ public class ShadowAutoConfiguration {
                 if (bean instanceof Shadow shadow && !Objects.equals(shadow.externalReplaySettings(),
                         replay.getObject().settings())) {
                     throw new IllegalStateException("Custom Shadow does not enforce shadow.external-replay settings");
+                }
+                if (bean instanceof Shadow && bean != own.getObject().engine) {
+                    LOG.warn("Bean '{}' replaces the auto-configured Shadow. Metrics, HTML reports, the LOCAL contract and "
+                            + "circuit breakers are not connected to it. Replacing the Shadow bean is deprecated since "
+                            + "0.10.0 and keeps working in 1.x; use shadow.* settings with ValueComparator and "
+                            + "ReportCollector beans instead.", name);
                 }
                 return bean;
             }

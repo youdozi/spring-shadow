@@ -60,6 +60,7 @@ public final class Shadow implements AutoCloseable {
         T proceed() throws E;
     }
 
+    @Internal
     public record LocalContract(String operation, RemoteTrace.Definition source, RemoteTrace.Definition target) {
         public LocalContract {
             Objects.requireNonNull(operation);
@@ -198,11 +199,13 @@ public final class Shadow implements AutoCloseable {
     }
 
     /** The supplier returns the resolved contract once the container has initialized its proxies. */
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   Supplier<LocalContract> contract) {
         this(settings, comparator, collector, contract, AdaptiveSampling.DISABLED);
     }
 
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   Supplier<LocalContract> contract, AdaptiveSampling adaptiveSampling) {
         this(settings, comparator, collector, System::nanoTime, () -> ThreadLocalRandom.current().nextDouble(),
@@ -231,12 +234,14 @@ public final class Shadow implements AutoCloseable {
         this(settings, comparator, collector, clock, sampler, localComparisons, localContract, adaptiveSampling, null);
     }
 
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry) {
         this(settings, comparator, collector, localComparisons, localContract, adaptiveSampling, telemetry, Set.of());
     }
 
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries) {
@@ -244,6 +249,7 @@ public final class Shadow implements AutoCloseable {
                 blockedCandidateBoundaries, null);
     }
 
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
@@ -256,6 +262,7 @@ public final class Shadow implements AutoCloseable {
      * Creates the starter engine with independently enabled annotation comparisons when there is no global override.
      * Existing programmatic entry points still use {@link ShadowSettings#enabled()}.
      */
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
@@ -265,6 +272,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     /** Associates circuit breakers with the configured LOCAL operation IDs. */
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
@@ -274,6 +282,7 @@ public final class Shadow implements AutoCloseable {
                 blockedCandidateBoundaries, externalReplay, annotationEnabledByDefault, localCircuits, null);
     }
 
+    @Internal
     public Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
                   boolean localComparisons, Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling,
                   ShadowTelemetry telemetry, Set<CandidateExecution.Boundary> blockedCandidateBoundaries,
@@ -337,6 +346,7 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
+    @Internal
     public void prestartRemoteWorkers() {
         if (localComparisons || !settings.enabled() || settings.sampleRate() == 0) {
             return;
@@ -364,6 +374,7 @@ public final class Shadow implements AutoCloseable {
         return current != null ? current : annotated ? startupAnnotationConfiguration : startupConfiguration;
     }
 
+    @Internal
     public ExternalReplay.Settings externalReplaySettings() {
         return externalReplay;
     }
@@ -386,6 +397,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     /** Compares a synchronous invocation selected by the starter's method advisor. */
+    @Internal
     public <I, O, E extends Exception> O compareAnnotated(String operation, I immutableInput,
             Operation<I, O, E> baseline, Operation<I, O, ? extends Exception> candidate) throws E {
         Trace active = CURRENT_TRACE.get();
@@ -491,12 +503,14 @@ public final class Shadow implements AutoCloseable {
         return original.result();
     }
 
+    @Internal
     public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput,
                                                       Operation<I, O, E> baseline, RemoteTrace.Exchange<I> exchange,
                                                       RemoteTrace.Projection projection) throws E {
         return compareRemote(operation, immutableInput, baseline, exchange, projection, null);
     }
 
+    @Internal
     public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput,
                                                       Operation<I, O, E> baseline, RemoteTrace.Exchange<I> exchange,
                                                       RemoteTrace.Projection projection,
@@ -505,6 +519,7 @@ public final class Shadow implements AutoCloseable {
                 projection, definition, null);
     }
 
+    @Internal
     public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput,
                                                       Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange,
                                                       RemoteTrace.Projection projection, RemoteTrace.Definition definition,
@@ -512,12 +527,14 @@ public final class Shadow implements AutoCloseable {
         return compareRemote(operation, immutableInput, null, baseline, exchange, projection, definition, circuit);
     }
 
+    @Internal
     public <I, O, E extends Exception> O compareRemote(String operation, I immutableInput, Sampling sampling,
             Operation<I, O, E> baseline, RemoteTrace.TransportExchange<I> exchange, RemoteTrace.Projection projection,
             RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
         return compareRemote(operation, immutableInput, sampling, baseline, exchange, null, projection, definition, circuit);
     }
 
+    @Internal
     public <I, O, E extends Exception> O compareRemoteAsync(String operation, I immutableInput, Sampling sampling,
             Operation<I, O, E> baseline, RemoteTrace.AsyncTransportExchange<I> exchange, RemoteTrace.Projection projection,
             RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
@@ -527,6 +544,7 @@ public final class Shadow implements AutoCloseable {
                 projection, definition, circuit);
     }
 
+    @Internal
     public <I, O, E extends Exception> O compareRemoteDispatched(String operation, I immutableInput, Sampling sampling,
             Operation<I, O, E> baseline, RemoteTrace.AsyncDispatch<I> exchange, RemoteTrace.Projection projection,
             RemoteTrace.Definition definition, RemoteTrace.Circuit circuit) throws E {
@@ -667,23 +685,27 @@ public final class Shadow implements AutoCloseable {
         return original.result();
     }
 
+    @Internal
     public <I, O, E extends Exception> RemoteTrace captureRemote(I immutableInput, Operation<I, O, E> operation,
                                                                  RemoteTrace.Projection projection) throws E {
         return captureRemote(immutableInput, operation, projection, null);
     }
 
+    @Internal
     public <I, O, E extends Exception> RemoteTrace captureRemote(I immutableInput, Operation<I, O, E> operation,
                                                                  RemoteTrace.Projection projection,
                                                                  RemoteTrace.Definition definition) throws E {
         return captureRemoteFrom(() -> immutableInput, operation, projection, definition);
     }
 
+    @Internal
     public <I, O, E extends Exception> RemoteTrace captureRemoteFrom(Supplier<I> decode, Operation<I, O, E> operation,
                                                                       RemoteTrace.Projection projection,
                                                                       RemoteTrace.Definition definition) throws E {
         return captureRemoteFrom(decode, operation, projection, definition, null);
     }
 
+    @Internal
     public <I, O, E extends Exception> RemoteTrace captureRemoteFrom(Supplier<I> decode, Operation<I, O, E> operation,
                                                                      RemoteTrace.Projection projection,
                                                                      RemoteTrace.Definition definition,
@@ -718,10 +740,12 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
+    @Internal
     public ShadowTelemetry telemetry() {
         return telemetry;
     }
 
+    @Internal
     public Set<CandidateExecution.Boundary> blockedCandidateBoundaries() {
         return blockedCandidateBoundaries;
     }
@@ -739,6 +763,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     /** Attaches an optional in-memory recorder before serving requests. */
+    @Internal
     public void trackComparisonWindows(ComparisonWindows windows) {
         synchronized (admission) {
             if (comparisonWindows != null || comparisonTargets.sum() != 0 || closed) {
@@ -1062,12 +1087,14 @@ public final class Shadow implements AutoCloseable {
         }
     }
 
+    @Internal
     public record ReportAllocationPressure(int capacity, int captureLimit, int reportLimit,
                                            int outstandingHighWater, int downstreamHighWater,
                                            long limitChanges, long collectionEstimateNanos,
                                            long deliveryWaitEstimateNanos, long lastLimitChangeNanos,
                                            long totalCapacitySkips) {}
 
+    @Internal
     public ReportAllocationPressure reportAllocationPressure() {
         synchronized (admission) {
             return new ReportAllocationPressure(totalReportCapacity, captureLimit(), reportLimit(),
@@ -1165,6 +1192,7 @@ public final class Shadow implements AutoCloseable {
     }
 
     /** A binding definition accepts invocation metadata only from its configured interceptor's recorder. */
+    @Internal
     public static final class StepRecorder {
         public <T, E extends Throwable> T record(ShadowStep step, Class<?> targetClass, Method method,
                                                  StepInvocation<T, E> invocation) throws E {

@@ -4,6 +4,7 @@ import java.time.Duration;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+import local.shadow.Internal;
 import local.shadow.Mode;
 import local.shadow.Policy;
 import local.shadow.ShadowSettings;
@@ -12,6 +13,7 @@ import org.springframework.boot.context.properties.bind.ConstructorBinding;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("shadow")
+@Internal
 public record ShadowProperties(@DefaultValue("false") boolean enabled,
                                @DefaultValue("1.0") double sampleRate,
                                @DefaultValue("250ms") Duration timeout,
@@ -40,6 +42,8 @@ public record ShadowProperties(@DefaultValue("false") boolean enabled,
         this(enabled, sampleRate, timeout, workers, queueCapacity, maxMeasuredSteps, finalCheck, steps,
                 reportCapacity, reportDrainTimeout, 0);
     }
+
+    @Internal
     public record BindingPolicy(@DefaultValue("VALUE") Mode mode,
                                 @DefaultValue("1ms") Duration absoluteTolerance,
                                 @DefaultValue("0.20") double relativeTolerance) {

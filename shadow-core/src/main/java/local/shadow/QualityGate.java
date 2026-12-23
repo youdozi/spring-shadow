@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Map;
 
 /** Read-only assessment of one settled validation report. */
+@Internal
 public final class QualityGate {
     private QualityGate() {
     }
@@ -27,6 +28,7 @@ public final class QualityGate {
         }
     }
 
+    @Internal
     public enum Decision { PASS, FAIL, INCONCLUSIVE }
 
     record Counts(long opportunities, long fixedSkips, long adaptiveSkips, long capacitySkips, long blocked,

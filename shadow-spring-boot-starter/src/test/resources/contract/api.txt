@@ -1,0 +1,149 @@
+internal local.shadow.ComparisonWindows
+internal local.shadow.ComparisonWindows.Count
+internal local.shadow.ComparisonWindows.Evidence
+internal local.shadow.ComparisonWindows.Window
+internal local.shadow.CutoverReadiness
+internal local.shadow.CutoverReadiness.Decision
+internal local.shadow.DistributedReadiness
+internal local.shadow.DistributedReadiness.Result
+internal local.shadow.ExternalReplay
+internal local.shadow.ExternalReplay.Digest
+internal local.shadow.ExternalReplay.Entry
+internal local.shadow.ExternalReplay.Failure
+internal local.shadow.ExternalReplay.Payload
+internal local.shadow.ExternalReplay.ResponseSnapshot
+internal local.shadow.ExternalReplay.Settings
+internal local.shadow.ExternalReplay.Tape
+internal local.shadow.Internal
+internal local.shadow.QualityGate
+internal local.shadow.QualityGate.Decision
+internal local.shadow.RemoteTrace
+internal local.shadow.RemoteTrace.AsyncDispatch
+internal local.shadow.RemoteTrace.AsyncTransportExchange
+internal local.shadow.RemoteTrace.Attempt
+internal local.shadow.RemoteTrace.Circuit
+internal local.shadow.RemoteTrace.Definition
+internal local.shadow.RemoteTrace.Exchange
+internal local.shadow.RemoteTrace.Health
+internal local.shadow.RemoteTrace.MethodBinding
+internal local.shadow.RemoteTrace.Projection
+internal local.shadow.RemoteTrace.Reply
+internal local.shadow.RemoteTrace.Sample
+internal local.shadow.RemoteTrace.Transmission
+internal local.shadow.RemoteTrace.TransportExchange
+internal local.shadow.Shadow.LocalContract
+internal local.shadow.Shadow.ReportAllocationPressure
+internal local.shadow.Shadow.StepRecorder
+internal local.shadow.ShadowTelemetry
+internal local.shadow.ShadowTelemetry.Stage
+internal local.shadow.boot.HttpConnectionPreparation
+internal local.shadow.boot.ShadowProperties
+internal local.shadow.boot.ShadowProperties.BindingPolicy
+internal member local.shadow.CandidateExecution#replayFailure(Status)
+internal member local.shadow.Shadow#blockedCandidateBoundaries()
+internal member local.shadow.Shadow#captureRemote(Object,Operation,Projection)
+internal member local.shadow.Shadow#captureRemote(Object,Operation,Projection,Definition)
+internal member local.shadow.Shadow#captureRemoteFrom(Supplier,Operation,Projection,Definition)
+internal member local.shadow.Shadow#captureRemoteFrom(Supplier,Operation,Projection,Definition,Payload)
+internal member local.shadow.Shadow#compareAnnotated(String,Object,Operation,Operation)
+internal member local.shadow.Shadow#compareRemote(String,Object,Operation,Exchange,Projection)
+internal member local.shadow.Shadow#compareRemote(String,Object,Operation,Exchange,Projection,Definition)
+internal member local.shadow.Shadow#compareRemote(String,Object,Operation,TransportExchange,Projection,Definition,Circuit)
+internal member local.shadow.Shadow#compareRemote(String,Object,Sampling,Operation,TransportExchange,Projection,Definition,Circuit)
+internal member local.shadow.Shadow#compareRemoteAsync(String,Object,Sampling,Operation,AsyncTransportExchange,Projection,Definition,Circuit)
+internal member local.shadow.Shadow#compareRemoteDispatched(String,Object,Sampling,Operation,AsyncDispatch,Projection,Definition,Circuit)
+internal member local.shadow.Shadow#externalReplaySettings()
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,Supplier)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,Supplier,AdaptiveSampling)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,boolean,Supplier,AdaptiveSampling,ShadowTelemetry)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,boolean,Supplier,AdaptiveSampling,ShadowTelemetry,Set)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,boolean,Supplier,AdaptiveSampling,ShadowTelemetry,Set,Settings)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,boolean,Supplier,AdaptiveSampling,ShadowTelemetry,Set,Settings,boolean)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,boolean,Supplier,AdaptiveSampling,ShadowTelemetry,Set,Settings,boolean,Map)
+internal member local.shadow.Shadow#new(ShadowSettings,ValueComparator,ReportCollector,boolean,Supplier,AdaptiveSampling,ShadowTelemetry,Set,Settings,boolean,Map,Feedback)
+internal member local.shadow.Shadow#prestartRemoteWorkers()
+internal member local.shadow.Shadow#reportAllocationPressure()
+internal member local.shadow.Shadow#telemetry()
+internal member local.shadow.Shadow#trackComparisonWindows(ComparisonWindows)
+supported local.shadow.AdaptiveSampling
+supported local.shadow.AdaptiveSampling.Feedback
+supported local.shadow.CandidateExecution
+supported local.shadow.CandidateExecution.Blocked
+supported local.shadow.CandidateExecution.Boundary
+supported local.shadow.CandidateExecution.Mode
+supported local.shadow.ComparisonRules
+supported local.shadow.ComparisonRules.Applied
+supported local.shadow.ComparisonRules.Kind
+supported local.shadow.ComparisonRules.Rule
+supported local.shadow.CutoverReadiness.Criteria
+supported local.shadow.HtmlValidationReport
+supported local.shadow.HtmlValidationReport.Criteria
+supported local.shadow.HtmlValidationReport.Decision
+supported local.shadow.Mode
+supported local.shadow.Policy
+supported local.shadow.QualityGate.Criteria
+supported local.shadow.Report
+supported local.shadow.Report.BindingReason
+supported local.shadow.Report.BindingSide
+supported local.shadow.Report.Check
+supported local.shadow.Report.Counts
+supported local.shadow.Report.FieldChange
+supported local.shadow.Report.Key
+supported local.shadow.Report.MissingSide
+supported local.shadow.Report.RequiredStepGap
+supported local.shadow.Report.Status
+supported local.shadow.Report.StepBindingMismatch
+supported local.shadow.Report.Structure
+supported local.shadow.Report.Timing
+supported local.shadow.Report.Verdict
+supported local.shadow.ReportCollector
+supported local.shadow.ReportCollector.Detailed
+supported local.shadow.ReportCollector.WithRules
+supported local.shadow.Shadow
+supported local.shadow.Shadow.Admission
+supported local.shadow.Shadow.Operation
+supported local.shadow.Shadow.ReportDelivery
+supported local.shadow.Shadow.ReportPressure
+supported local.shadow.Shadow.RuntimeConfiguration
+supported local.shadow.Shadow.Sampling
+supported local.shadow.Shadow.SamplingDecision
+supported local.shadow.Shadow.SamplingObservation
+supported local.shadow.Shadow.StepInvocation
+supported local.shadow.ShadowSettings
+supported local.shadow.ShadowStep
+supported local.shadow.Trace
+supported local.shadow.ValueComparator
+supported local.shadow.boot.CandidateDataSource
+supported local.shadow.boot.CandidateHttpInterceptor
+supported local.shadow.boot.CandidateMessagePublisher
+supported local.shadow.boot.ExternalHttp
+supported local.shadow.boot.ExternalHttp.Endpoint
+supported local.shadow.boot.ExternalHttp.Registration
+supported local.shadow.boot.ExternalJsonSchema
+supported local.shadow.boot.ExternalJsonSchema.ArrayValue
+supported local.shadow.boot.ExternalJsonSchema.BooleanField
+supported local.shadow.boot.ExternalJsonSchema.BooleanValue
+supported local.shadow.boot.ExternalJsonSchema.DecimalValue
+supported local.shadow.boot.ExternalJsonSchema.EnumField
+supported local.shadow.boot.ExternalJsonSchema.EnumValue
+supported local.shadow.boot.ExternalJsonSchema.Field
+supported local.shadow.boot.ExternalJsonSchema.IntegerField
+supported local.shadow.boot.ExternalJsonSchema.IntegerValue
+supported local.shadow.boot.ExternalJsonSchema.Member
+supported local.shadow.boot.ExternalJsonSchema.NullableValue
+supported local.shadow.boot.ExternalJsonSchema.ObjectValue
+supported local.shadow.boot.ExternalJsonSchema.StringValue
+supported local.shadow.boot.ExternalJsonSchema.Value
+supported local.shadow.boot.HtmlReportObserver
+supported local.shadow.boot.HttpConnectionPreparation.Result
+supported local.shadow.boot.HttpConnectionPreparation.Status
+supported local.shadow.boot.ReadinessWindowAutoConfiguration
+supported local.shadow.boot.ReadinessWindows
+supported local.shadow.boot.RemoteAutoConfiguration
+supported local.shadow.boot.RemoteContract
+supported local.shadow.boot.RemoteSource
+supported local.shadow.boot.RemoteSource.Calculation
+supported local.shadow.boot.RemoteTargetOperation
+supported local.shadow.boot.ShadowAutoConfiguration
+supported local.shadow.boot.ShadowMetricsAutoConfiguration
+supported local.shadow.boot.annotation.Shadow

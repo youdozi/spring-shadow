@@ -14,10 +14,12 @@ import local.shadow.ComparisonWindows.Window;
 import local.shadow.CutoverReadiness.Decision;
 
 /** Conservative cutover assessment for one aligned window and an explicit instance roster. */
+@Internal
 public final class DistributedReadiness {
     private DistributedReadiness() {
     }
 
+    @Internal
     public record Result(Decision decision, Map<String, Object> aggregate, Map<String, Object> instances) {
     }
 
