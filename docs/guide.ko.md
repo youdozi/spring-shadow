@@ -605,7 +605,7 @@ TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address
 | 설정 | 기본값과 확인할 점 |
 | --- | --- |
 | `shadow.sample-rate` | 1.0. 요청별 `Shadow.Sampling` 확률을 주면 두 값 중 작은 확률로 한 번 추첨합니다. 0은 생략합니다. |
-| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. LOCAL은 업무의 최근 실행 시간(중앙값에 1/8을 더한 값)이 남은 기한보다 길면 대기 중인 후보를 실행하지 않고 `TIMED_OUT`으로 집계합니다. 그래서 과부하에서는 후보 실행 횟수가 줄 수 있습니다. 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다. |
 | `shadow.adaptive-sampling.enabled`, `queue-reserve` | 기본 false, 대기 여유 1. LOCAL·SOURCE에서 유입과 큐 상태에 따라 후보를 생략합니다. |
 | `shadow.report-capacity`, `report-drain-timeout` | 기본 `max(16, queue-capacity) + 65`, 5s. 보고는 전용 워커 하나가 전달합니다. 예약 부족은 `REPORT_CAPACITY_SKIP`입니다. `report-capture-capacity` 기본 0은 예약을 공유하며, 별도 양수 용량을 설정하면 `dynamic-report-allocation`을 선택할 수 있습니다. 메모리 버퍼는 JVM 종료 후 남지 않습니다. |
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | 기본 65,536바이트, 32,768 UUID. TARGET은 실행 중이거나 완료 후 60초 이내에 같은 UUID를 409로 거부하고, 한도가 차면 새 요청에 503을 반환합니다. |
@@ -701,7 +701,7 @@ macOS arm64, Boot 3.5.16, Zulu JDK 21.0.1에서 공개 0.4.0의 짧은 시험은
 | 비교 로그가 없음 | `shadow.enabled`, 표집률, `shadow.sampling.decisions`, 보고 예약을 확인합니다. HTTP 400이나 AS-IS 예외에는 후보를 제출하지 않습니다. |
 | `REQUIRED_STEPS_MISSING` 또는 `STEP_BINDING_MISMATCH` | 양쪽 계약과 실제 구간 ID, Spring 프록시 경유 여부, 메서드 및 빈 이름을 확인합니다. `COLLECTION_FAILED`라면 미등록 구간과 비교 설정도 확인합니다. |
 | `REMOTE_TRANSPORT_FAILED`, `REMOTE_PROTOCOL_FAILED` 또는 `REMOTE_CONTRACT_MISMATCH` | TARGET 준비·포트·동일 토큰·loopback URL을 확인하고 양쪽 YAML 버전/정의와 등록 필드를 대조합니다. 전송 실패에는 TARGET 중단과 503도 포함됩니다. |
-| `CANDIDATE_FAILED`, `TIMED_OUT`, `SATURATED` | 후보 예외, 기한, 큐 깊이와 워커 점유를 확인합니다. 원본 HTTP 200만으로 후보 성공을 판단할 수 없습니다. |
+| `CANDIDATE_FAILED`, `TIMED_OUT`, `SATURATED` | 후보 예외, 기한, 큐 깊이와 워커 점유를 확인합니다. `TIMED_OUT`에는 기한 안에 끝날 수 없어 실행하지 않은 후보도 포함되며, 리포트의 `candidateStarted`가 false입니다. 원본 HTTP 200만으로 후보 성공을 판단할 수 없습니다. |
 | `REPLAY_*` 또는 `CANDIDATE_SIDE_EFFECT_BLOCKED` | 재생 스키마와 호출 키·순서를 대조합니다. 쓰기 차단이면 후보가 어느 등록 경계를 통과하는지 확인합니다. |
 | HTML HOLD 또는 Grafana 공란 | 모드와 구간 ID, 유효 분모와 제외 수, 드레인과 수집기 오류, Prometheus 대상과 데이터 소스, 히스토그램 설정을 확인합니다. |
 

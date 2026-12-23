@@ -605,7 +605,7 @@ The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local
 | Setting | Default and behavior |
 | --- | --- |
 | `shadow.sample-rate` | 1.0. When a call supplies a probability through `Shadow.Sampling`, Shadow draws once at the lower of the two rates. Zero always skips. |
-| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. LOCAL counts a queued candidate as `TIMED_OUT` without running it when the operation's recent run time (median plus an eighth) exceeds the time left, so candidates may run less often under overload. This does not apply to REMOTE or to operations behind a circuit breaker. |
 | `shadow.adaptive-sampling.enabled`, `queue-reserve` | Disabled by default, with a reserve of 1. LOCAL and SOURCE skip candidates based on incoming work and available queue space. |
 | `shadow.report-capacity`, `report-drain-timeout` | Default to `max(16, queue-capacity) + 65` and 5s. One dedicated worker delivers reports. An exhausted reservation gives `REPORT_CAPACITY_SKIP`. At its default of 0, `report-capture-capacity` shares reservations. Setting it above 0 allows optional `dynamic-report-allocation`. The in-memory buffer ends with the JVM. |
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | Default to 65,536 bytes and 32,768 UUIDs. TARGET returns 409 for an active UUID or a repeat within 60 seconds of completion and 503 for a new UUID when the registry is full. |
@@ -702,7 +702,7 @@ On macOS arm64 with Boot 3.5.16 and Zulu JDK 21.0.1, the public 0.4.0 quick run 
 | `REQUIRED_STEPS_MISSING` or `STEP_BINDING_MISMATCH` | Check both contracts, the actual step IDs, the Spring proxy path, and the configured methods and bean names. For `COLLECTION_FAILED`, also look for unregistered steps or incorrect comparison settings. |
 | `REMOTE_AUTHENTICATION_FAILED` | Confirm both peers use the same dedicated credential type and value. Check that intervening infrastructure forwards the configured credential header once. |
 | `REMOTE_TRANSPORT_FAILED`, `REMOTE_PROTOCOL_FAILED`, or `REMOTE_CONTRACT_MISMATCH` | Check TARGET readiness, endpoint and TLS, both YAML definitions and versions, and the registered fields. A stopped TARGET or a 503 can cause a transport failure. |
-| `CANDIDATE_FAILED`, `TIMED_OUT`, or `SATURATED` | Check candidate exceptions, the deadline, queue depth, and worker occupancy. An original HTTP 200 can accompany any of these outcomes. |
+| `CANDIDATE_FAILED`, `TIMED_OUT`, or `SATURATED` | Check candidate exceptions, the deadline, queue depth, and worker occupancy. `TIMED_OUT` includes candidates that were not run because they could no longer finish in time. Their reports have `candidateStarted` set to false. An original HTTP 200 can accompany any of these outcomes. |
 | `REPLAY_*` or `CANDIDATE_SIDE_EFFECT_BLOCKED` | Compare the replay schema, call keys, and order. For a blocked side effect, check which registered boundary the candidate reached. |
 | HTML HOLD or blank Grafana data | Check modes and step IDs, valid denominators and exclusions, drain and collector errors, Prometheus targets and data sources, and histogram configuration. |
 

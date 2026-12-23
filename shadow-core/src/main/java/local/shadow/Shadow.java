@@ -122,6 +122,8 @@ public final class Shadow implements AutoCloseable {
     private final LongSupplier clock;
     private final DoubleSupplier sampler;
     private final ThreadPoolExecutor candidates;
+    /** Guarded by gate. */
+    private final CandidateRunTimes runTimes = new CandidateRunTimes();
     private final ThreadPoolExecutor reports;
     private final ScheduledThreadPoolExecutor deadlines;
     private final long timeoutNanos;
@@ -300,12 +302,12 @@ public final class Shadow implements AutoCloseable {
                 telemetry, Set.of(), null, false, Map.of(), null);
     }
 
-    private Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
-                   LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
-                   Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry,
-                   Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay,
-                   boolean annotationEnabledByDefault, Map<String, ? extends RemoteTrace.Circuit> localCircuits,
-                   AdaptiveSampling.Feedback feedback) {
+    Shadow(ShadowSettings settings, ValueComparator comparator, ReportCollector collector,
+           LongSupplier clock, DoubleSupplier sampler, boolean localComparisons,
+           Supplier<LocalContract> localContract, AdaptiveSampling adaptiveSampling, ShadowTelemetry telemetry,
+           Set<CandidateExecution.Boundary> blockedCandidateBoundaries, ExternalReplay.Settings externalReplay,
+           boolean annotationEnabledByDefault, Map<String, ? extends RemoteTrace.Circuit> localCircuits,
+           AdaptiveSampling.Feedback feedback) {
         this.localCircuits = Map.copyOf(localCircuits);
         this.localComparisons = localComparisons;
         this.localContract = localContract;
@@ -2014,6 +2016,11 @@ public final class Shadow implements AutoCloseable {
                     finish(this, timeout(this), false);
                     return;
                 }
+                if (skipsLateWork() && !runTimes.canFinish(operation, clock.getAsLong(), timeoutNanos - elapsed, timeoutNanos)) {
+                    // Running it would only take the worker from a candidate that can still finish.
+                    finish(this, timeout(this), false);
+                    return;
+                }
                 queueNanos = elapsed;
                 asyncStarted = async;
                 if (localCircuit != null) {
@@ -2044,6 +2051,9 @@ public final class Shadow implements AutoCloseable {
 
         final void settle(Delivery delivery) {
             synchronized (gate) {
+                if (queueNanos != null && skipsLateWork()) {
+                    runTimes.record(operation, clock.getAsLong() - submittedAt - queueNanos, pending.contains(this));
+                }
                 if (pending.contains(this)) {
                     if (clock.getAsLong() - submittedAt >= timeoutNanos) {
                         finish(this, timeout(this), false);
@@ -2055,6 +2065,11 @@ public final class Shadow implements AutoCloseable {
                     drainAsync();
                 }
             }
+        }
+
+        /** Circuit breakers need to see slow calls, so work behind one is never skipped early. */
+        private boolean skipsLateWork() {
+            return localCircuit == null && !(this instanceof RemoteJob);
         }
 
         void releaseAsyncWorker() {
