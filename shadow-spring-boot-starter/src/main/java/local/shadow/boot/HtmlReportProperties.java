@@ -10,8 +10,8 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 
 @ConfigurationProperties("shadow.html-report")
-record HtmlReportProperties(@DefaultValue("Shadow") String work, @DefaultValue("미지정") String baselineVersion,
-                            @DefaultValue("미지정") String candidateVersion, @DefaultValue("10000") int timingCapacity,
+record HtmlReportProperties(@DefaultValue("Shadow") String work, @DefaultValue("unspecified") String baselineVersion,
+                            @DefaultValue("unspecified") String candidateVersion, @DefaultValue("10000") int timingCapacity,
                             @DefaultValue("BOTH") Mode finalMode, Map<String, Mode> steps,
                             @DefaultValue("30") int minimumSamples, @DefaultValue("100") double minimumMatchPercent,
                             @DefaultValue("0") double maximumRegressionPercent,

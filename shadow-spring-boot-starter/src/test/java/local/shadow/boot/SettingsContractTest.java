@@ -14,6 +14,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 
@@ -28,6 +29,7 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.ClassPathScanningCandidateComponentProvider;
 import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.type.filter.AnnotationTypeFilter;
+import org.yaml.snakeyaml.Yaml;
 
 /** Pins every shadow.* property name, type and default. */
 class SettingsContractTest {
@@ -47,6 +49,52 @@ class SettingsContractTest {
                     assertThat(settings.reportCapacity()).isEqualTo(Math.max(16, settings.queueCapacity()) + 65);
                     assertThat(context.getBean(RemoteProperties.class).remotePreparationTimeout()).isNull();
                 });
+    }
+
+    /** Editors read this file for completion, types, defaults and descriptions. */
+    @Test
+    void metadataDescribesEverySettingWithItsDefault() throws Exception {
+        var described = new TreeMap<String, Map<?, ?>>();
+        String json = Files.readString(Path.of("src/main/resources/META-INF/spring-configuration-metadata.json"));
+        for (Object item : (List<?>) new Yaml().<Map<String, Object>>load(json).get("properties")) {
+            var property = (Map<?, ?>) item;
+            assertThat((String) property.get("description")).as("%s", property.get("name")).isNotBlank();
+            assertThat(described.put((String) property.get("name"), property)).isNull();
+        }
+        var expected = new TreeSet<String>();
+        for (String line : settings()) {
+            var setting = Pattern.compile("(shadow\\S+) (\\w+) = (.*)").matcher(line);
+            var direct = Pattern.compile("read \\$\\{(\\S+):(\\S+)}|condition (\\S+\\.enabled) = true( or unset)?").matcher(line);
+            if (setting.matches()) {
+                String key = setting.group(1).replaceAll("(\\[]|\\.\\*).*", "");
+                expected.add(key);
+                assertThat(described).containsKey(key);
+                if (!key.equals(setting.group(1)) || key.equals("shadow.enabled")) {
+                    continue;
+                }
+                String type = (String) described.get(key).get("type");
+                assertThat(type.substring(type.lastIndexOf('.') + 1).replaceAll(".*\\$", "").toLowerCase(Locale.ROOT))
+                        .as(key).startsWith(setting.group(2).toLowerCase(Locale.ROOT));
+                assertDefault(described.get(key), setting.group(3));
+            } else if (direct.matches()) {
+                String key = direct.group(1) == null ? direct.group(3) : direct.group(1);
+                expected.add(key);
+                assertThat(described).containsKey(key);
+                assertDefault(described.get(key), direct.group(1) == null ? "" + (direct.group(4) != null) : direct.group(2));
+            }
+        }
+        expected.addAll(List.of("shadow.diagnostics.enabled", "shadow.runtime-control.enabled"));
+        assertThat(described.keySet()).isEqualTo(expected);
+        assertThat(described.get("shadow.enabled").get("defaultValue")).as("depends on the entry point").isNull();
+    }
+
+    private static void assertDefault(Map<?, ?> property, String expected) {
+        Object value = property.get("defaultValue");
+        if (value instanceof Number number) {
+            assertThat(number.doubleValue()).as("%s", property.get("name")).isEqualTo(Double.parseDouble(expected));
+        } else {
+            assertThat(value == null ? "(unset)" : value.toString()).as("%s", property.get("name")).isEqualTo(expected);
+        }
     }
 
     static Collection<String> settings() throws Exception {

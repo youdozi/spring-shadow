@@ -31,10 +31,11 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
 
         Target {
             if (port < 0 || port > 65535) {
-                throw new IllegalArgumentException("Invalid shadow.target.port");
+                throw new IllegalArgumentException("Invalid shadow.target.port=" + port + " (expected 0..65535)");
             }
             if (replayCapacity < 1 || replayCapacity > 262_144) {
-                throw new IllegalArgumentException("Invalid shadow.target.replay-capacity (expected 1..262144)");
+                throw new IllegalArgumentException("Invalid shadow.target.replay-capacity=" + replayCapacity
+                        + " (expected 1..262144)");
             }
         }
 
@@ -99,14 +100,16 @@ record RemoteProperties(@DefaultValue("LOCAL") ExecutionMode mode, Role role, Ta
 
     RemoteProperties {
         if (remotePreparationConnections < 1 || remotePreparationConnections > HttpConnectionPreparation.MAX_CONNECTIONS) {
-            throw new IllegalArgumentException("Invalid shadow.remote-preparation-connections");
+            throw new IllegalArgumentException("Invalid shadow.remote-preparation-connections=" + remotePreparationConnections
+                    + " (expected 1.." + HttpConnectionPreparation.MAX_CONNECTIONS + ")");
         }
         if (maxPayloadBytes < 256 || maxPayloadBytes > 1_048_576) {
-            throw new IllegalArgumentException("Invalid shadow.max-payload-bytes");
+            throw new IllegalArgumentException("Invalid shadow.max-payload-bytes=" + maxPayloadBytes + " (expected 256..1048576)");
         }
         if (remotePreparationTimeout != null && (remotePreparationTimeout.compareTo(Duration.ofMillis(100)) < 0
                 || remotePreparationTimeout.compareTo(Duration.ofSeconds(10)) > 0)) {
-            throw new IllegalArgumentException("Invalid shadow.remote-preparation-timeout (expected 100ms..10s)");
+            throw new IllegalArgumentException("Invalid shadow.remote-preparation-timeout=" + remotePreparationTimeout
+                    + " (expected 100ms..10s)");
         }
     }
 

@@ -20,6 +20,8 @@ flow.OBSERVED number
 flow.PENDING number
 flow.SKIPPED number
 flow.UNCONFIGURED number
+hold_reason_codes[]
+hold_reason_codes[] string
 hold_reasons[]
 hold_reasons[] string
 hourly_trend[]
@@ -28,6 +30,7 @@ hourly_trend[].mismatches number
 hourly_trend[].outcomes.COMPARED number
 hourly_trend[].started string
 hourly_trend[].valid_comparisons number
+insufficient_reason_codes[]
 insufficient_reasons[]
 omitted_field_occurrences number
 omitted_rule_occurrences number

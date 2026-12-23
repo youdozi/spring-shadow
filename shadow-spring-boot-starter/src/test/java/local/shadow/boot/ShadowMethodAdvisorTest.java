@@ -139,7 +139,7 @@ class ShadowMethodAdvisorTest {
                 .hasRootCauseMessage("Invalid @Shadow configuration for public int " + Invalid.class.getName()
                         + ".calculate(int): declare a distinct public target 'missing' on the same Bean with identical parameter types"));
         runner.withPropertyValues("shadow.sample-rate=2").run(context -> assertThat(context.getStartupFailure())
-                .hasRootCauseMessage("Set shadow.sample-rate between 0 and 1"));
+                .hasRootCauseMessage("Set shadow.sample-rate between 0 and 1, not 2.0"));
         runner.withPropertyValues("shadow.differences.value-paths[0]=*").run(context ->
                 assertThat(context.getStartupFailure()).hasStackTraceContaining("Configure shadow.differences.value-paths"));
         runner.withPropertyValues("shadow.comparison.rules[0].path=nested.text",

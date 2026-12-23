@@ -465,7 +465,7 @@ shadow:
     maximum-p95-increase-percent: 5
 ```
 
-그룹 안에서는 배포 이름, 인스턴스 목록, 작업 ID, 시간창, 정산 시간, 판정 기준을 맞춥니다. 실행 중인 프로세스마다 고유한 인스턴스 ID를 할당하고 시계를 동기화합니다. 원본·후보 버전이나 비교 계약을 바꾸면 배포 이름도 바꿉니다. REDIS 백엔드는 `spring-boot-starter-data-redis`를 추가하고 앱의 `StringRedisTemplate`을 사용합니다. 비공개 Redis에 연결하고 필요한 TLS와 인증, 명령과 연결 제한 시간을 설정합니다. Redis는 만료 키에 건수와 시간 분포를 저장합니다. 인스턴스 임대가 같은 ID의 중복 집계를 막습니다. `settlement`에는 원본·후보 실행과 리포트 전달 시간을 반영합니다. Redis 장애나 인스턴스 임대 만료 시 해당 인스턴스의 최신 판정 증거를 사용할 수 없습니다. 재시작한 인스턴스는 다시 전체 시간창을 관측해야 합니다.
+그룹 안에서는 배포 이름, 인스턴스 목록, 작업 ID, 시간창, 정산 시간, 판정 기준을 맞춥니다. 실행 중인 프로세스마다 고유한 인스턴스 ID를 할당하고 시계를 동기화합니다. 원본·후보 버전이나 비교 계약을 바꾸면 배포 이름도 바꿉니다. `operations`에는 비교에 쓰는 작업 ID를 그대로 적습니다. 0.10.0부터 `@Shadow`의 기본 ID인 `클래스 이름#메서드`도 쓸 수 있습니다(예: `com.shop.Pricing#quote`). ID는 문자, 숫자, `_ $ . : # -`로 256자까지 가능합니다. 0.9.1과 그 판독기는 `#`과 `$`가 없는 80자까지만 받으므로, 되돌릴 가능성이 있으면 `@Shadow(operation = "quote")`처럼 직접 지정하세요. REMOTE 계약 이름의 규칙은 그대로이며 `A-Z a-z 0-9 _ . @ -`로 64자까지입니다. REDIS 백엔드는 `spring-boot-starter-data-redis`를 추가하고 앱의 `StringRedisTemplate`을 사용합니다. 비공개 Redis에 연결하고 필요한 TLS와 인증, 명령과 연결 제한 시간을 설정합니다. Redis는 만료 키에 건수와 시간 분포를 저장합니다. 인스턴스 임대가 같은 ID의 중복 집계를 막습니다. `settlement`에는 원본·후보 실행과 리포트 전달 시간을 반영합니다. Redis 장애나 인스턴스 임대 만료 시 해당 인스턴스의 최신 판정 증거를 사용할 수 없습니다. 재시작한 인스턴스는 다시 전체 시간창을 관측해야 합니다.
 
 단일 인스턴스는 추가 의존성 없이 `MEMORY`를 사용합니다. 재시작 후 이력이 필요하면 `FILE`과 `history-directory`를 설정합니다. 하드 링크를 지원하는 로컬 파일시스템의 비공개 디렉터리를 사용합니다. 모든 백엔드의 조회 범위는 제한됩니다. FILE은 실행 중인 인스턴스가 소유한 만료 파일을 정리하고 REDIS는 키를 만료시킵니다. 저장 항목에는 설정한 작업 ID와 건수·시간 분포가 포함됩니다. 입력·반환값, 필드 차이, 비교 ID와 인증 정보는 저장하지 않습니다.
 
@@ -495,7 +495,7 @@ curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 
 ### 운영 프로파일과 지표
 
-합성 검증 앱을 `--spring.profiles.active=operations`로 실행하고 `POST /sample/run`을 호출하면 적응형 표집, 로컬 준비도 창, 시작 진단을 함께 확인할 수 있습니다. 리포트는 기본적으로 `${java.io.tmpdir}/spring-shadow-operations`에 저장되며 `--sample.output`으로 경로를 정할 수 있습니다. 실제 앱에서 `shadow.diagnostics.enabled=true`를 설정하면 적용된 표집 상한, 워커, 큐, 리포트 한도를 시작 로그에서 확인할 수 있습니다. 로그에는 엔드포인트, 자격 증명과 요청 값을 포함하지 않습니다.
+합성 검증 앱을 `--spring.profiles.active=operations`로 실행하고 `POST /sample/run`을 호출하면 적응형 표집, 로컬 준비도 창, 시작 진단을 함께 확인할 수 있습니다. 리포트는 기본적으로 `${java.io.tmpdir}/spring-shadow-operations`에 저장되며 `--sample.output`으로 경로를 정할 수 있습니다. 실제 앱에서 `shadow.diagnostics.enabled=true`를 설정하면 적용된 표집 상한, 워커, 큐, 리포트 한도를 시작 로그에서 확인할 수 있습니다. `enabled`는 `Shadow.compare`에 적용되는 값이고, `annotationComparisons`는 `@Shadow` 메서드를 비교하는지 나타냅니다. 로그에는 엔드포인트, 자격 증명과 요청 값을 포함하지 않습니다.
 
 `shadow.collection.delivery.end_to_end`는 비교 제출부터 수집기가 성공적으로 반환하기까지의 시간입니다. `shadow.collection.lost`는 캡처·리포트 용량 부족과 수집기 실패를 합산합니다. `shadow.collection.drain.undelivered`는 종료 메서드가 반환할 때 남아 있는 건수입니다. 종료할 때는 먼저 `shadow.report-drain-timeout`까지 기다립니다. 리포트가 남아 있으면 대기열을 버리고 수집기에 인터럽트를 보낸 뒤 최대 250ms를 더 기다립니다. 이렇게 버리거나 중단한 리포트는 미전달로만 집계하고 `shadow.collection.lost`에는 더하지 않습니다. 원본 호출이 아직 실행 중인 예약도 미전달에 포함되며, 그 호출은 자신의 결과를 그대로 반환합니다. Java는 인터럽트를 무시하는 수집기를 강제로 멈출 수 없습니다. 이 경우 수집기가 반환할 때까지 데몬 스레드와 처리 중이던 리포트가 남고, 미전달로 집계한 리포트가 나중에 전달될 수도 있습니다. 블로킹 수집기에는 자체 I/O 타임아웃을 설정하세요. 수집기 안에서 `close()`를 호출하면 바로 반환되며, 워커는 남은 리포트를 시간 제한 없이 처리합니다. 비교 제외와 큐 깊이를 함께 보면 다른 누락 원인을 찾을 수 있습니다. [운영 분석 스킬](../.agents/skills/spring-shadow-operations/SKILL.md)의 절차에 따라 설정 하나를 바꾸고 동일한 부하에서 확인하세요.
 
@@ -517,7 +517,7 @@ python3 scripts/verify-validation-report.py --out ./validation-results
 - **HTML과 같은 스냅샷**은 발행 후 `observer.prometheusSnapshot()`이 반환하는 텍스트 전체를 관리 엔드포인트에서 `text/plain; version=0.0.4; charset=utf-8`로 제공합니다. 검증 샘플의 경로는 `/sample/snapshot`입니다. Prometheus에 이 경로를 스크레이프하도록 설정하고 [스냅샷 대시보드](../config/grafana/shadow-validation-snapshot.json)를 가져옵니다. 시간 선택의 종료 시점에 수집된 최신 스냅샷을 조회하며, 실제 수집 기간은 대시보드의 UTC 리포트 기간입니다.
 - **실시간 지표**는 앱에 Spring Boot Actuator와 Micrometer Prometheus 레지스트리를 연결하고 허용된 `/actuator/prometheus`를 스크레이프합니다. [실시간 대시보드](../config/grafana/shadow-validation.json)를 가져와 데이터 소스, 서비스, 인스턴스, 구간, 기간을 고릅니다. 구간은 `final` 또는 `step.<id>`입니다. p50/p95/p99 패널에는 `shadow.metrics.execution-histogram=true`가 필요합니다. 실시간 조회창과 버킷 보간 때문에 HTML 누계와 값이 달라질 수 있습니다.
 
-HTML을 내보내는 관리 스레드에서 `observer.writeJson(output.resolve("comparison.json"), shadow)`로 JSON도 저장할 수 있습니다. 두 형식은 종료 상태, 시간 측정 쌍, 최종 값 차이와 제외 표본을 집계합니다. JSON의 p95 단위는 나노초이고, 계산할 분모나 시간이 없으면 `null`입니다. 유효한 경로 중 먼저 관측한 128개를 집계하고 그중 상위 10개를 표시합니다. 집계 한도를 넘은 필드 관측과 상세 필드가 없는 최종 불일치를 따로 셉니다. HTML과 JSON에는 경로와 건수만 담습니다. 상세 로그와 수집기에서 `shadow.differences.masked-paths`로 지정한 경로와 하위 경로는 허용 목록에 있어도 값을 가립니다. 자격 증명에 흔히 쓰이는 필드명도 값을 가립니다.
+HTML을 내보내는 관리 스레드에서 `observer.writeJson(output.resolve("comparison.json"), shadow)`로 JSON도 저장할 수 있습니다. 두 형식은 종료 상태, 시간 측정 쌍, 최종 값 차이와 제외 표본을 집계합니다. `hold_reason_codes`와 `insufficient_reason_codes`에는 `hold_reasons`와 `insufficient_reasons`의 각 문장에 대응하는 영어 코드가 같은 순서로 들어 있습니다. 문장은 바뀔 수 있으므로 스크립트에서는 코드를 읽으세요. JSON의 p95 단위는 나노초이고, 계산할 분모나 시간이 없으면 `null`입니다. 유효한 경로 중 먼저 관측한 128개를 집계하고 그중 상위 10개를 표시합니다. 집계 한도를 넘은 필드 관측과 상세 필드가 없는 최종 불일치를 따로 셉니다. HTML과 JSON에는 경로와 건수만 담습니다. 상세 로그와 수집기에서 `shadow.differences.masked-paths`로 지정한 경로와 하위 경로는 허용 목록에 있어도 값을 가립니다. 자격 증명에 흔히 쓰이는 필드명도 값을 가립니다.
 
 Micrometer는 선택 사항입니다. `shadow.metrics.enabled=false`로 자동 연동을 끌 수 있습니다. 업무 ID와 구간 ID는 각각 먼저 등록되거나 관측된 64개까지 태그로 사용하며, `shadow.metrics.max-operation-tags`와 `shadow.metrics.max-step-tags`(0–256)로 한도를 지정합니다. 한도를 넘는 업무별 메트릭은 생략하고 구간은 `scope=other`로 집계합니다. ID에는 고정된 업무 이름을 사용하고 요청 식별자나 실제 값을 넣지 마세요.
 

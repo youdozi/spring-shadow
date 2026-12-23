@@ -58,6 +58,16 @@ class ShadowAutoConfigurationTest {
     }
 
     @Test
+    void diagnosticsShowWhetherAnnotatedMethodsCompare(CapturedOutput output) {
+        var diagnosed = runner.withPropertyValues("shadow.diagnostics.enabled=true");
+        diagnosed.run(context -> assertThat(output).contains("enabled=false annotationComparisons=true"));
+        diagnosed.withPropertyValues("shadow.enabled=false")
+                .run(context -> assertThat(output).contains("enabled=false annotationComparisons=false"));
+        diagnosed.withPropertyValues("shadow.enabled=true")
+                .run(context -> assertThat(output).contains("enabled=true annotationComparisons=true"));
+    }
+
+    @Test
     void isDisabledByDefaultAndWorksWithoutMicrometerOnClasspath() {
         runner.withClassLoader(new FilteredClassLoader("io.micrometer")).run(context -> {
             assertThat(context).hasSingleBean(Shadow.class).hasSingleBean(ReportCollector.class)

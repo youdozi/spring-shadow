@@ -18,7 +18,8 @@ public final class CutoverReadiness {
                            double maximumErrorPercent, double maximumP95IncreasePercent) {
         public Criteria {
             if (!(minimumCoveragePercent > 0 && minimumCoveragePercent <= 100)) {
-                throw new IllegalArgumentException("Invalid cutover minimum coverage");
+                throw new IllegalArgumentException("Invalid minimum-coverage-percent="
+                        + minimumCoveragePercent + ". Expected above 0 and up to 100");
             }
             new QualityGate.Criteria(minimumValidComparisons, minimumMatchPercent, maximumErrorPercent,
                     maximumP95IncreasePercent, 100);

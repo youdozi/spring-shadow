@@ -163,20 +163,21 @@ public class ShadowAutoConfiguration {
             }
         }
         var settings = properties.toSettings();
+        boolean annotationsByDefault = !binder.bind("shadow.enabled", Boolean.class).isBound();
         var feedback = adaptive.toFeedback();
         if (binder.bind("shadow.diagnostics.enabled", Boolean.class).orElse(false)) {
             double ceiling = adaptive.enabled() && feedback != null
                     ? Math.min(settings.sampleRate(), feedback.maxRate()) : settings.sampleRate();
-            LOG.info("Shadow settings mode={} enabled={} sampleCeiling={} adaptive={} workers={} queueCapacity={} "
+            LOG.info("Shadow settings mode={} enabled={} annotationComparisons={} sampleCeiling={} adaptive={} workers={} queueCapacity={} "
                             + "timeout={} reportCapacity={} reportCaptureCapacity={} reportDrainTimeout={}",
-                    remote.mode(), settings.enabled(), ceiling, adaptive.enabled(), settings.workers(),
+                    remote.mode(), settings.enabled(), local && (settings.enabled() || annotationsByDefault), ceiling, adaptive.enabled(), settings.workers(),
                     settings.queueCapacity(), settings.timeout(), settings.reportCapacity(), settings.reportCaptureCapacity(),
                     settings.reportDrainTimeout());
         }
         Shadow shadow = new Shadow(settings, comparator, reporting, local,
                 contract.configured() ? contract : null, adaptive.toSettings(),
                 api == null ? null : new ShadowTelemetry(api), protection.blocked(), replay.settings(),
-                !binder.bind("shadow.enabled", Boolean.class).isBound(), localCircuits, feedback);
+                annotationsByDefault, localCircuits, feedback);
         if (metrics != null) {
             metrics.bind(shadow);
             localCircuits.forEach(metrics::bindLocalCircuit);
