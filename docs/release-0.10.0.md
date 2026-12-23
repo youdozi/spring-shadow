@@ -2,11 +2,26 @@
 
 ## 한국어
 
+> **알려진 한계: 과부하가 아니어도 후보를 건너뛸 수 있습니다.** LOCAL 후보의 실행 시간 중앙값에 1/8을 더한 값이 `shadow.timeout`보다 길면, 기다리는 다른 후보가 없고 워커가 비어 있어도 후보를 건너뜁니다. 끝낼 수 있던 비교가 `TIMED_OUT`이 되고, 후보가 계속 성공해도 회복하지 않습니다. 원본 응답은 바뀌지 않습니다. 차단기를 둔 업무와 REMOTE는 해당하지 않습니다.
+>
+> | 기한 250ms, 유효 비교율 | 고정 0.9.1 → 0.10.0 | 적응형 0.9.1 → 0.10.0 |
+> | --- | --- | --- |
+> | 후보 225ms, 200ms마다 1건 | 100% → 50.5% | 98.8% → 20.5% |
+> | 후보 230ms, 200ms마다 1건 | 99.8% → 50.3% | 99.8% → 19.3% |
+> | 후보 230ms, 1초마다 2건 동시 | 100% → 51.3% | 13.1% → 22.5% |
+> | 후보 200ms를 200ms마다 1건, 230ms를 333ms마다 1건 | 100% → 100% | 100% → 100% |
+>
+> 공개 JAR로 Core만 실행했습니다. macOS(Apple M2), JDK 17, 워커 2개, 큐 32, 40초씩 2회 평균이며 후보는 `Thread.sleep`으로 기다립니다.
+>
+> **우회:** `shadow.timeout`을 후보 실행 시간 중앙값의 1.3배 이상으로 늘리세요. 230ms 후보는 300ms에서 고정과 적응형 모두 100%로 돌아왔습니다(200ms마다 1건). 1.125배를 겨우 넘긴 260ms에서는 회복하지 않았습니다. 기한을 늘리면 느린 후보가 워커를 더 오래 차지할 수 있습니다. 기한을 늘릴 수 없으면 `0.9.1`을 사용하세요.
+>
+> [0.10.1](release-0.10.1.md#한국어)에서 고쳤습니다. 0.10.0 대신 0.10.1을 사용하세요.
+
 0.9.1의 공개 API, 설정 키, REMOTE 전송 형식, FILE·Redis 저장 형식을 유지합니다. 코드는 고치지 않아도 되지만 아래 동작이 바뀌었습니다.
 
 ### 이전할 때 확인할 것
 
-- **과부하에서 후보를 덜 실행할 수 있습니다.** LOCAL은 업무의 최근 실행 시간(중앙값에 1/8을 더한 값)이 남은 기한보다 길면 대기 중인 후보를 실행하지 않습니다. 이 후보도 `TIMED_OUT`으로 집계하며 리포트의 `candidateStarted`는 false입니다. 후보 실행 횟수나 `TIMED_OUT`의 의미에 기대는 테스트와 경보를 확인하세요. 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다.
+- **후보를 덜 실행할 수 있습니다.** LOCAL은 업무의 최근 실행 시간(중앙값에 1/8을 더한 값)이 남은 기한보다 길면 후보를 실행하지 않습니다. 과부하가 아니거나 워커가 비어 있어도 마찬가지입니다. 이 후보도 `TIMED_OUT`으로 집계하며 리포트의 `candidateStarted`는 false입니다. 후보 실행 횟수나 `TIMED_OUT`의 의미에 기대는 테스트와 경보를 확인하세요. 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다.
 - **비율 없이 켠 적응형 표집이 피드백 방식으로 바뀝니다.** 0.9.1까지는 `shadow.adaptive-sampling.enabled=true`만 지정하면 큐가 거의 찼을 때만 후보를 생략했습니다. 이제 `min-rate` 0.01, `max-rate` 1.0, `target-error-rate` 0.01로 비율을 조절합니다. Core 생성자를 직접 쓰는 코드의 동작은 그대로입니다.
 - **적응형 표집이 짧은 버스트에서 비율을 유지합니다.** 처리량을 넘는 일부 버스트에서는 유효 비교율이 0.9.1보다 낮습니다. 아래 [알려진 한계](#알려진-한계)를 확인하세요.
 - **HTML·JSON 리포트의 기본 버전 이름이 `미지정`에서 `unspecified`로 바뀝니다.** `shadow.html-report.baseline-version`과 `candidate-version`을 지정하거나 이 글자를 찾는 스크립트를 고치세요.
@@ -54,11 +69,26 @@ Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.0`을 �
 
 ## English
 
+> **Known limit: candidates can be skipped without overload.** When a LOCAL candidate's median run time plus an eighth is longer than `shadow.timeout`, the candidate is skipped even if nothing else is waiting and a worker is free. Comparisons that could have finished become `TIMED_OUT`, and this does not recover even while candidates keep succeeding. Original responses do not change. REMOTE and operations behind a circuit breaker are unaffected.
+>
+> | 250 ms deadline, valid comparisons | Fixed 0.9.1 → 0.10.0 | Adaptive 0.9.1 → 0.10.0 |
+> | --- | --- | --- |
+> | 225 ms candidate, one every 200 ms | 100% → 50.5% | 98.8% → 20.5% |
+> | 230 ms candidate, one every 200 ms | 99.8% → 50.3% | 99.8% → 19.3% |
+> | 230 ms candidate, two at once every second | 100% → 51.3% | 13.1% → 22.5% |
+> | 200 ms candidate every 200 ms, 230 ms candidate every 333 ms | 100% → 100% | 100% → 100% |
+>
+> Measured with the public JARs and Core only on macOS (Apple M2) and JDK 17, with two workers and a queue of 32. Each value is the mean of two 40-second runs, and candidates wait with `Thread.sleep`.
+>
+> **Workaround:** set `shadow.timeout` to at least 1.3 times the candidate's median run time. A 230 ms candidate returned to 100% with both samplers at 300 ms (one every 200 ms). It did not recover at 260 ms, just above 1.125 times. A longer deadline can let slow candidates hold a worker longer. If you cannot raise it, use `0.9.1`.
+>
+> Fixed in [0.10.1](release-0.10.1.md#english). Use 0.10.1 instead of 0.10.0.
+
 The public API, setting keys, REMOTE wire formats, and FILE and Redis storage formats of 0.9.1 are unchanged. You do not need to change code, but the following behavior differs.
 
 ### Check before upgrading
 
-- **Candidates may run less often under overload.** LOCAL does not run a queued candidate when the operation's recent run time (median plus an eighth) exceeds the time left. It is also counted as `TIMED_OUT`, and its report has `candidateStarted` set to false. Review tests and alerts that depend on the number of candidate runs or on the meaning of `TIMED_OUT`. REMOTE and operations behind a circuit breaker are unaffected.
+- **Candidates may run less often.** LOCAL does not run a candidate when the operation's recent run time (median plus an eighth) exceeds the time left, even without overload or with a free worker. It is also counted as `TIMED_OUT`, and its report has `candidateStarted` set to false. Review tests and alerts that depend on the number of candidate runs or on the meaning of `TIMED_OUT`. REMOTE and operations behind a circuit breaker are unaffected.
 - **Adaptive sampling without rates now uses feedback.** Up to 0.9.1, setting only `shadow.adaptive-sampling.enabled=true` skipped candidates only when the queue was nearly full. It now adjusts the rate with `min-rate` 0.01, `max-rate` 1.0 and `target-error-rate` 0.01. Code that calls the Core constructors directly behaves as before.
 - **Adaptive sampling keeps its rate through short bursts.** Some bursts beyond capacity complete fewer valid comparisons than in 0.9.1. See [known limits](#known-limits).
 - **The default version label in HTML and JSON reports changes from `미지정` to `unspecified`.** Set `shadow.html-report.baseline-version` and `candidate-version`, or update scripts that look for the old text.

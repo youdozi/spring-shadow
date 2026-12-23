@@ -18,6 +18,8 @@ import local.shadow.ValueComparator;
 import local.shadow.boot.annotation.Shadow;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.test.system.CapturedOutput;
@@ -95,6 +97,22 @@ class ShadowMethodAdvisorTest {
                     assertThat(pricing.calculate(450).total()).isEqualTo(450);
                     assertThat(engine.candidateSubmissionCount()).isOne();
                     assertThat(engine.currentSampleRate()).isZero();
+                });
+    }
+
+    /** 0.10.0 skipped the second candidate, because 1.8 s plus an eighth is longer than the whole timeout. */
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void aCandidateThatTakesMostOfTheTimeoutRunsOnAFreeWorker(boolean adaptive) {
+        var reports = new LinkedBlockingQueue<Report>();
+        runner.withBean(Slow.class).withBean(ReportCollector.class, () -> reports::add)
+                .withPropertyValues("shadow.timeout=2s", "shadow.adaptive-sampling.enabled=" + adaptive).run(context -> {
+                    for (int call = 0; call < 2; call++) {
+                        assertThat(context.getBean(Slow.class).calculate(call)).isEqualTo(call);
+                        var report = reports.poll(5, TimeUnit.SECONDS);
+                        assertThat(report).isNotNull();
+                        assertThat(report.status()).isEqualTo(Report.Status.COMPARED);
+                    }
                 });
     }
 
@@ -236,6 +254,18 @@ class ShadowMethodAdvisorTest {
         @Override
         public int newCalculate(int amount) {
             return amount + 30;
+        }
+    }
+
+    static class Slow {
+        @Shadow(target = "newCalculate")
+        public int calculate(int amount) {
+            return amount;
+        }
+
+        public int newCalculate(int amount) throws InterruptedException {
+            Thread.sleep(1_800);
+            return amount;
         }
     }
 

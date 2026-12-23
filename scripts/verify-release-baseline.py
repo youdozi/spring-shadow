@@ -35,7 +35,13 @@ LATER_RELEASES = {
         "shadow-core": "4c28defae8a5faacd80b641f12a56138b6ab2e2d6e9ca86ac7ccc917ec90742a",
         "shadow-spring-boot-starter": "cffc3fd9bfb538eb2531e838c7671ca8f3d4917dff47887b47ae02a9b4e81163",
     },
+    "0.10.0": {
+        "shadow-core": "092e1c319c350525f6f91f23457c4ac66a9f151ebb3a87407bae910feac3b9fc",
+        "shadow-spring-boot-starter": "5fafbebaded0b0ef4da400906d3e7403552c2bd0df8db0a7434f53601563c950",
+    },
 }
+# These already skip late candidates, so fixed overload coverage has to stay within 3 points instead of rising.
+SKIPS_LATE_CANDIDATES = {"0.10.0"}
 DEPENDENCIES = {
     "opentelemetry-api": "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a",
     "opentelemetry-context": "9ca2a322fbe6736c610086e2fecec8d292daca6fd755bd5670f751bb373c2b70",
@@ -157,7 +163,8 @@ def window_stats(folder, rows, rate):
     return result
 
 
-def evaluate_comparison(runs, deviations, seconds, rate, allocation, *, exact=False, required_goals=()):
+def evaluate_comparison(runs, deviations, seconds, rate, allocation, *, exact=False, required_goals=(),
+                        baseline_release=RELEASE):
     unknown = set(required_goals) - set(GOALS)
     if unknown:
         raise ValueError(f"Unknown required goals: {sorted(unknown)}")
@@ -173,8 +180,9 @@ def evaluate_comparison(runs, deviations, seconds, rate, allocation, *, exact=Fa
     regressions = []
     if "baseline" in runs:
         previous = runs["baseline"]["windows"]
-        goals["fixed_overload_valid_above_baseline"] = (
-            current["overload"]["lanes"]["fixed"]["coverage"] > previous["overload"]["lanes"]["fixed"]["coverage"])
+        if baseline_release not in SKIPS_LATE_CANDIDATES:
+            goals["fixed_overload_valid_above_baseline"] = (
+                current["overload"]["lanes"]["fixed"]["coverage"] > previous["overload"]["lanes"]["fixed"]["coverage"])
         for phase in PHASES:
             for lane in ("fixed", "adaptive"):
                 old = previous[phase]["lanes"][lane]
@@ -259,7 +267,8 @@ def compare_performance(args, baseline, candidate):
                                                         if "shutdown_threads_wait_ns" in row), None),
                        "inputs": {jar.name: sha256(jar.read_bytes()).hexdigest() for jar in [*jars, *dependencies]}}
     result, failed = evaluate_comparison(runs, deviations, args.seconds, args.rate, allocation,
-                                         exact=args.exact, required_goals=args.require_goal)
+                                         exact=args.exact, required_goals=args.require_goal,
+                                         baseline_release=args.release)
     (output / "comparison.json").write_text(json.dumps(result, indent=2) + "\n")
     print(json.dumps({**result, "runs": list(runs)}))
     return failed

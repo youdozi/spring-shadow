@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.10.1
+
+- Fix LOCAL candidates being skipped with a free worker. 0.10.0 skipped any candidate whose median run time plus an eighth exceeded `shadow.timeout`, even without overload, and never recovered. A candidate that did not wait now runs, unless every recent run exceeded the deadline and another candidate needs the worker. Candidates that waited too long are still skipped so that others can finish.
+- Correct the 0.10.0 notes and both guides, which described the skipping as limited to overload.
+- Check public API compatibility, mixed-version REMOTE and overload behavior against 0.10.0 in CI.
+- Align Starter and Core at `0.10.1`. The public API, setting keys, wire formats and storage formats are unchanged. See the [Korean and English release notes](docs/release-0.10.1.md).
+
 ## 0.10.0
 
 - Mark 40 wiring types and the starter-only members of `Shadow` and `CandidateExecution` with `@Internal`. Nothing moved or was removed, so code built with 0.9.1 still compiles and links. Internal elements are not covered by compatibility guarantees. Use `Shadow.compare`, `RemoteSource`, `ExternalHttp` and `ReadinessWindows` instead.
