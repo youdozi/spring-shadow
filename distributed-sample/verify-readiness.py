@@ -54,7 +54,9 @@ def until(endpoint, endpoints, condition, timeout=25):
     while time.monotonic() < deadline:
         timings.extend(load(endpoints))
         report = read(endpoint)
-        if condition(report):
+        # The reader starts another process, so leave it time to finish before a decisive report expires.
+        remaining = report["expires_at_ms"] - time.time_ns() // 1_000_000
+        if condition(report) and (report["decision"] == "INCONCLUSIVE" or remaining >= 500):
             return report, timings
         time.sleep(0.1)
     raise AssertionError(f"readiness condition not reached: {report}")
