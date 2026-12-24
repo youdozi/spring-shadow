@@ -69,8 +69,8 @@ def measure(lab, jars, name, pairs, seconds):
     target = None
     if traffic.get("apart"):
         # Leaves core 3 to the target alone. Databases and driver keep core 2, for both halves of each pair.
-        for name in lab.containers:
-            subprocess.run(["docker", "update", "--cpuset-cpus=2", name], check=True, capture_output=True)
+        for container in lab.containers:
+            subprocess.run(["docker", "update", "--cpuset-cpus=2", container], check=True, capture_output=True)
         subprocess.run(["taskset", "-a", "-cp", "2", str(lab.driver.process.pid)], check=True, capture_output=True)
     target_cpus = "3" if traffic.get("apart") else OTHER_CPUS
     if "plain_target" in traffic:
