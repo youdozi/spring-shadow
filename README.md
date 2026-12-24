@@ -4,17 +4,17 @@
 
 Spring Shadow는 같은 입력으로 기존 구현(AS-IS)과 후보 구현(TO-BE)을 비교합니다. 호출자에게는 기존 구현의 결과나 예외를 그대로 전달합니다. 기존 호출이 성공하고 표집된 경우 후보를 실행해 비교 보고를 비동기로 전달합니다. 아래 주문 견적은 **45,000원**을 응답으로 돌려주면서 후보가 배송비를 더해 **48,000원**을 계산한 차이를 보여줍니다.
 
-Spring Shadow 0.10.1은 과부하에서 오래 기다려 기한 안에 끝나기 어려운 후보를 건너뛰고, 끝낼 수 있는 비교에 워커를 씁니다. 적응형 표집은 짧은 버스트에서 비율을 유지하고, 비율을 지정하지 않아도 부하에 맞춰 조절합니다. [적응형 표집](docs/guide.ko.md#적응형-표집과-전환-준비-판정) · [운영 프로파일과 지표](docs/guide.ko.md#운영-프로파일과-지표) · [0.10.1 릴리스 노트](docs/release-0.10.1.md#한국어)
+Spring Shadow 0.10.2는 과부하에서 오래 기다려 기한 안에 끝나기 어려운 후보를 건너뛰고, 끝낼 수 있는 비교에 워커를 씁니다. 적응형 표집은 짧은 버스트에서 비율을 유지하고, 비율을 지정하지 않아도 부하에 맞춰 조절합니다. [적응형 표집](docs/guide.ko.md#적응형-표집과-전환-준비-판정) · [운영 프로파일과 지표](docs/guide.ko.md#운영-프로파일과-지표) · [0.10.2 릴리스 노트](docs/release-0.10.2.md#한국어)
 
 ## 5분 안에 첫 비교
 
-JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. 아래 예제는 Maven Central에 공개된 0.10.1 Starter로 실행할 수 있습니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.10.1`을 사용하세요. [Maven Central 0.10.1](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.10.1)
+JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. 아래 예제는 Maven Central에 공개된 0.10.2 Starter로 실행할 수 있습니다. 현재 체크아웃을 시험하려면 [소스에서 빌드](#로컬-소스에서-빌드하기)한 뒤 `local.shadow:shadow-spring-boot-starter:0.10.2`를 사용하세요. [Maven Central 0.10.2](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter/0.10.2)
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.10.1</version>
+    <version>0.10.2</version>
 </dependency>
 ```
 
@@ -56,7 +56,7 @@ public class Pricing {
 
 ## 설치
 
-Spring Shadow 0.10.1의 최소 요구 사항은 Spring Boot 3(Starter)와 JDK 17입니다. Maven Central에 공개된 0.2.0은 macOS arm64에서 Boot 4.2.0과 OpenJDK 25.0.2로 검증했습니다. Maven 3.9.12와 Gradle 9.9.4로 각각 설치하고 실행했습니다. [0.2.0 JDK 25 공개본 검증](docs/guide.ko.md#jdk-25-공개본-검증) · [지원 환경](docs/guide.ko.md#지원-환경) · [Central 공개본 자동 검증](docs/releasing.md#공개본-소비-앱-검증)
+Spring Shadow 0.10.2의 최소 요구 사항은 Spring Boot 3(Starter)와 JDK 17입니다. Maven Central에 공개된 0.2.0은 macOS arm64에서 Boot 4.2.0과 OpenJDK 25.0.2로 검증했습니다. Maven 3.9.12와 Gradle 9.9.4로 각각 설치하고 실행했습니다. [0.2.0 JDK 25 공개본 검증](docs/guide.ko.md#jdk-25-공개본-검증) · [지원 환경](docs/guide.ko.md#지원-환경) · [Central 공개본 자동 검증](docs/releasing.md#공개본-소비-앱-검증)
 
 아래 전체 예제는 Boot 4.2.0과 JDK 21을 사용합니다. 0.1.3에서 옮길 때는 [업그레이드와 롤백](docs/guide.ko.md#업그레이드와-롤백)을 참고하세요.
 
@@ -66,7 +66,7 @@ Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.10.1</version>
+    <version>0.10.2</version>
 </dependency>
 ```
 
@@ -80,7 +80,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.10.1")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.10.2")
 }
 ```
 
@@ -92,11 +92,11 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.1'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.2'
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.1`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.1/shadow-spring-boot-starter-0.10.1.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.1/shadow-core-0.10.1.pom)
+스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.2`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
 Central 의존성으로 별도 앱을 만들고 첫 요청을 보내려면 [주문 서비스 연결](#주문-서비스-연결)과 [LOCAL 실행](#local)을 따라가세요.
 
@@ -110,13 +110,13 @@ python3 order-rest-sample/scripts/verify-http.py --demo --json
 
 `status=passed`, `stage=complete`, 종료 코드 0이면 예제의 예상 결과와 일치합니다. 배송비 불일치와 TARGET 종료 후 전송 실패를 의도적으로 확인합니다. 에이전트에서는 `$spring-shadow`로 [저장소 스킬](.agents/skills/spring-shadow/SKILL.md)을 호출할 수 있습니다. [실행 결과와 종료 코드](docs/guide.ko.md#한-명령으로-검증하기)
 
-스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 `local.shadow:shadow-spring-boot-starter:0.10.1`을 사용합니다.
+스타터 소스를 수정해 다른 Maven 앱에서 사용하려면 저장소 루트에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행한 뒤 `local.shadow:shadow-spring-boot-starter:0.10.2`를 사용합니다.
 
 저장소에 포함된 REST 예제도 소스 저장소 루트에서 바로 빌드해 실행할 수 있습니다. `127.0.0.1:18841`에서 `{"unitPrice":25000,"quantity":2,"membership":"MEMBER"}` 요청을 받으면 할인과 배송비 판정을 기록합니다. 아래 별도 앱을 띄우기 전에 이 예제를 종료합니다. [기존 예제 코드와 검증](order-rest-sample/README.md) · [예제 소스](order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java) · [일치 주문과 잘못된 요청](docs/guide.ko.md#주문-rest-예제로-확인하기)
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar
+java -jar order-rest-sample/target/order-rest-sample-0.10.2.jar
 ```
 
 ## 주문 서비스 연결
@@ -150,7 +150,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar
         <dependency>
             <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.10.1</version>
+            <version>0.10.2</version>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
@@ -606,7 +606,7 @@ RemoteContract quoteContract() {
 
 Linux에서 전체 Maven 빌드와 테스트, 주문 REST의 LOCAL·별도 JVM REMOTE 흐름(HTTP 200/400, 비교 비활성, TARGET 일시 정지·종료)을 검증합니다. 기존 주문 예제의 비교, 계약, 메서드·빈 바인딩과 검증 예제의 HTML 보고서 및 지표도 확인합니다.
 
-CI의 Maven 빌드는 Google Cloud의 Maven Central 미러를 사용합니다. Central용 JAR를 JDK 17에서 빌드하고 Maven 소비 앱은 Boot 3.0.0·3.5.16과 JDK 17, Boot 4.2.0과 JDK 21에서 검증합니다. 필수 Regression tests 작업에서는 같은 빌드 번들의 JAR를 사용하는 독립 Gradle 앱도 실행하며, Boot 4.2.0과 Gradle 9.9.4에서 JDK 25를 검증합니다. [Gradle 호환표와 재현 방법](docs/guide.ko.md#gradle-ci-검증-재현)
+CI의 Maven 빌드는 Google Cloud의 Maven Central 미러를 사용합니다. Central용 JAR를 JDK 17에서 빌드하고 Maven 소비 앱은 Boot 3.0.0·3.5.16과 JDK 17, Boot 4.2.0과 JDK 21에서 검증합니다. 같은 빌드 번들의 JAR를 사용하는 독립 Gradle 앱도 실행하며, Boot 4.2.0과 Gradle 9.9.4에서 JDK 25를 검증합니다. 회귀 시험은 네 작업으로 나뉘어 동시에 실행되고, 필수 검사인 Regression tests는 네 작업이 모두 성공해야 통과합니다. [Gradle 호환표와 재현 방법](docs/guide.ko.md#gradle-ci-검증-재현)
 
 Boot 4.2.0 리액터 및 예제 검증을 로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
 

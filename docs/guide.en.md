@@ -4,7 +4,7 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.10.1`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.10.1`. [Maven and Gradle coordinates](#install)
+Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.10.2`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.10.2`. [Maven and Gradle coordinates](#install)
 
 Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
 
@@ -35,7 +35,7 @@ Save this as `pom.xml` in the temporary app.
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.10.1</version>
+            <version>0.10.2</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -58,20 +58,20 @@ All three runs print `quote=450`. The default run reports `status=COMPARED`, `mi
 
 - The Starter compares annotated synchronous methods in LOCAL mode when `shadow.enabled` is omitted. Explicit settings such as `shadow.enabled=false`, `shadow.sample-rate=0` and `shadow.final-check.mode=OFF` take precedence. Existing `Shadow.compare` and `@ShadowStep` use their existing `shadow.enabled=true` requirement. Custom `Shadow`, `ValueComparator` and `ReportCollector` Beans take precedence. A custom comparator can supply sanitized details through `ValueComparator.differences`.
 - Use ordinary proxy calls between Spring Beans. Self-invocation bypasses interception. Put `@Shadow(target = "newCalculate")` on a public, non-static, non-final method with a synchronous result and provide a distinct, compatible public candidate on the same Bean with identical parameter types. For an interface-based proxy, expose both methods on the interface. Use an explicit `operation` matching the configured LOCAL contract ID if you use a contract. A missing or invalid target produces an `Invalid @Shadow configuration` message identifying the method and the remedy.
-- Pass immutable input and return immutable results. Keep candidates free of database access, external calls, messages, writes and other side effects. Both calculations use the same argument objects. The candidate runs asynchronously and can run outside request-thread context.
+- Pass immutable input and return immutable results. Keep candidates free of database access, external calls, messages, writes and other side effects. If a candidate has to query a database, first apply the [settings that keep connections free](#when-a-candidate-queries-a-database). Both calculations use the same argument objects. The candidate runs asynchronously and can run outside request-thread context.
 - The default comparator keeps the existing deep-equality verdict. For a mismatched final result with the same Java record type, `ReportCollector.Detailed` and the default collector show changed scalar component paths and changes to or from `null`. Nested records are supported to four components. The scan visits at most 64 fields and emits up to eight paths. Other return shapes still produce the ordinary verdict.
 - Values are withheld by default. Set `shadow.differences.value-paths[0]=totalCents` to allow previews for that exact path across compared records. Allow only fields safe to log in every applicable operation. Supported previews are primitive wrappers, strings, enum names and null. Each preview is single-line and at most 80 UTF-16 code units. Remove an allowlist entry to withhold its value again.
 - A rejected `shadow.sample-rate` must be between 0 and 1. Use a positive duration such as `250ms` for `shadow.timeout` and positive worker and queue sizes. Provide exact identifiers such as `totals.shippingCents` for `shadow.differences.value-paths`. To debug a candidate failure, test the candidate directly with the same immutable input in a test environment.
 
 ## Install
 
-Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Add the `0.10.1` dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
+Use JDK 17 or later and a Spring Boot version from the compatibility matrix below. The complete README example uses Boot 4.2.0 on JDK 21. Add the `0.10.2` dependency below inside `<dependencies>` in `pom.xml`. Maven 3.9 or later uses Central by default.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.10.1</version>
+    <version>0.10.2</version>
 </dependency>
 ```
 
@@ -85,7 +85,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.10.1")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.10.2")
 }
 ```
 
@@ -97,27 +97,27 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.1'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.2'
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.10.1` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.1/shadow-spring-boot-starter-0.10.1.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.1/shadow-core-0.10.1.pom)
+The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.10.2` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
 For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.10.1`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+Align the source-built Starter and Core at `0.10.2`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
 
-0.10.1 keeps the public API, setting keys, wire formats and storage formats of 0.10.0 and 0.9.1. Do not use 0.10.0 when a candidate's median run time is above about 88% of `shadow.timeout`, because it skips them even with a free worker. Compared with 0.9.1, candidate execution under overload and adaptive sampling without rates behave differently, so read the [0.10.0 migration notes](release-0.10.0.md#english) and the [0.10.1 notes](release-0.10.1.md#english). To roll back to 0.9.1, align both libraries at `0.9.1` and recheck LOCAL and REMOTE. To roll back to 0.9.0, align both libraries at `0.9.0` and rerun the same checks. Instances on 0.9.0 leave their Redis lease to expire at shutdown. To roll back to 0.8.0, restore both libraries and the previous operations and readiness settings, then rerun LOCAL and REMOTE checks and assess a fresh distributed window.
+0.10.2 keeps the public API, setting keys, wire formats and storage formats of 0.10.1, 0.10.0 and 0.9.1. Upgrade from 0.10.0 and 0.10.1, which can skip candidates that would finish in time. Compared with 0.9.1, candidate execution under overload and adaptive sampling without rates behave differently, so read the [0.10.0 migration notes](release-0.10.0.md#english) and the [0.10.2 notes](release-0.10.2.md#english). To roll back to 0.9.1, align both libraries at `0.9.1` and recheck LOCAL and REMOTE. To roll back to 0.9.0, align both libraries at `0.9.0` and rerun the same checks. Instances on 0.9.0 leave their Redis lease to expire at shutdown. To roll back to 0.8.0, restore both libraries and the previous operations and readiness settings, then rerun LOCAL and REMOTE checks and assess a fresh distributed window.
 
-Update the Maven or Gradle Starter dependency to `0.10.1`. If you also declare Core explicitly, use `0.10.1` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
+Update the Maven or Gradle Starter dependency to `0.10.2`. If you also declare Core explicitly, use `0.10.2` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
 To roll back from 0.2.3, restore 0.2.2 for both dependencies and rerun your LOCAL and REMOTE checks. For a rollback to 0.1.3, restore the previous runtime and configuration together. Central 0.1.3 requires Java 21 and was verified with Boot 4.2.0. If you migrated to Java 17 or Boot 3, restore the previous stack before running 0.1.3. For a rolling upgrade or rollback with external HTTP replay, follow [the peer compatibility checks below](#upgrade-and-rollback-across-replay-peers).
 
 ## Compatibility
 
-Spring Shadow 0.10.1 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
+Spring Shadow 0.10.2 targets Java 17 in both `shadow-core` and `shadow-spring-boot-starter`. Core works without Spring. The starter compiles against Boot 3.0.13. A Maven app using the Boot 3.0.0 BOM also passed the consumer checks. The repository samples default to Boot 4.2.0.
 
 | Spring Boot | Tested JDK | Isolated consumer |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ The table includes earlier local checks with Maven 3.9.12 and Gradle 8.14.3. CI 
 
 Each Gradle CI run verifies the distribution SHA-256 before unpacking it, then packages an independent order REST app using the staged Starter and its transitive Core. The verifier checks both nested JARs byte for byte, checks the packaged and running Boot and JDK versions, and checks original HTTP responses, LOCAL matches and mismatches, disabled Shadow, and REMOTE between separate JVMs on the same pair. The JDK 21 run also checks that a wrong Boot expectation and a JDK 17 process are detected. Mixed-version REMOTE runs separately with Maven-built apps.
 
-Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.10.1` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
+Use your application's Spring Boot Maven parent/BOM or Gradle dependency management. For source testing, run `mvn -pl shadow-spring-boot-starter -am install` with JDK 17 or later and select `local.shadow:shadow-spring-boot-starter:0.10.2` in your application. A Gradle app can resolve the source build through `mavenLocal { content { includeGroup("local.shadow") } }`. If the app manages dependencies with native Gradle, keep `implementation(platform("org.springframework.boot:spring-boot-dependencies:<your-boot-version>"))` alongside the starter dependency.
 
 The table lists tested combinations, including earlier source-build checks. Java 16 and earlier and Spring Boot 2 are unsupported. Other JDK, Boot, and build-tool combinations are outside the verified matrix.
 
@@ -258,7 +258,7 @@ From the source checkout root, build the bundled REST sample with the local modu
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar
+java -jar order-rest-sample/target/order-rest-sample-0.10.2.jar
 ```
 
 Run these requests one at a time from another terminal and wait for each report before sending the next request. The existing rule gives members a 10% discount on the item subtotal and waives the 3,000 KRW shipping charge once the subtotal before discount reaches 50,000 KRW. The example intentionally makes the candidate apply that threshold after the discount.
@@ -284,7 +284,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED` means comparison finished. Read `final` and `steps` for the verdicts. The order of `quote-served` and `quote-shadow` messages depends on scheduling. Stop the app with Ctrl+C and restart it with this command to receive the same original amount without a comparison report. Stop it again before running REMOTE.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.10.2.jar --shadow.enabled=false
 ```
 
 [Controller](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [Pricing code](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [Profiles and bean registration](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -308,7 +308,7 @@ This shell command uses the JAR built earlier. It waits for TARGET before starti
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.10.1.jar
+  jar=order-rest-sample/target/order-rest-sample-0.10.2.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -414,7 +414,7 @@ The validation app includes an [adaptive profile](../validation-sample/src/main/
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.10.1.jar \
+java -jar validation-sample/target/validation-sample-0.10.2.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # Run from a second terminal after the app starts.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -515,6 +515,33 @@ Record these values during the pilot.
 
 Do not apply the result of one service to another. With different candidate run times and arrival patterns, the same settings can give a very different rate of valid comparisons.
 
+### When a candidate queries a database
+
+**Original requests can fail if a LOCAL candidate shares their connection pool.** `shadow.timeout` only ends the comparison. A connection taken by a candidate returns to the pool when its query ends. If candidates hold every connection, originals wait for one and then fail.
+
+Apply one of these.
+
+- **Separate pool:** create a `DataSource` that only candidates use.
+- **Fewer workers:** if the pool is shared, keep `shadow.workers` below the pool size minus the connections that originals use at their busiest.
+
+The default of two workers is not safe in every service. If originals normally use most of the pool, the two connections held by candidates can exhaust it. Each time you raise the sampling rate, check how many connections are in use and how many callers wait (`hikaricp.connections.active` and `hikaricp.connections.pending` with HikariCP).
+
+These results are for LOCAL in the published 0.10.1, with four PostgreSQL connections, 100 requests per second, 100% sampling and a connection timeout of one second. For each row, all 36,000 original responses were checked on three GitHub Linux machines. The p95 increase comes from alternating with the same application without Shadow on the same machine.
+
+| Pool | Workers | Time a candidate holds a connection | Original errors | Original p95 increase |
+| --- | --- | --- | --- | --- |
+| Separate, 4 connections | 4 | 1.5 s | 0 | 0.1 ms |
+| Shared | 2 | 1.5 s | 0 | 0.2 ms |
+| Shared | 3 | 1.5 s | 0 | 0.2 ms |
+| Shared (unsafe) | 4 | 1.5 s | 17,762 (49%) | 1,386 ms |
+| Shared (unsafe) | 4 | 1.5 s, stopped by PostgreSQL after 250 ms | 19 | 501 ms |
+| Shared (unsafe) | 4 | 0.1 s | 0 | 189 ms |
+| Shared (unsafe), adaptive sampling | 4 | 0.1 s | 0 | 75 ms |
+
+A statement timeout or adaptive sampling alone did not protect the originals. Connections came back earlier, but waiting candidates took them again.
+
+Originals used less than one connection on average in this test. It does not cover originals that use many connections, the CPU and disk load of candidate queries on the database server, or other databases and pools. A separate pool does not reduce the load on the database server. [First measurements](https://github.com/youdozi/spring-shadow/actions/runs/51495128032) · [1.5-second measurements](https://github.com/youdozi/spring-shadow/actions/runs/51519838881) · [Measurements of each remedy](https://github.com/youdozi/spring-shadow/actions/runs/51526297843)
+
 ## HTML and Grafana
 
 Enable `shadow.html-report.enabled=true` on LOCAL or REMOTE SOURCE. Set `shadow.html-report.final-mode` and `shadow.html-report.steps.<id>` to match the active comparison policies. The policy `shadow.final-check.mode` defaults to `VALUE` and the report's `final-mode` to `BOTH`, so with both defaults the report lacks time samples and never passes. Set `final-mode: VALUE` if you compare only values. Choose `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, and `minimum-final-p95-improvement-percent` for your operation. In administrative code, inject `HtmlReportObserver` and `Shadow`, wait until `shadow.outstandingReportCount() == 0`, then publish to an existing writable directory on a filesystem that supports atomic file replacement.
@@ -596,6 +623,8 @@ The starter accepts one REMOTE credential on each peer. Use identical `shadow.ta
 
 For a non-loopback TARGET listener set `shadow.target.bind-address`, `shadow.target.port` and `shadow.target.tls=true`. Supply the server key and certificate through the JVM's default JSSE context. SOURCE uses `shadow.target.url=https://<target>:<port>/_shadow/v1/compare` and its JVM trust store, with hostname verification. The URL cannot carry user info, a query or a fragment. The Compose helper generates a short-lived certificate for the hostname `target` and a random key in dedicated local volumes. Use the deployment's own trust material for other environments.
 
+The `HttpServer` of JDK 17 and 21 sends the headers and body of a response separately, and on Linux the body can arrive about 40 ms later ([JDK-6968351](https://bugs.openjdk.org/browse/JDK-6968351)). Since 0.10.2, TARGET sets the system property `sun.net.httpserver.nodelay` to `true` when it starts and logs one line. It does not do so on JDK 23 or later. The JDK has no setting for a single server, so **this also applies to other JDK `HttpServer`s in the same JVM.** Start the JVM with `-Dsun.net.httpserver.nodelay=false` if you do not want it. A value you set yourself is never changed. The JDK reads the property once, when it creates the first `HttpServer`. If other code in the app creates one before TARGET does, the setting has no effect and Shadow cannot detect it, so start the JVM with `-Dsun.net.httpserver.nodelay=true`.
+
 For a preflight, enable `shadow.remote-connection-preparation=true` on both peers. SOURCE's `RemoteSource.connectionPreparation()` reports the authenticated HEAD probe status and attempt count. For `AUTHENTICATION_FAILED`, verify the configured credential type and value on each peer without printing either value. For `INCOMPATIBLE`, verify TARGET supports the probe and has it enabled. For `FAILED` or `TIMED_OUT`, check hostname, port, reachability and trust. A successful probe confirms connectivity and credential acceptance. Exercise a synthetic operation to check matching contracts and actual comparison.
 
 The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local/shadow/boot/CandidateProtectionTest.java) runs LOCAL and REMOTE candidate paths with an H2 file, a loopback payment stub and an in-memory message sink. For each boundary, exactly one AS-IS action reaches the resource. A guarded candidate attempt reports `CANDIDATE_SIDE_EFFECT_BLOCKED` even when business code catches the boundary exception. Guards cover configured adapters on the candidate thread. Arbitrary code can use unwrapped clients, filesystem APIs, caches, or application-created threads. Give REMOTE candidates isolated credentials, databases and network access where code can produce effects.
@@ -605,7 +634,7 @@ The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local
 | Setting | Default and behavior |
 | --- | --- |
 | `shadow.sample-rate` | 1.0. When a call supplies a probability through `Shadow.Sampling`, Shadow draws once at the lower of the two rates. Zero always skips. |
-| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. When a LOCAL candidate has waited so long that its usual run time (the median of recent runs plus up to an eighth) no longer fits, it is counted as `TIMED_OUT` without running if another candidate needs the worker, or if no recent run was fast enough for the time left. A candidate that did not wait runs, unless every recent run of the operation outlived the timeout and others are waiting. Candidates may therefore run less often while they queue. This does not apply to REMOTE or to operations behind a circuit breaker. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 250ms, 2, 32, and 1024. The REST sample uses a 2s deadline. A LOCAL candidate that waited and is unlikely to finish in the time left can be counted as `TIMED_OUT` without running. This looks at the operation's recent runs that met the timeout and how many of them would have finished in the time left. If none would, the candidate is skipped. If fewer than a quarter would, it is skipped when another candidate that can still finish needs the worker. If fewer than three quarters would, it is skipped when running it would make a waiting candidate miss its deadline. An operation whose recent runs all outlived the timeout also gives way to a candidate that can finish. Candidates may therefore run less often while they queue. This does not apply to REMOTE or to operations behind a circuit breaker. |
 | `shadow.adaptive-sampling.enabled`, `queue-reserve` | Disabled by default, with a reserve of 1. LOCAL and SOURCE skip candidates based on incoming work and available queue space. |
 | `shadow.report-capacity`, `report-drain-timeout` | Default to `max(16, queue-capacity) + 65` and 5s. One dedicated worker delivers reports. An exhausted reservation gives `REPORT_CAPACITY_SKIP`. At its default of 0, `report-capture-capacity` shares reservations. Setting it above 0 allows optional `dynamic-report-allocation`. The in-memory buffer ends with the JVM. |
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | Default to 65,536 bytes and 32,768 UUIDs. TARGET returns 409 for an active UUID or a repeat within 60 seconds of completion and 503 for a new UUID when the registry is full. |

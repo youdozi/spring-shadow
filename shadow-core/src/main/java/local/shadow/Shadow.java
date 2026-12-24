@@ -49,6 +49,8 @@ import local.shadow.Trace.Observation;
 
 public final class Shadow implements AutoCloseable {
     private static final long REPORT_STOP_GRACE_NANOS = TimeUnit.MILLISECONDS.toNanos(250);
+    /** Bounds the work under the gate when many candidates wait. */
+    private static final int MAX_WAITING_CHECKED = 32;
 
     @FunctionalInterface
     public interface Operation<I, O, E extends Exception> {
@@ -2019,7 +2021,7 @@ public final class Shadow implements AutoCloseable {
                     return;
                 }
                 if (skipsLateWork() && runTimes.skip(operation, clock.getAsLong(), elapsed, timeoutNanos,
-                        this::othersNeedThisWorker)) {
+                        this::otherCandidates)) {
                     finish(this, timeout(this), false);
                     return;
                 }
@@ -2060,15 +2062,30 @@ public final class Shadow implements AutoCloseable {
             }
         }
 
-        /** Counts jobs instead of the executor queue, which a free worker may not have emptied yet. */
-        private boolean othersNeedThisWorker() {
-            int waiting = 0;
+        /** Reads the jobs instead of the executor queue, which a free worker may not have emptied yet. */
+        private CandidateRunTimes.Load otherCandidates() {
+            long now = clock.getAsLong();
+            List<CandidateRunTimes.Running> running = new ArrayList<>();
+            List<CandidateRunTimes.Waiting> waiting = new ArrayList<>();
+            // LOCAL candidates start in order, so the running ones come first.
             for (Job job : pending) {
-                if (job != this && !job.async && job.queueNanos == null) {
-                    waiting++;
+                if (job == this || job.async) {
+                    continue;
+                }
+                long elapsed = now - job.submittedAt;
+                if (job.queueNanos != null) {
+                    running.add(new CandidateRunTimes.Running(job.operation, elapsed - job.queueNanos,
+                            timeoutNanos - elapsed));
+                } else {
+                    waiting.add(new CandidateRunTimes.Waiting(job.operation, elapsed));
+                    if (waiting.size() == MAX_WAITING_CHECKED) {
+                        break;
+                    }
                 }
             }
-            return waiting >= settings.workers() - busyWorkers;
+            // A candidate that timed out but has not returned still holds its worker.
+            int stuck = busyWorkers - running.size();
+            return new CandidateRunTimes.Load(settings.workers() - stuck, running, waiting);
         }
 
         final void settle(Report report) {

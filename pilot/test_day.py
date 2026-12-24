@@ -22,14 +22,14 @@ class JudgeTest(unittest.TestCase):
 
     def test_too_few_pairs_never_pass(self):
         self.assertEqual((0, 1), tuple(map(len, self.judged(rounds(11, 0)))))
-        self.assertEqual((0, 1), tuple(map(len, self.judged(rounds(30, 0) + rounds(7, 0, rate=180, start=30)))))
+        self.assertEqual((0, 1), tuple(map(len, self.judged(rounds(30, 0) + rounds(11, 0, rate=180, start=30)))))
         self.assertEqual((0, 2), tuple(map(len, self.judged([]))))
 
     def test_too_few_pairs_still_fail(self):
         self.assertEqual(2, len(self.judged(rounds(3, 6))[0]))
 
     def test_a_rise_during_the_peak_is_not_hidden_by_quiet_rounds(self):
-        violations, incomplete = self.judged(rounds(30, 0) + rounds(10, 9, rate=180, start=30))
+        violations, incomplete = self.judged(rounds(30, 0) + rounds(12, 9, rate=180, start=30))
         self.assertEqual((1, 0), (len(violations), len(incomplete)))
         self.assertIn("busiest", violations[0])
 

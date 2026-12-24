@@ -262,7 +262,7 @@ class Lab:
 # The owner's release criterion: with recommended settings, the p95 of originals may rise by this much at most.
 P95_LIMIT_MS = 5
 # A verdict needs this many pairs. Two copies without Spring Shadow show how far a median strays with fewer: see README.
-MIN_PAIRS, MIN_BUSIEST_PAIRS = 12, 8
+MIN_PAIRS = 12
 
 
 def p95_increase(pairs):

@@ -4,7 +4,7 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.10.1`을 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.10.1`입니다. [Maven과 Gradle 의존성](#설치)
+Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.10.2`를 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.10.2`입니다. [Maven과 Gradle 의존성](#설치)
 
 체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
 
@@ -35,7 +35,7 @@ cd "$app"
         <dependency>
             <groupId>local.shadow</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
-            <version>0.10.1</version>
+            <version>0.10.2</version>
         </dependency>
     </dependencies>
     <build><plugins><plugin>
@@ -58,20 +58,20 @@ java -jar target/shadow-annotation-1.jar --shadow.enabled=false
 
 - `shadow.enabled`를 생략하면 LOCAL에서 애너테이션으로 지정한 동기 메서드를 비교합니다. `shadow.enabled=false`, `shadow.sample-rate=0`, `shadow.final-check.mode=OFF`처럼 명시한 설정이 우선합니다. 기존 `Shadow.compare`와 `@ShadowStep`에는 종전과 같이 `shadow.enabled=true`가 필요합니다. 사용자가 선언한 `Shadow`, `ValueComparator`, `ReportCollector` 빈이 우선하며, 사용자 비교기는 `ValueComparator.differences`에서 노출 가능한 상세 정보를 제공할 수 있습니다.
 - 다른 Spring 빈에서 프록시를 거쳐 메서드를 호출하세요. 같은 빈 안에서 직접 호출하면 비교가 시작되지 않습니다. 동기 값을 반환하는 public 인스턴스 메서드에 `@Shadow(target = "newCalculate")`를 붙이고, 같은 빈에 인자 타입이 같고 반환 타입이 호환되는 별도의 public 후보 메서드를 둡니다. 두 메서드는 final이면 안 됩니다. 인터페이스 프록시에서는 두 메서드를 인터페이스에 선언합니다. LOCAL 계약을 쓰면 애너테이션의 `operation`을 계약의 작업 ID에 맞춥니다. 대상이 잘못되면 `Invalid @Shadow configuration` 메시지에서 문제 메서드와 수정 방법을 확인할 수 있습니다.
-- 불변 입력과 반환값을 사용하세요. 후보에는 DB 접근, 외부 호출, 메시지 발행, 쓰기 등 부작용을 두지 않습니다. 두 계산은 같은 인자 객체를 사용하며 후보는 요청 스레드 밖에서 비동기로 실행될 수 있습니다.
+- 불변 입력과 반환값을 사용하세요. 후보에는 DB 접근, 외부 호출, 메시지 발행, 쓰기 등 부작용을 두지 않습니다. 후보가 DB를 꼭 조회해야 한다면 [DB 연결 부족을 막는 설정](#후보가-db를-조회할-때)을 먼저 적용하세요. 두 계산은 같은 인자 객체를 사용하며 후보는 요청 스레드 밖에서 비동기로 실행될 수 있습니다.
 - 기본 비교기는 기존 동등성 판정을 유지합니다. 최종값이 서로 다른 같은 Java record 타입이면 `ReportCollector.Detailed`와 기본 로그에 값이 바뀐 스칼라 필드와 `null`로 바뀌거나 `null`에서 값이 생긴 필드 경로를 표시합니다. 중첩 경로는 네 구성요소까지, 탐색은 최대 64개 필드, 출력은 최대 8개 경로입니다. 다른 반환 타입에는 기존 비교 판정이 표시됩니다.
 - 기본 로그는 필드 값을 숨깁니다. `shadow.differences.value-paths[0]=totalCents`는 비교하는 모든 record에서 해당 경로의 값 표시를 허용합니다. 적용되는 모든 작업에서 기록해도 되는 필드만 지정하세요. 기본형 래퍼, 문자열, enum 이름, null을 한 줄에 최대 UTF-16 코드 단위 80개로 표시합니다. 다시 숨기려면 허용 목록에서 해당 경로를 제거합니다.
 - `shadow.sample-rate`는 0~1로 설정합니다. `shadow.timeout`은 `250ms`와 같은 양의 기간을 쓰고 작업자 수와 큐 크기는 양의 정수로 설정하세요. `shadow.differences.value-paths`에는 `totals.shippingCents` 같은 정확한 경로를 지정합니다. 후보 실행에 실패하면 테스트 환경에서 같은 불변 입력으로 후보 메서드를 직접 실행해 확인하세요.
 
 ## 설치
 
-JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 `0.10.1` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
+JDK 17 이상과 아래 지원 표의 Spring Boot 버전을 사용하세요. README의 전체 예제는 JDK 21에서 Boot 4.2.0을 사용합니다. Maven 3.9 이상이라면 `pom.xml`의 `<dependencies>` 안에 `0.10.2` 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
 ```xml
 <dependency>
     <groupId>io.github.youdozi</groupId>
     <artifactId>shadow-spring-boot-starter</artifactId>
-    <version>0.10.1</version>
+    <version>0.10.2</version>
 </dependency>
 ```
 
@@ -85,7 +85,7 @@ repositories {
 }
 
 dependencies {
-    implementation("io.github.youdozi:shadow-spring-boot-starter:0.10.1")
+    implementation("io.github.youdozi:shadow-spring-boot-starter:0.10.2")
 }
 ```
 
@@ -97,27 +97,27 @@ repositories {
 }
 
 dependencies {
-    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.1'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.2'
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.1`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.1/shadow-spring-boot-starter-0.10.1.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.1/shadow-core-0.10.1.pom)
+스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.2`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
 Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 연결](../README.md#주문-서비스-연결)과 [LOCAL 실행](../README.md#local)을 따라가세요. 수정한 스타터를 사용하려면 [로컬 소스에서 빌드하기](../README.md#로컬-소스에서-빌드하기)를 참고하세요.
 
 ## 업그레이드와 롤백
 
-이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.10.1`로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.10.2`로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
 
-0.10.1은 0.10.0과 0.9.1의 공개 API, 설정 키, 전송 형식과 저장 형식을 유지합니다. 후보 실행 시간의 중앙값이 `shadow.timeout`의 약 88%를 넘으면 0.10.0을 사용하지 마세요. 워커가 비어 있어도 후보를 건너뜁니다. 과부하에서의 후보 실행과 비율 없는 적응형 표집의 동작은 0.9.1과 다르므로 [0.10.0 이전 안내](release-0.10.0.md#한국어)와 [0.10.1 안내](release-0.10.1.md#한국어)를 확인하세요. 0.9.1로 롤백하려면 두 라이브러리를 `0.9.1`로 맞추고 LOCAL과 REMOTE를 다시 확인하세요. 0.9.0으로 롤백하려면 두 라이브러리를 `0.9.0`으로 맞추고 같은 항목을 다시 확인하세요. 0.9.0 인스턴스는 종료할 때 Redis 임대를 해제하지 않고 만료될 때까지 남겨 둡니다. 0.8.0으로 롤백하려면 두 라이브러리와 기존 운영·준비도 설정을 복원한 뒤 LOCAL과 REMOTE를 재검증하고 새 분산 시간창을 확인하세요.
+0.10.2는 0.10.1, 0.10.0, 0.9.1의 공개 API, 설정 키, 전송 형식과 저장 형식을 유지합니다. 0.10.0과 0.10.1은 제시간에 끝날 후보도 건너뛸 수 있으므로 0.10.2로 올리세요. 과부하에서의 후보 실행과 비율 없는 적응형 표집의 동작은 0.9.1과 다르므로 [0.10.0 이전 안내](release-0.10.0.md#한국어)와 [0.10.2 안내](release-0.10.2.md#한국어)를 확인하세요. 0.9.1로 롤백하려면 두 라이브러리를 `0.9.1`로 맞추고 LOCAL과 REMOTE를 다시 확인하세요. 0.9.0으로 롤백하려면 두 라이브러리를 `0.9.0`으로 맞추고 같은 항목을 다시 확인하세요. 0.9.0 인스턴스는 종료할 때 Redis 임대를 해제하지 않고 만료될 때까지 남겨 둡니다. 0.8.0으로 롤백하려면 두 라이브러리와 기존 운영·준비도 설정을 복원한 뒤 LOCAL과 REMOTE를 재검증하고 새 분산 시간창을 확인하세요.
 
-Maven 또는 Gradle의 Starter 의존성을 `0.10.1`로 올립니다. Core도 직접 선언했다면 두 버전을 `0.10.1`로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
+Maven 또는 Gradle의 Starter 의존성을 `0.10.2`로 올립니다. Core도 직접 선언했다면 두 버전을 `0.10.2`로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
 0.2.3에서 롤백할 때는 두 의존성을 0.2.2로 맞춘 뒤 LOCAL과 REMOTE를 다시 확인하세요. 0.1.3으로 롤백할 때는 이전 실행 환경과 설정도 함께 복원하세요. Central 0.1.3은 Java 21이 필요하며 Boot 4.2.0에서 검증했습니다. Java 17이나 Boot 3으로 옮겼다면 0.1.3을 실행하기 전에 이전 환경을 복원하세요. 외부 HTTP 재생을 쓰면서 순차 업그레이드 또는 롤백을 할 경우 [피어 호환성 검사](#기록재생-피어-업그레이드와-롤백)를 따르세요.
 
 ## 지원 환경
 
-Spring Shadow 0.10.1의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
+Spring Shadow 0.10.2의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17을 대상으로 합니다. Core는 Spring 없이 사용할 수 있습니다. 스타터는 Boot 3.0.13을 기준으로 컴파일합니다. Boot 3.0.0 BOM을 사용한 Maven 앱에서도 소비 검증을 통과했습니다. 저장소 예제의 기본값은 Boot 4.2.0입니다.
 
 | Spring Boot | 검증한 JDK | 격리 소비 앱 |
 | --- | --- | --- |
@@ -132,7 +132,7 @@ Spring Shadow 0.10.1의 `shadow-core`와 `shadow-spring-boot-starter`는 Java 17
 
 각 Gradle CI 실행은 배포본의 SHA-256을 확인한 뒤 압축을 풀고, 현재 빌드의 Starter와 전이 의존성인 Core로 독립 주문 REST 앱을 패키징합니다. 앱에 든 두 JAR를 빌드 산출물과 바이트 단위로 대조하고, 패키징에 기록된 Boot·JDK와 실행 중인 Boot·JVM 버전을 확인합니다. 원본 HTTP 응답, LOCAL 일치·불일치, Shadow 비활성화와 같은 조합의 별도 JVM 간 REMOTE를 확인합니다. JDK 21에서는 잘못된 Boot 기대값과 JDK 17로 실행한 경우도 검출합니다. 버전이 다른 REMOTE 양방향 검증은 Maven으로 빌드한 앱을 사용합니다.
 
-애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.10.1`을 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
+애플리케이션의 Spring Boot Maven 부모 POM·BOM 또는 Gradle 의존성 관리를 사용하세요. 소스를 적용하려면 JDK 17 이상에서 `mvn -pl shadow-spring-boot-starter -am install`을 실행하고 앱에 `local.shadow:shadow-spring-boot-starter:0.10.2`를 추가합니다. Gradle에서는 `mavenLocal { content { includeGroup("local.shadow") } }` 저장소를 추가하면 로컬 빌드를 가져올 수 있습니다. Gradle의 기본 의존성 관리를 사용하는 앱은 스타터와 함께 `implementation(platform("org.springframework.boot:spring-boot-dependencies:<사용 중인 Boot 버전>"))`을 선언합니다.
 
 표에 없는 JDK·Boot·빌드 도구 조합은 검증 범위 밖입니다. Java 16 이하와 Spring Boot 2는 지원하지 않습니다.
 
@@ -258,7 +258,7 @@ ln -s ../../.agents/skills/spring-shadow .gemini/skills/spring-shadow
 
 ```sh
 mvn -pl order-rest-sample -am package
-java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar
+java -jar order-rest-sample/target/order-rest-sample-0.10.2.jar
 ```
 
 다른 터미널에서 아래 요청을 한 건씩 실행하고 로그가 찍힌 뒤 다음 요청을 보내세요. 원본은 회원에게 상품 금액의 10%를 할인하고 할인 전 50,000원부터 배송비 3,000원을 면제합니다. 후보는 할인 후 금액에 면제 기준을 적용하도록 예제에서 의도적으로 작성했습니다.
@@ -284,7 +284,7 @@ curl -sS -i http://127.0.0.1:18841/orders/quote \
 `COMPARED`는 비교를 마쳤다는 뜻입니다. 일치 여부는 `final`과 `steps`에서 확인합니다. `quote-served`와 `quote-shadow`의 순서는 스케줄링에 따라 달라질 수 있습니다. Ctrl+C로 종료하고 아래 명령으로 시작하면 같은 원본 금액을 받으며 비교 로그는 나오지 않습니다. 다시 종료한 뒤 REMOTE로 진행하세요.
 
 ```sh
-java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar --shadow.enabled=false
+java -jar order-rest-sample/target/order-rest-sample-0.10.2.jar --shadow.enabled=false
 ```
 
 [컨트롤러](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderQuoteController.java) · [가격 계산](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderPricing.java) · [프로필과 빈 등록](../order-rest-sample/src/main/java/local/shadow/orderrest/OrderRestApplication.java)
@@ -308,7 +308,7 @@ java -jar order-rest-sample/target/order-rest-sample-0.10.1.jar --shadow.enabled
 ```sh
 (
   set -e
-  jar=order-rest-sample/target/order-rest-sample-0.10.1.jar
+  jar=order-rest-sample/target/order-rest-sample-0.10.2.jar
   SHADOW_TARGET_TOKEN=$(openssl rand -hex 32)
   export SHADOW_TARGET_TOKEN
   target_log=$(mktemp)
@@ -414,7 +414,7 @@ CI에는 동일한 실행에서 생성한 신뢰할 수 있는 리포트를 넘�
 ```sh
 mvn -pl validation-sample -am package
 mkdir -p /tmp/shadow-readiness
-java -jar validation-sample/target/validation-sample-0.10.1.jar \
+java -jar validation-sample/target/validation-sample-0.10.2.jar \
   --spring.profiles.active=adaptive --sample.output=/tmp/shadow-readiness
 # 앱이 시작되면 다른 터미널에서 실행합니다.
 curl -fsS -X POST http://127.0.0.1:8080/sample/run
@@ -515,6 +515,33 @@ curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 
 서비스 하나의 결과를 다른 서비스에 그대로 적용하지 마세요. 후보 실행 시간과 요청이 몰리는 방식이 다르면 같은 설정에서도 유효 비교율이 크게 달라집니다.
 
+### 후보가 DB를 조회할 때
+
+**LOCAL 후보가 원본과 같은 연결 풀을 쓰면 원본 요청이 실패할 수 있습니다.** `shadow.timeout`은 비교를 끝낼 뿐이고, 후보가 잡은 DB 연결은 조회가 끝나야 풀로 돌아갑니다. 후보가 연결을 모두 차지하면 원본은 연결을 기다리다 오류를 냅니다.
+
+둘 중 하나를 적용하세요.
+
+- **별도 풀:** 후보에만 쓰는 `DataSource`를 따로 만듭니다.
+- **워커 수 제한:** 풀을 공유한다면 `shadow.workers`를 풀 크기에서 원본이 가장 바쁠 때 쓰는 연결 수를 뺀 값보다 작게 둡니다.
+
+기본값인 워커 2개도 안전하다고 단정할 수 없습니다. 원본이 평소에 연결을 많이 쓰면 후보가 잡은 2개 때문에 부족해질 수 있습니다. 표집률을 올릴 때마다 풀의 사용 중인 연결 수와 대기 수(HikariCP라면 `hikaricp.connections.active`, `hikaricp.connections.pending`)를 확인하세요.
+
+공개된 0.10.1의 LOCAL로 측정한 결과입니다. PostgreSQL 연결 4개, 초당 100건, 표집 100%, 연결 대기 제한 1초이며 조건마다 GitHub의 Linux 서버 3대에서 원본 응답 36,000건을 모두 확인했습니다. p95 증가는 같은 서버에서 Shadow 없는 앱과 번갈아 재서 구했습니다.
+
+| 풀 | 워커 | 후보가 연결을 잡는 시간 | 원본 오류 | 원본 p95 증가 |
+| --- | --- | --- | --- | --- |
+| 별도 4개 | 4 | 1.5초 | 0건 | 0.1ms |
+| 공유 | 2 | 1.5초 | 0건 | 0.2ms |
+| 공유 | 3 | 1.5초 | 0건 | 0.2ms |
+| 공유 (위험) | 4 | 1.5초 | 17,762건(49%) | 1,386ms |
+| 공유 (위험) | 4 | 1.5초, PostgreSQL이 250ms에 중단 | 19건 | 501ms |
+| 공유 (위험) | 4 | 0.1초 | 0건 | 189ms |
+| 공유 (위험), 적응형 표집 | 4 | 0.1초 | 0건 | 75ms |
+
+DB의 조회 시간 제한이나 적응형 표집만으로는 원본을 지키지 못했습니다. 연결이 일찍 돌아와도 대기하던 후보가 다시 차지하기 때문입니다.
+
+이 시험에서 원본이 쓴 연결은 평균 1개 미만이었습니다. 원본이 연결을 많이 쓰는 경우, 후보 조회가 DB 서버의 CPU나 디스크에 주는 부담, 다른 DB와 연결 풀은 확인하지 않았습니다. 별도 풀을 써도 DB 서버의 부담은 줄지 않습니다. [기본 측정](https://github.com/youdozi/spring-shadow/actions/runs/51495128032) · [1.5초 측정](https://github.com/youdozi/spring-shadow/actions/runs/51519838881) · [대책별 측정](https://github.com/youdozi/spring-shadow/actions/runs/51526297843)
+
 ## HTML과 Grafana
 
 LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞춥니다. 정책인 `shadow.final-check.mode`의 기본값은 `VALUE`이고 리포트의 `final-mode` 기본값은 `BOTH`입니다. 둘 다 기본값이면 시간 표본이 없어 통과할 수 없으므로, 값만 비교한다면 `final-mode: VALUE`로 설정하세요. `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
@@ -596,6 +623,8 @@ python3 distributed-sample/verify.py --fault-demo
 
 TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address`와 `shadow.target.port`, `shadow.target.tls=true`를 설정합니다. JVM 기본 JSSE 컨텍스트에 서버 키와 인증서를 설정하세요. SOURCE는 `shadow.target.url=https://<target>:<port>/_shadow/v1/compare`와 JVM 신뢰 저장소를 사용해 인증서와 호스트 이름을 확인합니다. URL은 사용자 정보, 쿼리, fragment를 허용하지 않습니다. Compose는 `target` 이름의 단기 인증서와 임의 API Key를 전용 로컬 볼륨에 생성합니다. 다른 배포 환경에서는 해당 환경의 인증서와 신뢰 저장소를 사용하세요.
 
+JDK 17과 21의 `HttpServer`는 응답 헤더와 본문을 따로 보내며, Linux에서는 본문이 약 40ms 늦어질 수 있습니다([JDK-6968351](https://bugs.openjdk.org/browse/JDK-6968351)). 0.10.2부터 TARGET은 시작할 때 시스템 속성 `sun.net.httpserver.nodelay`를 `true`로 설정하고 로그를 한 줄 남깁니다. JDK 23 이상에서는 설정하지 않습니다. 서버별로 켜는 방법이 없어 **같은 JVM의 다른 JDK `HttpServer`에도 적용됩니다.** 원하지 않으면 JVM을 `-Dsun.net.httpserver.nodelay=false`로 시작하세요. 직접 지정한 값은 바꾸지 않습니다. JDK는 첫 `HttpServer`를 만들 때 이 값을 한 번만 읽습니다. 앱의 다른 코드가 TARGET보다 먼저 `HttpServer`를 만들면 효과가 없고 Shadow가 이를 알아낼 수도 없으니, JVM을 `-Dsun.net.httpserver.nodelay=true`로 시작하세요.
+
 양쪽에 `shadow.remote-connection-preparation=true`를 설정하면 SOURCE의 `RemoteSource.connectionPreparation()`에서 인증된 HEAD 연결의 결과와 시도 횟수를 볼 수 있습니다. `AUTHENTICATION_FAILED`면 자격 증명을 출력하지 않고 설정 종류와 값이 일치하는지 확인하세요. `INCOMPATIBLE`이면 TARGET에서 기능 지원과 설정을 확인하고, `FAILED`나 `TIMED_OUT`이면 호스트명·포트·연결·인증서 신뢰를 점검합니다. 연결이 성공하면 합성 요청을 보내 양쪽 계약과 실제 비교도 확인하세요.
 
 [격리 보호 테스트](../shadow-spring-boot-starter/src/test/java/local/shadow/boot/CandidateProtectionTest.java)는 H2 파일, 루프백 결제 스텁, 메모리 메시지 수신처로 LOCAL·REMOTE 후보 실행을 확인합니다. 각 자원에는 AS-IS 동작 한 건만 도달합니다. 업무 코드가 보호 예외를 잡아도 시도는 `CANDIDATE_SIDE_EFFECT_BLOCKED`로 보고됩니다. 후보 스레드에서 보호 어댑터를 사용하는 호출이 적용 범위입니다. 래핑하지 않은 클라이언트, 파일·캐시 접근, 업무 코드가 만든 스레드는 별도 격리가 필요합니다. 쓰기가 가능한 REMOTE 후보에는 전용 자격 증명, 격리된 데이터베이스와 네트워크 접근 범위를 적용하세요.
@@ -605,7 +634,7 @@ TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address
 | 설정 | 기본값과 확인할 점 |
 | --- | --- |
 | `shadow.sample-rate` | 1.0. 요청별 `Shadow.Sampling` 확률을 주면 두 값 중 작은 확률로 한 번 추첨합니다. 0은 생략합니다. |
-| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. LOCAL 후보가 오래 기다려 평소 실행 시간(최근 중앙값에 최대 1/8을 더한 값)이 남은 기한에 들어가지 않으면, 다른 후보에 워커가 필요하거나 최근 실행 중 남은 시간 안에 끝날 만큼 빠른 것이 없을 때 실행하지 않고 `TIMED_OUT`으로 집계합니다. 기다리지 않은 후보는 실행합니다. 다만 그 업무의 최근 실행이 모두 기한을 넘겼고 다른 후보가 기다리면 건너뜁니다. 그래서 후보가 큐에 쌓이면 실행 횟수가 줄 수 있습니다. 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다. |
+| `shadow.timeout`, `workers`, `queue-capacity`, `max-measured-steps` | 각각 250ms, 2, 32, 1024. REST 예제의 기한은 2s입니다. 기다린 LOCAL 후보가 남은 시간 안에 끝나기 어려우면 실행하지 않고 `TIMED_OUT`으로 집계할 수 있습니다. 그 업무의 최근 실행 중 기한을 지킨 것을 기준으로, 남은 시간 안에 끝났을 실행이 하나도 없으면 건너뜁니다. 1/4보다 적으면 아직 끝날 수 있는 다른 후보에 워커가 필요할 때, 3/4보다 적으면 이 후보를 실행하느라 기다리는 후보가 기한을 놓칠 때 건너뜁니다. 최근 실행이 모두 기한을 넘긴 업무도 끝날 수 있는 다른 후보에 자리를 내줍니다. 그래서 후보가 큐에 쌓이면 실행 횟수가 줄 수 있습니다. 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다. |
 | `shadow.adaptive-sampling.enabled`, `queue-reserve` | 기본 false, 대기 여유 1. LOCAL·SOURCE에서 유입과 큐 상태에 따라 후보를 생략합니다. |
 | `shadow.report-capacity`, `report-drain-timeout` | 기본 `max(16, queue-capacity) + 65`, 5s. 보고는 전용 워커 하나가 전달합니다. 예약 부족은 `REPORT_CAPACITY_SKIP`입니다. `report-capture-capacity` 기본 0은 예약을 공유하며, 별도 양수 용량을 설정하면 `dynamic-report-allocation`을 선택할 수 있습니다. 메모리 버퍼는 JVM 종료 후 남지 않습니다. |
 | `shadow.max-payload-bytes`, `shadow.target.replay-capacity` | 기본 65,536바이트, 32,768 UUID. TARGET은 실행 중이거나 완료 후 60초 이내에 같은 UUID를 409로 거부하고, 한도가 차면 새 요청에 503을 반환합니다. |

@@ -143,7 +143,7 @@ class VerifyReleaseBaselineTest(unittest.TestCase):
         for coverage, expected in ((0.66, False), (0.64, False), (0.62, True)):
             runs = {"baseline": make_run(fixed_overload_coverage=0.66),
                     "candidate": make_run(fixed_overload_coverage=coverage)}
-            _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.10.0")
+            _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.10.1")
             self.assertEqual(failed, expected)
             _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.9.1")
             self.assertTrue(failed)

@@ -11,7 +11,7 @@
 ### 0.10.1의 동작
 
 - 기다리지 않은 후보는 실행합니다. 다만 그 업무의 최근 실행이 모두 기한을 넘겼고 다른 후보가 워커를 기다리면 건너뜁니다.
-- 오래 기다려 평소 실행 시간이 남은 기한에 들어가지 않는 후보는, 다른 후보에 워커가 필요할 때 건너뜁니다. 기한 안에 끝난 최근 실행이 있어도 남은 시간 안에 끝날 만큼 빠른 것이 하나도 없으면, 다른 후보가 없어도 건너뜁니다.
+- 오래 기다린 후보는 평소 실행 시간(최근 실행의 중앙값)에 최대 1/8을 더한 값이 남은 기한보다 길고 다른 후보에 워커가 필요하면 건너뜁니다. 이 여유 때문에 실제로는 제시간에 끝날 후보도 건너뛸 수 있습니다. 아래 알려진 한계를 확인하세요. 기한 안에 끝난 최근 실행이 있어도 남은 시간 안에 끝날 만큼 빠른 것이 하나도 없으면, 다른 후보가 없어도 건너뜁니다.
 - 계속 건너뛰는 업무도 `shadow.timeout`마다 한 번은 실행합니다. 실행이 끝나 기한 안에 들어오면 회복합니다.
 - 건너뛴 후보는 0.10.0처럼 `TIMED_OUT`으로 집계하고 리포트의 `candidateStarted`는 false입니다. 후보가 큐에 쌓이면 실행 횟수가 줄 수 있으므로 실행 횟수에 기대지 마세요.
 - 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다.
@@ -37,7 +37,24 @@ GitHub의 Linux 러너에서 공개된 0.9.1, 0.10.0과 0.10.1을 비교한 유�
 
 ### 알려진 한계
 
-기한이 100ms로 짧고 버스트가 처리량을 넘으면 적응형의 유효 비교율은 여전히 0.9.1보다 낮습니다. 이 버전은 적응형 비율 조절을 바꾸지 않았습니다. 0.10.0에서 나빠진 8개 조건을 다시 쟀고 7개가 여전히 낮았습니다. 초당 120건, 30초 실행 3회의 평균입니다.
+**워커가 충분한 버스트에서도 제시간에 끝날 후보를 건너뛸 수 있습니다.** 후보가 한꺼번에 들어와 일부가 앞 후보를 기다린 뒤 시작할 때 생깁니다. 워커마다 두 개씩 이어서 처리하면 실행 시간이 `shadow.timeout`의 약 47~50%일 때입니다. 항상 기한을 넘기는 업무나 곧 다른 워커가 맡을 짧은 업무가 함께 기다려도 자리를 내줍니다. 건너뛴 후보는 `TIMED_OUT`으로 집계되며 원본 응답은 바뀌지 않습니다. [0.10.2](release-0.10.2.md#한국어)에서 고쳤습니다.
+
+공개된 Core JAR로 잰 고정 표집의 유효 비교율(0.9.1 → 0.10.0 → 0.10.1)입니다. 기한 250ms, 큐 32이며 후보는 `Thread.sleep`으로 기다립니다. 항상 기한을 넘기는 업무는 비율에서 뺐습니다.
+
+| 조건 | macOS, 후보 115ms(3건은 116ms) | Linux, 후보 120ms |
+| --- | --- | --- |
+| 4건 동시, 500ms마다, 워커 2 | 99.0% → 51.6% → 77.3% | 100% → 50.0% → 93.2% |
+| 4건 동시, 1초마다, 워커 2 | 98.4% → 56.8% → 76.0% | 100% → 50.0% → 92.9% |
+| 8건 동시, 500ms마다, 워커 4 | 99.0% → 51.0% → 67.3% | 100% → 50.0% → 80.3% |
+| 3건 동시, 700ms마다, 워커 2 | 98.6% → 66.7% → 98.6% | 100% → 66.7% → 100% |
+| 위 3건과 항상 기한을 넘기는 400ms 업무 1건 | 99.0% → 66.7% → 70.0% | 100% → 66.7% → 93.3% |
+| 위 3건과 10ms 업무 1건 | 98.1% → 66.7% → 71.5% | 100% → 66.7% → 92.6% |
+
+macOS는 다른 작업이 함께 돌던 Apple Silicon Mac, JDK 17에서 48초씩 한 번, Linux는 GitHub의 Ubuntu 24.04 러너, JDK 17에서 50초씩 네 번 쟀습니다([51489053070](https://github.com/youdozi/spring-shadow/actions/runs/51489053070)). Linux에서 후보가 115ms와 116ms이면 세 버전 모두 99.8% 이상이었습니다. 같은 실행의 macOS 러너 결과는 타이머 오차가 커서 쓰지 않았습니다.
+
+우회하려면 한꺼번에 들어오는 후보가 기다리지 않도록 `shadow.workers`를 늘리거나, 후보를 더 기다려도 되면 `shadow.timeout`을 늘리세요. 고정 표집으로 위 조건의 워커를 후보 수만큼 늘리거나 기한을 300ms로 늘리면 100%였습니다. 0.10.2로 올릴 수 없고 둘 다 어려우면 `0.9.1`로 되돌릴 수 있습니다. 다만 0.9.1은 과부하에서 고정 표집의 비교가 거의 끝나지 않습니다.
+
+**짧은 기한의 적응형 표집:** 기한이 100ms로 짧고 버스트가 처리량을 넘으면 적응형의 유효 비교율은 여전히 0.9.1보다 낮습니다. 이 버전은 적응형 비율 조절을 바꾸지 않았습니다. 0.10.0에서 나빠진 8개 조건을 다시 쟀고 7개가 여전히 낮았습니다. 초당 120건, 30초 실행 3회의 평균입니다.
 
 | 버스트 | 후보 | 적응형 0.9.1 | 적응형 0.10.1 |
 | --- | --- | --- | --- |
@@ -70,7 +87,7 @@ This version fixes 0.10.0 skipping LOCAL candidates even with a free worker. The
 ### How 0.10.1 behaves
 
 - A candidate that did not wait runs. The one exception is an operation whose recent runs all exceeded the deadline, which is skipped while another candidate waits for a worker.
-- A candidate that waited so long that its usual run time no longer fits is skipped when another candidate needs the worker. If recent runs met the deadline but none was fast enough for the time left, it is skipped even when no other candidate waits.
+- A candidate that waited is skipped when its usual run time (the median of recent runs) plus up to an eighth no longer fits and another candidate needs the worker. Because of that margin, a candidate that would have finished in time can also be skipped. See the known limits below. If recent runs met the deadline but none was fast enough for the time left, it is skipped even when no other candidate waits.
 - An operation that is always skipped still runs once per `shadow.timeout`, and recovers when a run finishes in time.
 - As in 0.10.0, a skipped candidate counts as `TIMED_OUT` and its report has `candidateStarted` set to false. Candidates may run less often when they queue up, so do not rely on the number of runs.
 - REMOTE and operations behind a circuit breaker are unaffected.
@@ -96,7 +113,24 @@ Four conditions where only some candidates exceed or nearly fill the deadline we
 
 ### Known limits
 
-With a deadline as short as 100 ms and bursts beyond capacity, adaptive sampling still completes fewer valid comparisons than 0.9.1. This version does not change how the adaptive rate is set. We measured the eight conditions that were worse in 0.10.0 again, and seven are still lower. Each value is the mean of three 30-second runs at 120 calls per second.
+**Candidates that would finish in time can be skipped in bursts the workers could handle.** This happens when candidates arrive together and some start only after waiting for an earlier one. With two candidates in a row per worker, it affects run times of about 47–50% of `shadow.timeout`. A candidate also gives way to an operation that always exceeds the deadline, or to a short one that another worker is about to take. A skipped candidate counts as `TIMED_OUT`. Original responses are not affected. Fixed in [0.10.2](release-0.10.2.md#english).
+
+These are valid-comparison rates of the published Core JARs with fixed sampling (0.9.1 → 0.10.0 → 0.10.1), a 250 ms deadline and a queue of 32. Candidates wait with `Thread.sleep`. The operation that always exceeds the deadline is left out of the rates.
+
+| Conditions | macOS, 115 ms candidates (116 ms for three) | Linux, 120 ms candidates |
+| --- | --- | --- |
+| 4 at once every 500 ms, 2 workers | 99.0% → 51.6% → 77.3% | 100% → 50.0% → 93.2% |
+| 4 at once every second, 2 workers | 98.4% → 56.8% → 76.0% | 100% → 50.0% → 92.9% |
+| 8 at once every 500 ms, 4 workers | 99.0% → 51.0% → 67.3% | 100% → 50.0% → 80.3% |
+| 3 at once every 700 ms, 2 workers | 98.6% → 66.7% → 98.6% | 100% → 66.7% → 100% |
+| Those 3 plus a 400 ms operation that always exceeds the deadline | 99.0% → 66.7% → 70.0% | 100% → 66.7% → 93.3% |
+| Those 3 plus a 10 ms operation | 98.1% → 66.7% → 71.5% | 100% → 66.7% → 92.6% |
+
+macOS is one 48-second run on an Apple Silicon Mac that was busy with other work, on JDK 17. Linux is the mean of four 50-second runs on GitHub's Ubuntu 24.04 runners, also on JDK 17 ([51489053070](https://github.com/youdozi/spring-shadow/actions/runs/51489053070)). On Linux, all three versions stayed at 99.8% or higher with 115 and 116 ms candidates. We did not use that run's macOS runners because their timers are too coarse.
+
+To work around this, raise `shadow.workers` so that candidates arriving together do not wait, or raise `shadow.timeout` if candidates may take longer. With fixed sampling, giving each candidate in the burst its own worker, or a 300 ms deadline, brought these conditions to 100%. If neither is possible and you cannot upgrade to 0.10.2, you can return to `0.9.1`, where fixed sampling completes almost no comparisons under overload.
+
+**Adaptive sampling with a short deadline:** With a deadline as short as 100 ms and bursts beyond capacity, adaptive sampling still completes fewer valid comparisons than 0.9.1. This version does not change how the adaptive rate is set. We measured the eight conditions that were worse in 0.10.0 again, and seven are still lower. Each value is the mean of three 30-second runs at 120 calls per second.
 
 | Burst | Candidate | Adaptive 0.9.1 | Adaptive 0.10.1 |
 | --- | --- | --- | --- |

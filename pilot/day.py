@@ -8,7 +8,7 @@ import subprocess
 import time
 from urllib.error import HTTPError
 
-from harness import MIN_BUSIEST_PAIRS, MIN_PAIRS, OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, bad, growth, http, leaking, metrics, p95_increase, total
+from harness import MIN_PAIRS, OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, bad, growth, http, leaking, metrics, p95_increase, total
 from scenarios import ADAPTIVE, LOCAL, REMOTE, candidate
 
 OPERATIONS = "summary,total,quote"
@@ -100,7 +100,8 @@ class Day:
     def traffic(self, phase, share):
         """Rounds of traffic: most to LOCAL, less to REMOTE, and a part to the application without Spring Shadow."""
         end = time.monotonic() + self.seconds * share
-        unit = min(20, max(3, self.seconds * share / 24))
+        # Short enough for about 16 rounds of a peak in the judged phases of a full day.
+        unit = min(12, max(3, self.seconds * share / 24))
         readings = {"shadow": [], "source": [], "control": []}
         while time.monotonic() < end:
             pairs = [((self.local, 6, None), (self.control, 2, self.local)),
@@ -238,11 +239,11 @@ def judge(found):
     """A rise above the limit is a violation, however few pairs show it. Too few pairs are never a pass."""
     violations, incomplete = [], []
     for app, parts in found.items():
-        for (name, part), needed in zip(parts.items(), (MIN_PAIRS, MIN_BUSIEST_PAIRS)):
+        for name, part in parts.items():
             if part["ms"] is not None and part["ms"] > P95_LIMIT_MS:
                 violations.append(f"{app} raises the original p95 by more than {P95_LIMIT_MS} ms ({name} rounds): {part}")
-            elif part["pairs"] < needed:
-                incomplete.append(f"{app} has too few pairs to judge the p95 ({name} rounds, {needed} needed): {part}")
+            elif part["pairs"] < MIN_PAIRS:
+                incomplete.append(f"{app} has too few pairs to judge the p95 ({name} rounds, {MIN_PAIRS} needed): {part}")
     return violations, incomplete
 
 
