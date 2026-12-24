@@ -2,6 +2,8 @@ name: Pilot verification
 
 # Checks a published Spring Shadow version against the same application without it. Never part of the required CI.
 on:
+  push:
+    branches: [verify/1.0-run]
   workflow_dispatch:
     inputs:
       mode:
