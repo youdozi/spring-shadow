@@ -27,6 +27,45 @@
 - 건너뛴 후보는 `TIMED_OUT`으로 집계하고 리포트의 `candidateStarted`는 false입니다. 실행 횟수에 기대지 마세요.
 - 차단기를 둔 업무와 REMOTE에는 적용하지 않습니다.
 
+### 측정 결과
+
+GitHub의 Linux 러너에서 공개된 0.9.1, 0.10.1과 0.10.2 후보를 같은 부하로 비교한 고정 표집의 유효 비교율입니다([51492527048](https://github.com/youdozi/spring-shadow/actions/runs/51492527048)). 큐는 32이고 후보는 정한 시간만큼 `Thread.sleep`으로 기다립니다. 40초 실행 8회의 평균입니다.
+
+| 기한, 워커 | 후보 | 0.9.1 → 0.10.1 → 0.10.2 |
+| --- | --- | --- |
+| 250ms, 2 | 120ms 4건을 500ms마다 | 100% → 91.1% → 100% |
+| 250ms, 4 | 120ms 8건을 500ms마다 | 100% → 75.6% → 100% |
+| 250ms, 2 | 120ms 3건과 항상 기한을 넘기는 1건을 700ms마다 | 100% → 90.4% → 99.9% |
+| 250ms, 2 | 120ms 3건과 10ms 1건을 700ms마다 | 100% → 89.4% → 100% |
+| 100ms, 4 | 47ms 9건을 139ms마다 (8건까지만 가능) | 88.9% → 64.5% → 88.9% |
+| 250ms, 4 | 120ms 10건을 309ms마다 (8건까지만 가능) | 80.0% → 56.8% → 80.0% |
+| 250ms, 2 | 과부하: 230ms를 100ms마다 1건 | 0.5% → 66.8% → 66.8% |
+| 250ms, 2 | 과부하: 100ms를 45ms마다 1건 | 3.4% → 90.2% → 90.2% |
+| 250ms, 2 | 과부하: 50~150ms를 40ms마다 1건 | 36.7% → 70.7% → 72.4% |
+| 100ms, 8 | 과부하: 70ms(56%)와 45ms(44%) 4건을 24ms마다 | 44.4% → 77.7% → **73.6%** |
+
+모든 후보가 제시간에 끝날 수 있는 고정 표집 344개 결과에서 0.10.2는 0.9.1보다 최대 0.21%포인트 낮았습니다. 0.10.1은 17개에서 1%포인트 넘게, 최대 30.78%포인트 낮았습니다. 재현 명령은 [측정 안내](../scripts/measure-skipped-candidates.md)에 있습니다.
+
+### 알려진 한계
+
+- **0.10.1보다 낮은 과부하 조건이 있습니다.** 실행 시간이 두 가지로 섞인 표의 마지막 조건은 4.1%포인트 낮습니다. 0.9.1보다는 높습니다.
+- **워커가 감당하지 못하는 부하에서는 모든 후보를 끝낼 수 없습니다.** 어떤 후보를 살릴지는 최근 실행 시간으로 추정하므로 최선의 선택이 아닐 수 있습니다.
+- 기다리는 후보는 앞에서부터 32개까지만 살펴봅니다.
+
+**짧은 기한의 적응형 표집:** 적응형 비율 조절은 바꾸지 않았습니다. 버스트가 처리량을 넘으면 적응형의 유효 비교율은 여전히 0.9.1보다 낮습니다. 0.10.1과 비교한 버스트 조건에서는 뚜렷하게 나빠진 것이 없었습니다. 기한 100ms, 워커 2, 초당 120건, 30초 실행 12회의 평균입니다([51494862471](https://github.com/youdozi/spring-shadow/actions/runs/51494862471)).
+
+| 버스트 | 후보 | 적응형 0.9.1 | 적응형 0.10.2 |
+| --- | --- | --- | --- |
+| 24 | 10ms | 61.88% | 58.40% |
+| 24 | 20ms | 27.91% | 23.39% |
+| 12 | 30ms | 36.42% | 27.58% |
+| 24 | 30ms | 17.08% | 15.59% |
+| 12 | 40ms | 21.82% | 18.01% |
+| 24 | 평균 10ms(4ms와 34ms) | 51.16% | 40.82% |
+| 24 | 평균 20ms(8ms와 68ms) | 24.07% | 17.16% |
+
+버스트와 함께 들어오는 짧은 업무도 적응형에서는 0.9.1보다 덜 비교될 수 있습니다. 기한 250ms에서 120ms 후보 3건과 10ms 업무 1건이 750ms마다 들어오면 10ms 업무의 유효 비교율은 21.6%에서 7.2%로 낮아집니다. 0.10.1은 8.8%입니다. 유효 비교를 가장 많이 얻는 것이 목적이면 고정 표집을 사용하세요.
+
 ### 설치와 롤백
 
 Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.2`를 사용합니다. Core를 직접 선언했다면 `io.github.youdozi:shadow-core:0.10.2`로 맞추세요. 0.9.1에서 바로 올린다면 [0.10.0 안내](release-0.10.0.md#한국어)의 이전할 때 확인할 것도 읽으세요. 롤백할 때는 0.10.0이나 0.10.1 대신 `0.9.1`로 두 라이브러리를 함께 되돌리고 LOCAL과 REMOTE를 다시 확인하세요. 0.9.1은 0.10.2가 FILE과 Redis에 저장한 기록을 읽을 수 있습니다. 단, 0.9.1이 거부하는 `@Shadow` 기본 작업 ID를 쓴 경우는 제외합니다.
@@ -59,6 +98,45 @@ Skipping only helps when it saves another candidate. When a candidate that waite
 - An operation that is always skipped still runs once per `shadow.timeout`, and recovers when a run finishes in time.
 - A skipped candidate counts as `TIMED_OUT` and its report has `candidateStarted` set to false. Do not rely on the number of runs.
 - REMOTE and operations behind a circuit breaker are unaffected.
+
+### Measurements
+
+Share of valid comparisons with fixed sampling on GitHub Linux runners, for published 0.9.1, published 0.10.1 and the 0.10.2 candidate under the same load ([51492527048](https://github.com/youdozi/spring-shadow/actions/runs/51492527048)). The queue holds 32 and candidates wait in `Thread.sleep`. Means of eight 40-second runs.
+
+| Deadline, workers | Candidates | 0.9.1 → 0.10.1 → 0.10.2 |
+| --- | --- | --- |
+| 250 ms, 2 | four of 120 ms every 500 ms | 100% → 91.1% → 100% |
+| 250 ms, 4 | eight of 120 ms every 500 ms | 100% → 75.6% → 100% |
+| 250 ms, 2 | three of 120 ms and one that never finishes in time, every 700 ms | 100% → 90.4% → 99.9% |
+| 250 ms, 2 | three of 120 ms and one of 10 ms, every 700 ms | 100% → 89.4% → 100% |
+| 100 ms, 4 | nine of 47 ms every 139 ms (only eight fit) | 88.9% → 64.5% → 88.9% |
+| 250 ms, 4 | ten of 120 ms every 309 ms (only eight fit) | 80.0% → 56.8% → 80.0% |
+| 250 ms, 2 | overload: 230 ms, one every 100 ms | 0.5% → 66.8% → 66.8% |
+| 250 ms, 2 | overload: 100 ms, one every 45 ms | 3.4% → 90.2% → 90.2% |
+| 250 ms, 2 | overload: 50 to 150 ms, one every 40 ms | 36.7% → 70.7% → 72.4% |
+| 100 ms, 8 | overload: 70 ms (56%) and 45 ms (44%), four every 24 ms | 44.4% → 77.7% → **73.6%** |
+
+Across the 344 fixed-sampling results where every candidate can finish in time, 0.10.2 is at most 0.21 points below 0.9.1. 0.10.1 was more than 1 point below in 17 of them, and up to 30.78. The [measurement guide](../scripts/measure-skipped-candidates.md) has the commands.
+
+### Known limits
+
+- **Some overload conditions complete fewer comparisons than in 0.10.1.** The last row, which mixes two run times, is 4.1 points lower. It is still above 0.9.1.
+- **Load beyond what the workers can handle cannot complete every candidate.** Which ones to save is estimated from recent run times, so the choice may not be the best one.
+- Only the first 32 waiting candidates are considered.
+
+**Adaptive sampling with short deadlines:** the adaptive rate control is unchanged. When bursts exceed capacity, adaptive sampling still completes fewer valid comparisons than 0.9.1. None of the burst conditions compared with 0.10.1 got clearly worse. 100 ms deadline, two workers, 120 calls per second, means of twelve 30-second runs ([51494862471](https://github.com/youdozi/spring-shadow/actions/runs/51494862471)).
+
+| Burst | Candidate | Adaptive 0.9.1 | Adaptive 0.10.2 |
+| --- | --- | --- | --- |
+| 24 | 10 ms | 61.88% | 58.40% |
+| 24 | 20 ms | 27.91% | 23.39% |
+| 12 | 30 ms | 36.42% | 27.58% |
+| 24 | 30 ms | 17.08% | 15.59% |
+| 12 | 40 ms | 21.82% | 18.01% |
+| 24 | 10 ms on average (4 ms and 34 ms) | 51.16% | 40.82% |
+| 24 | 20 ms on average (8 ms and 68 ms) | 24.07% | 17.16% |
+
+A short operation that arrives with a burst can also complete fewer comparisons than in 0.9.1 with adaptive sampling. With a 250 ms deadline, three 120 ms candidates and one 10 ms operation every 750 ms, the 10 ms operation drops from 21.6% to 7.2%. 0.10.1 completes 8.8%. Use fixed sampling to get as many valid comparisons as possible.
 
 ### Install and roll back
 
