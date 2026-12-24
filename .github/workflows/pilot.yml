@@ -52,6 +52,8 @@ env:
   PILOT_ROLLBACK: ${{ inputs.rollback || '0.9.1' }}
   PILOT_MINUTES: ${{ inputs.minutes || '300' }}
   PILOT_WINDOW: ${{ inputs.window || '30' }}
+  # Whether the day counts in the 14-day trial. The same condition as KIND in the record job.
+  PILOT_TRIAL: ${{ github.event_name == 'schedule' || inputs.trial && inputs.candidate == '' }}
 
 concurrency:
   # Days with the same window share a history and wait for each other. A rehearsal with short windows does not wait.
@@ -163,7 +165,19 @@ jobs:
           case "$PILOT_MODE" in
             selftest) $PILOT selftest ;;
             measure) $PILOT measure $SCENARIOS ;;
-            day) $PILOT day --plan "$PILOT_PLAN" --minutes "$PILOT_MINUTES" --window "$PILOT_WINDOW" --state "$RUNNER_TEMP/state" ;;
+            day)
+              code=0
+              $PILOT day --plan "$PILOT_PLAN" --minutes "$PILOT_MINUTES" --window "$PILOT_WINDOW" --state "$RUNNER_TEMP/state" || code=$?
+              # A rehearsal that reached a verdict did its job. The ledger keeps the verdict. Everything else fails the run.
+              if [[ "$code" != 0 && "$PILOT_TRIAL" == false ]]; then
+                verdict=$(jq -r .status "$RUNNER_TEMP/pilot/day.json") || exit "$code"
+                if [[ "$verdict" == FAIL || "$verdict" == INCOMPLETE ]]; then
+                  echo "::warning::This rehearsal ended as $verdict. It does not count in the trial."
+                  echo "This rehearsal ended as **$verdict**. It does not count in the trial." >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+              fi
+              exit "$code" ;;
           esac
 
       - name: Keep the history for the next day
