@@ -54,7 +54,8 @@ env:
   PILOT_WINDOW: ${{ inputs.window || '30' }}
 
 concurrency:
-  group: pilot-${{ inputs.mode || 'day' }}${{ inputs.mode == 'measure' && inputs.version || '' }}
+  # Days with the same window share a history and wait for each other. A rehearsal with short windows does not wait.
+  group: pilot-${{ inputs.mode || 'day' }}-${{ inputs.mode == 'measure' && inputs.version || inputs.mode != 'selftest' && (inputs.window || '30') || '' }}
   cancel-in-progress: false
 
 jobs:

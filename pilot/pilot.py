@@ -10,7 +10,7 @@ import sys
 
 from day import day
 from harness import MIN_PAIRS, OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, Lab, bad, http, leaking, p95_increase
-from scenarios import REMOTE, SCENARIOS
+from scenarios import LOCAL, REMOTE, SCENARIOS
 
 RATE = 100
 
@@ -44,6 +44,11 @@ def selftest(lab, jars):
         readings.append(app.memory())
         lab.block(app, 5, RATE)
     results["leak"] = {"readings": readings, "reported": leaking(readings), "caught": {"heap", "threads"} <= set(leaking(readings))}
+    app.stop()
+    app = lab.start("shadow", jars["shadow"], *LOCAL, "--pilot.candidate.mismatch-every=10", "--pilot.flip-every=50")
+    record = lab.block(app, 10, RATE)["shadow"]
+    results["verdict"] = {"injected": record["verdicts_made"] // 50, "reported": record["verdicts_wrong"], "mismatches": record["mismatches"],
+                          "caught": record["verdicts_wrong"] == record["verdicts_made"] // 50 > 0 and record["verdicts_invented"] == 0}
     app.stop()
     before = lab.saved_quotes()
     lab.sql("insert into saved_quote select * from saved_quote limit 1")

@@ -53,6 +53,7 @@ def status(entries, today, version=None):
             listed.append({"date": current.isoformat(), "status": verdict, "streak": streak,
                            "run": entry["run"] if entry else None, "history": entry.get("history") if entry else None,
                            "p95": entry.get("p95_increase_ms") if entry else None,
+                           "comparisons": entry.get("comparisons") if entry else None,
                            "harness": entry.get("harness") if entry else None})
             current += timedelta(days=1)
     return {"version": version, "days": listed, "streak": streak, "passed": sum(d["status"] == "PASS" for d in listed),
@@ -69,6 +70,18 @@ def page(found):
         rise = ", ".join(f"{app} {part['all']['ms']:+.1f} ({part['busiest']['ms']:+.1f})"
                          for app, part in (day["p95"] or {}).items() if part["all"]["ms"] is not None) or "-"
         lines.append(f"| {day['date']} | {day['status']} | {day['streak']} | {rise} | {day['history'] or '-'} | {run} |")
+    compared = [(day["date"], app, version, c) for day in found["days"] for app, versions in (day["comparisons"] or {}).items()
+                for version, c in versions.items()]
+    if compared:
+        lines += ["", "## Comparisons", "", "Recorded only. They do not decide a day.", "",
+                  "| Date | Mode | Version | Valid | TIMED_OUT | of these not started | Match / mismatch | Wrong verdicts |",
+                  "| --- | --- | --- | --- | --- | --- | --- | --- |"]
+        for date_, app, version, c in compared:
+            started = "-" if c["not_started_percent_of_timed_out"] is None else f"{c['not_started_percent_of_timed_out']}%"
+            lines.append(f"| {date_} | {'LOCAL' if app == 'shadow' else 'REMOTE'} | {'tested' if version == 'shadow' else 'rollback'} | "
+                         f"{c['valid_percent']}% | {c['timed_out_percent']}% | {started} | {c['matches']} / {c['mismatches']} | "
+                         f"{c['wrong_verdicts'] + c['invented_verdicts']} |")
+        lines += ["", "In REMOTE, `not started` means that the source did not begin to send. Whether the candidate of the target ran is unknown."]
     harness = {day["harness"] for day in found["days"] if day["harness"]}
     if len(harness) > 1:
         lines += ["", "The test application or tool changed during this trial. Review whether the days are comparable."]
@@ -98,7 +111,8 @@ def main():
         entries.append({"kind": args.kind, "date": args.date, "version": args.version, "run": args.run, "harness": args.harness,
                         "status": result["status"], "minutes": result["minutes"], "plan": result.get("plan"),
                         "history": carried(result["history"]), "responses": result.get("responses"),
-                        "latency": result.get("latency"), "p95_increase_ms": result.get("p95_increase_ms"), "violations": result["violations"][:5],
+                        "latency": result.get("latency"), "p95_increase_ms": result.get("p95_increase_ms"),
+                        "comparisons": result.get("comparisons"), "violations": result["violations"][:5],
                         "incomplete": result["incomplete"][:5]})
         with book.open("a") as stream:
             stream.write(json.dumps(entries[-1]) + "\n")

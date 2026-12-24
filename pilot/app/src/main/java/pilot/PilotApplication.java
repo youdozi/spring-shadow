@@ -37,7 +37,10 @@ public class PilotApplication {
     Operations operations(Originals originals, Candidates candidates, Shadow shadow, ObjectProvider<RemoteSource> remote) {
         RemoteSource source = remote.getIfAvailable();
         RemoteSource.Calculation<Integer, Long, RuntimeException> remoteTotal = source == null ? null
-                : source.register(TOTAL, id -> Map.of("customer", id.longValue()), (id, trace) -> originals.total(id));
+                : source.register(TOTAL, id -> {
+                    Verdicts.customer(id);
+                    return Map.of("customer", id.longValue());
+                }, (id, trace) -> originals.total(id));
         return new Operations() {
             @Override
             public Summary summary(int customer) {

@@ -76,6 +76,7 @@ public class Candidates implements AutoCloseable {
     }
 
     private Summary load(int customer) {
+        Verdicts.customer(customer);
         burden(customer);
         String sql = """
                 select c.tier, r.id, r.placed_on::text as day, sum(l.quantity::bigint * l.unit_cents) as cents
@@ -100,6 +101,7 @@ public class Candidates implements AutoCloseable {
 
     /** Computes only. The original alone writes. */
     public long quote(Quote quote) {
+        Verdicts.customer(null);
         if (settings.dbMillis() > 0) {
             database(() -> {
                 burden(1);
