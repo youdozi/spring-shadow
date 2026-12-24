@@ -10,7 +10,7 @@ on:
         default: selftest
       version:
         description: Published version under test
-        default: 0.10.1
+        default: 0.10.2
       candidate:
         description: Commit of an unpublished candidate to test instead of version. Never counts in the trial.
         default: ''
@@ -54,7 +54,7 @@ env:
   PILOT_WINDOW: ${{ inputs.window || '30' }}
 
 concurrency:
-  group: pilot-${{ inputs.mode || 'day' }}
+  group: pilot-${{ inputs.mode || 'day' }}${{ inputs.mode == 'measure' && inputs.version || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -190,13 +190,13 @@ jobs:
     if: inputs.mode == 'measure'
     name: Measure (${{ matrix.scenarios }}, ${{ matrix.repeat }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 90
+    timeout-minutes: 150
     permissions:
       contents: read
     strategy:
       fail-fast: false
-      # Leaves runners free for the required CI and the release checks.
-      max-parallel: 2
+      # Leaves runners free for the required CI.
+      max-parallel: 6
       matrix:
         scenarios: ${{ fromJSON(inputs.scenarios || '[]') }}
         repeat: ${{ fromJSON(inputs.repeats || '[]') }}

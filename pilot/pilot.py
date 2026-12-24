@@ -57,6 +57,9 @@ def measure(lab, jars, name, pairs, seconds):
     about, both, shadow, traffic = SCENARIOS[name]
     control = lab.start("control", jars["control"], *both)
     lab.golden(control)
+    # The reference requests warmed up this JVM. A new one starts as cold as the application beside it.
+    control.stop()
+    control = lab.start("control", jars["control"], *both)
     target = None
     if shadow is None:
         tested = lab.start("control-b", jars["control"], *both)
@@ -75,7 +78,7 @@ def measure(lab, jars, name, pairs, seconds):
     if "burst" in traffic:
         options["burst"] = traffic["burst"]
     for app in (control, tested, control, tested):
-        lab.block(app, 15, rate, **options)
+        lab.block(app, 20, max(rate, RATE), **options)
     if traffic.get("fault") == "freeze":
         target.process.send_signal(signal.SIGSTOP)
     elif traffic.get("fault") == "kill":
