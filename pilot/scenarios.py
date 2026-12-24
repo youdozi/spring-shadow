@@ -39,6 +39,10 @@ SCENARIOS = {
     "cpu-2-1pct": ("the same with 2 workers, 1% sampled", [], LOCAL + BURN + ["--shadow.sample-rate=0.01"], {}),
     "cpu-2-adaptive": ("the same with 2 workers, adaptive", [], LOCAL + BURN + ADAPTIVE, {}),
     "remote": ("REMOTE, every request, fast target", [], REMOTE, {"target": []}),
+    # The JDK server of the target sends headers and body in two writes. Without this JVM option, Linux may hold the second
+    # one back until the client acknowledges the first, which takes 40 ms.
+    "remote-nodelay": ("the same, target JVM with sun.net.httpserver.nodelay=true", [], REMOTE,
+                       {"target": [], "target_jvm": "-Dsun.net.httpserver.nodelay=true"}),
     "remote-slow": ("target needs 200 ms per comparison", [], REMOTE, {"target": candidate(db_millis=200)}),
     "remote-slow-async": ("the same, remote-async-http and circuit breaker", [],
                           REMOTE + ["--shadow.remote-async-http=true", "--shadow.circuit-breaker.enabled=true"],

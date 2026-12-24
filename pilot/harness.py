@@ -231,6 +231,8 @@ class Lab:
                 "lost_reports": int(delta("shadow_collection_lost_total")),
                 "matches": int(delta("shadow_checks_total", scope="final", axis="value", verdict="MATCH")),
                 "mismatches": int(delta("shadow_checks_total", scope="final", axis="value", verdict="MISMATCH")),
+                "remote_seconds": round(delta("shadow_remote_http_seconds_sum"), 3),
+                "remote_answers": int(delta("shadow_remote_http_seconds_count")),
                 "outcomes": {dict(labels)["status"]: int(value - before.get((name, labels), 0))
                              for (name, labels), value in after.items()
                              if name == "shadow_outcomes_total" and value != before.get((name, labels), 0)}}
