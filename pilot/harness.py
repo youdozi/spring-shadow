@@ -63,6 +63,22 @@ def waits(before, after, caller):
                           - total(before, name + "_count", caller=caller, result="failed"))}
 
 
+def cores():
+    """Busy and total ticks of each core since boot."""
+    found = {}
+    for line in Path("/proc/stat").read_text().splitlines():
+        name, *ticks = line.split()
+        if re.fullmatch(r"cpu\d+", name):
+            ticks = [int(tick) for tick in ticks[:8]]
+            found[name[3:]] = (sum(ticks) - ticks[3] - ticks[4], sum(ticks))
+    return found
+
+
+def cpu_seconds(process):
+    fields = Path(f"/proc/{process.pid}/stat").read_text().rsplit(")", 1)[1].split()
+    return (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+
+
 class Driver:
     def __init__(self, java, log):
         self.log = log.open("w")
@@ -195,7 +211,7 @@ class Lab:
 
     def block(self, app, seconds, rate, **options):
         """Sends one stretch of traffic to one application and returns everything measured meanwhile."""
-        before = metrics(app.port)
+        before, (cores_before, used_before) = metrics(app.port), self.usage()
         done, peaks = Event(), {"heap": 0, "threads": 0, "pending": 0, "queue": 0}
 
         def watch():
@@ -221,6 +237,7 @@ class Lab:
         record = {"app": app.name, "seconds": seconds, "rate": rate, **answer, "peaks": peaks}
         if "stop_pid" in options:
             return record
+        cores_after, used_after = self.usage()
         time.sleep(.3)
         after = metrics(app.port)
         delta = lambda name, **tags: total(after, name, **tags) - total(before, name, **tags)
@@ -231,6 +248,13 @@ class Lab:
         count = delta("pilot_candidate_database_seconds_count")
         record["candidate_database"] = {"count": int(count), "mean_ms": round(
             1000 * delta("pilot_candidate_database_seconds_sum") / count, 1) if count else None}
+        # How long an original kept a connection, on average. Only in REMOTE and without Spring Shadow, no candidate shares this pool.
+        held = delta("hikaricp_connections_usage_seconds_count", pool="HikariPool-1")
+        record["connection_use_mean_ms"] = round(
+            1000 * delta("hikaricp_connections_usage_seconds_sum", pool="HikariPool-1") / held, 3) if held else None
+        record["busy_by_core"] = {core: round((busy - cores_before[core][0]) / max(1, whole - cores_before[core][1]), 3)
+                                  for core, (busy, whole) in cores_after.items()}
+        record["cores_used_by"] = {name: round((value - used_before[name]) / seconds, 3) for name, value in used_after.items()}
         record["cpu_cores"] = round(delta("process_cpu_time_ns_total") / 1e9 / seconds, 3)
         if any(name == "shadow_outcomes_total" for name, _ in after):
             record["shadow"] = {
@@ -255,6 +279,13 @@ class Lab:
                              for (name, labels), value in after.items()
                              if name == "shadow_outcomes_total" and value != before.get((name, labels), 0)}}
         return record
+
+    def usage(self):
+        """Who used the machine. Tells a slow original from slow databases and a slow driver."""
+        target = next((app for app in reversed(self.apps) if app.name == "target" and app.process.poll() is None), None)
+        database = subprocess.check_output(["docker", "exec", "pilot-postgres", "cat", "/sys/fs/cgroup/cpu.stat"], text=True)
+        return cores(), {"driver": cpu_seconds(self.driver.process), "target": cpu_seconds(target.process) if target else 0,
+                         "postgres": int(re.search(r"usage_usec (\d+)", database)[1]) / 1e6}
 
     def saved_quotes(self):
         rows, ids = map(int, self.sql("select count(*), count(distinct request_id) from saved_quote").split("|"))

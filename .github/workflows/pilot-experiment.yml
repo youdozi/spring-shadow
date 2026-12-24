@@ -20,9 +20,13 @@ jobs:
     continue-on-error: true
     strategy:
       fail-fast: false
-      max-parallel: 6
+      max-parallel: 12
       matrix:
-        scenarios: [cause-r cause-r-apart cause-r-plain, cause-r-fast cause-r-wait cause-r-apart-fast]
+        scenarios:
+          - plan-3-remote plan-3-remote-1 cause-3-plain
+          - plan-8-remote plan-8-remote-1 cause-8-plain
+          - plan-12-remote plan-12-remote-1 cause-12-plain
+          - plan-3-local-1 plan-8-local-1
         repeat: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
