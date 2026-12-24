@@ -126,6 +126,9 @@ class Lab:
         if redis_state and redis_state.exists():
             (self.redis_dir / "dump.rdb").write_bytes(redis_state.read_bytes())
         self.redis_dir.chmod(0o777)
+        for image in (POSTGRES, REDIS):
+            # A failed download must not cost a day of the trial.
+            self.until(lambda: self.docker("pull", "-q", image), 300, 20)
         self.container("pilot-postgres", "-p", "127.0.0.1:15432:5432", "-e", "POSTGRES_USER=pilot",
                        "-e", "POSTGRES_HOST_AUTH_METHOD=trust", "--shm-size=256m", POSTGRES,
                        "-c", "max_connections=200", "-c", "synchronous_commit=off")
