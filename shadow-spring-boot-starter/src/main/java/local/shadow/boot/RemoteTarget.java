@@ -131,7 +131,8 @@ final class RemoteTarget implements AutoCloseable {
     private static void sendResponsesWithoutDelay() {
         if (Runtime.version().feature() < 23 && System.getProperties().putIfAbsent(NO_DELAY, "true") == null) {
             LOG.info("Shadow REMOTE TARGET set {}=true for every JDK HttpServer in this JVM. "
-                    + "Start the JVM with -D{}=false to keep the JDK default.", NO_DELAY, NO_DELAY);
+                    + "This has no effect if other code created an HttpServer first. In that case, start the JVM with "
+                    + "-D{}=true. To keep the JDK default, start it with -D{}=false.", NO_DELAY, NO_DELAY, NO_DELAY);
         }
     }
 

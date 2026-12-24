@@ -44,13 +44,25 @@ GitHub의 Linux 러너에서 공개된 0.9.1, 0.10.1과 0.10.2 후보를 같은 
 | 250ms, 2 | 과부하: 50~150ms를 40ms마다 1건 | 36.7% → 70.7% → 72.4% |
 | 100ms, 8 | 과부하: 70ms(56%)와 45ms(44%) 4건을 24ms마다 | 44.4% → 77.7% → **73.6%** |
 
-모든 후보가 제시간에 끝날 수 있는 고정 표집 344개 결과에서 0.10.2는 0.9.1보다 최대 0.21%포인트 낮았습니다. 0.10.1은 17개에서 1%포인트 넘게, 최대 30.78%포인트 낮았습니다. 재현 명령은 [측정 안내](../scripts/measure-skipped-candidates.md)에 있습니다.
+모든 후보가 제시간에 끝날 수 있는 고정 표집 344개 결과에서 0.10.2는 0.9.1보다 최대 0.21%포인트 낮았습니다. 0.10.1은 17개에서 1%포인트 넘게, 최대 30.78%포인트 낮았습니다. 이 실행은 작업 20개 중 grid 4와 mixed 0이 준비 단계에서 실패해 "실패"로 표시됩니다. 344개 결과는 나머지 18개 작업에서 나왔습니다. 재현 명령은 [측정 안내](../scripts/measure-skipped-candidates.md)에 있습니다.
 
 ### 알려진 한계
 
 - **0.10.1보다 낮은 과부하 조건이 있습니다.** 실행 시간이 두 가지로 섞인 표의 마지막 조건은 4.1%포인트 낮습니다. 0.9.1보다는 높습니다.
+- **고정 표집에서도 0.9.1보다 낮을 수 있습니다.** 실행 시간 편차가 크고 버스트가 처리량을 넘을 때입니다. 아래 여섯 조건 중 다섯에서 약 3~9%포인트 낮았습니다. 공개된 JAR을 Linux에서 워커 8, 큐 32로 80초씩 시드 1~12로 실행한 평균입니다([51581368423](https://github.com/youdozi/spring-shadow/actions/runs/51581368423), 다섯째 조건은 [51583676327](https://github.com/youdozi/spring-shadow/actions/runs/51583676327)). 실행 시간 분포는 이 측정을 위해 정한 것이며, 비율을 적지 않은 값은 모두 같은 확률로 나옵니다.
+
+  | 기한 | 후보 실행 시간 | 버스트 | 0.9.1 → 0.10.1 → 0.10.2 |
+  | --- | --- | --- | --- |
+  | 500ms | 40~500ms | 22건을 1645ms마다 | 54.5% → 48.3% → 48.3% |
+  | 500ms | 101, 145, 180, 214, 250, 291, 340, 405, 503, 724ms | 22건을 1645ms마다 | 43.6% → 41.0% → 40.9% |
+  | 500ms | 80~500ms | 14건을 1066ms마다 | 76.1% → 70.0% → 67.2% |
+  | 500ms | 108, 156, 193, 230, 269, 313, 365, 435, 540, 778ms | 14건을 1066ms마다 | 63.3% → 60.5% → 58.9% |
+  | 250ms | 118, 122, 126, 130, 134ms가 16%씩, 189ms가 20% | 25건을 858ms마다 | 40.4% → 35.8% → 36.7% |
+  | 250ms | 126ms가 80%, 189ms가 20% | 25건을 858ms마다 | 32.0% → 32.0% → 32.0% |
+
 - **워커가 감당하지 못하는 부하에서는 모든 후보를 끝낼 수 없습니다.** 어떤 후보를 살릴지는 최근 실행 시간으로 추정하므로 최선의 선택이 아닐 수 있습니다.
 - 기다리는 후보는 앞에서부터 32개까지만 살펴봅니다.
+- **0.9.1에서 올리면 과부하 뒤 원본 호출 p95가 약 2µs 늘 수 있습니다.** 확정된 증가는 아닙니다. [GitHub 릴리스](https://github.com/youdozi/spring-shadow/releases/tag/v0.10.2)의 검증 결과를 확인하세요.
 
 **짧은 기한의 적응형 표집:** 적응형 비율 조절은 바꾸지 않았습니다. 버스트가 처리량을 넘으면 적응형의 유효 비교율은 여전히 0.9.1보다 낮습니다. 0.10.1과 비교한 버스트 조건에서는 뚜렷하게 나빠진 것이 없었습니다. 기한 100ms, 워커 2, 초당 120건, 30초 실행 12회의 평균입니다([51494862471](https://github.com/youdozi/spring-shadow/actions/runs/51494862471)).
 
@@ -135,13 +147,25 @@ Share of valid comparisons with fixed sampling on GitHub Linux runners, for publ
 | 250 ms, 2 | overload: 50 to 150 ms, one every 40 ms | 36.7% → 70.7% → 72.4% |
 | 100 ms, 8 | overload: 70 ms (56%) and 45 ms (44%), four every 24 ms | 44.4% → 77.7% → **73.6%** |
 
-Across the 344 fixed-sampling results where every candidate can finish in time, 0.10.2 is at most 0.21 points below 0.9.1. 0.10.1 was more than 1 point below in 17 of them, and up to 30.78. The [measurement guide](../scripts/measure-skipped-candidates.md) has the commands.
+Across the 344 fixed-sampling results where every candidate can finish in time, 0.10.2 is at most 0.21 points below 0.9.1. 0.10.1 was more than 1 point below in 17 of them, and up to 30.78. GitHub marks this run as failed because 2 of its 20 jobs, grid 4 and mixed 0, failed during setup. The 344 results come from the other 18 jobs. The [measurement guide](../scripts/measure-skipped-candidates.md) has the commands.
 
 ### Known limits
 
 - **Some overload conditions complete fewer comparisons than in 0.10.1.** The last row, which mixes two run times, is 4.1 points lower. It is still above 0.9.1.
+- **Fixed sampling can also complete fewer comparisons than 0.9.1.** This happens when run times vary widely and bursts exceed capacity. Five of the six conditions below were about 3 to 9 points lower. Means of 80-second runs with seeds 1 to 12, using the published JARs on Linux with eight workers and a queue of 32 ([51581368423](https://github.com/youdozi/spring-shadow/actions/runs/51581368423), fifth condition [51583676327](https://github.com/youdozi/spring-shadow/actions/runs/51583676327)). We chose these run times for this measurement. Values without a percentage are equally likely.
+
+  | Deadline | Candidate run time | Burst | 0.9.1 → 0.10.1 → 0.10.2 |
+  | --- | --- | --- | --- |
+  | 500 ms | 40 to 500 ms | 22 every 1645 ms | 54.5% → 48.3% → 48.3% |
+  | 500 ms | 101, 145, 180, 214, 250, 291, 340, 405, 503 or 724 ms | 22 every 1645 ms | 43.6% → 41.0% → 40.9% |
+  | 500 ms | 80 to 500 ms | 14 every 1066 ms | 76.1% → 70.0% → 67.2% |
+  | 500 ms | 108, 156, 193, 230, 269, 313, 365, 435, 540 or 778 ms | 14 every 1066 ms | 63.3% → 60.5% → 58.9% |
+  | 250 ms | 118, 122, 126, 130 or 134 ms (16% each), 189 ms (20%) | 25 every 858 ms | 40.4% → 35.8% → 36.7% |
+  | 250 ms | 126 ms (80%), 189 ms (20%) | 25 every 858 ms | 32.0% → 32.0% → 32.0% |
+
 - **Load beyond what the workers can handle cannot complete every candidate.** Which ones to save is estimated from recent run times, so the choice may not be the best one.
 - Only the first 32 waiting candidates are considered.
+- **If you upgrade from 0.9.1, the p95 of original calls after an overload may rise by about 2 µs.** The increase is not confirmed. See Verification in the [GitHub release](https://github.com/youdozi/spring-shadow/releases/tag/v0.10.2).
 
 **Adaptive sampling with short deadlines:** the adaptive rate control is unchanged. When bursts exceed capacity, adaptive sampling still completes fewer valid comparisons than 0.9.1. None of the burst conditions compared with 0.10.1 got clearly worse. 100 ms deadline, two workers, 120 calls per second, means of twelve 30-second runs ([51494862471](https://github.com/youdozi/spring-shadow/actions/runs/51494862471)).
 
