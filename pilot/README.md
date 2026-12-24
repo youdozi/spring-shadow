@@ -47,9 +47,13 @@ Maven Central에 공개된 Spring Shadow를 실제 PostgreSQL과 Redis를 쓰는
 | 초당 24건(ms) | -0.32~+0.50 | -0.18~+0.34 | -0.16~+0.32 | -0.14~+0.26 | -0.12~+0.24 |
 | 초당 180건, 20건씩 몰림(ms) | -0.50~+2.49 | -0.35~+1.10 | -0.27~+0.86 | -0.26~+0.29 | -0.18~+0.22 |
 
-12짝이면 어느 부하에서나 편차가 0.3ms 이내로 한도의 약 6%이고, 그 뒤로는 조금만 줄어듭니다. 처음에는 가장 많은 차례를 8짝으로 정했지만 최고 부하에서 편차가 0.86ms까지 커서, 5시간 결과를 열기 전에 12짝으로 올렸습니다. 한 차례를 156초로 줄여 5시간에 약 65번, 가장 많은 차례가 약 16번 나오게 했습니다.
+12짝이면 이 세 부하에서 편차가 약 0.3ms로 한도의 약 6%이고, 그 뒤로는 조금만 줄어듭니다. 처음에는 가장 많은 차례를 8짝으로 정했지만 최고 부하에서 편차가 0.86ms까지 커서, 5시간 결과를 열기 전에 12짝으로 올렸습니다. 한 차례를 156초로 줄여 5시간에 약 65번, 가장 많은 차례가 약 16번 나오게 했습니다.
 
-이 방식이 막지 못하는 것도 있습니다. CPU를 50ms 쓰는 후보를 워커 4개로 돌린 `cpu-4`의 서버별 증가는 +2.8, +4.8, +3.8ms였습니다(0.10.1, 6짝). CPU 후보에서는 짝끼리의 편차도 커서 12짝의 중앙값이 -0.4~+1.3ms 움직입니다. 따라서 이 조건은 실제 증가가 5ms보다 작아도 `FAIL`이 될 수 있습니다. 그래도 조건과 한도는 그대로 둡니다. `cpu-4`는 과부하 측정에만 있고, 하루 계획의 CPU 후보는 10ms를 쓰며 워커는 기본값 2개입니다.
+이 방식이 막지 못하는 것도 있습니다. 초당 30건이 20건씩 몰리면 12짝이어도 편차가 -1.4~+1.2ms입니다. 짝 수와 기준을 정한 뒤에 0.10.2로 잰 값이며(실행 51574479180), 방식은 바꾸지 않았습니다. 실제 하루에서는 이런 차례가 45번 이상이라 편차가 더 작습니다.
+
+같은 실행에서 도구가 공정한지도 확인했습니다. 20건씩 몰리는 초당 180건과 30건에서, `shadow.enabled=false`인 앱의 서버별 차이는 -0.4~+0.5ms, Shadow 없는 앱끼리는 -0.3~+0.9ms였습니다. 모든 요청을 비교하면 LOCAL은 +1.9~+2.6ms, REMOTE는 +2.8~+3.4ms였습니다.
+
+CPU를 50ms 쓰는 후보를 워커 4개로 돌린 `cpu-4`의 서버별 증가는 +2.8, +4.8, +3.8ms였습니다(0.10.1, 6짝). CPU 후보에서는 짝끼리의 편차도 커서 12짝의 중앙값이 -0.4~+1.3ms 움직입니다. 따라서 이 조건은 실제 증가가 5ms보다 작아도 `FAIL`이 될 수 있습니다. 그래도 조건과 한도는 그대로 둡니다. `cpu-4`는 과부하 측정에만 있고, 하루 계획의 CPU 후보는 10ms를 쓰며 워커는 기본값 2개입니다.
 
 공유 풀의 연결을 후보가 모두 차지할 수 있는 시나리오는 권장 설정이 아니므로 재기만 합니다.
 
@@ -95,6 +99,10 @@ The owner's limit is 5 ms. The method was fixed before the five-hour result of 0
 - The control restarts and warms up together with the application, because a new JVM is slow. This was corrected after a result was seen: a shortened day of 0.10.1 (run 51541961329) failed with +8.3 ms for REMOTE while the control had been running from the beginning, and the p95 was 14 to 17 ms higher even with `shadow.enabled=false`. The judged values, the pairs and the limit did not change then.
 - More than 5 ms is `FAIL`, however few the pairs. Too few pairs within the limit are `INCOMPLETE`, never a pass. A shortened day of 14 minutes always has too few.
 
-Two copies without Spring Shadow differed by -0.55 to +0.68 ms in a single pair. Resampled from these, 99.9% of medians lie within -0.46 to +0.43 ms for 6 pairs, -0.33 to +0.36 ms for 8, -0.18 to +0.24 ms for 12 and -0.18 to +0.16 ms for 17. At 24 and 180 requests/s, the lowest and highest load of the daily plans, 12 pairs give -0.14 to +0.26 ms and -0.26 to +0.29 ms. At 180 requests/s, 8 pairs gave up to +0.86 ms, so the busiest rounds were raised from 8 to 12 pairs before the five-hour result was opened. More than 12 pairs help little. A full day has about 65 rounds, 16 of them at the peak.
+Two copies without Spring Shadow differed by -0.55 to +0.68 ms in a single pair. Resampled from these, 99.9% of medians lie within -0.46 to +0.43 ms for 6 pairs, -0.33 to +0.36 ms for 8, -0.18 to +0.24 ms for 12 and -0.18 to +0.16 ms for 17. At 24 and 180 requests/s, the lowest and highest load of the daily plans, 12 pairs give -0.14 to +0.26 ms and -0.26 to +0.29 ms. At 180 requests/s, 8 pairs gave up to +0.86 ms, so the busiest rounds were raised from 8 to 12 pairs before the five-hour result was opened. More than 12 pairs help little.
+
+At 30 requests/s in bursts of 20, 12 pairs still give -1.4 to +1.2 ms. This was measured with 0.10.2 after the method was fixed (run 51574479180), and the method did not change. A full day has more than 45 such rounds, which narrows it. The same run shows that the tool is fair: in bursts of 20 at 180 and 30 requests/s, the difference by machine was -0.4 to +0.5 ms with `shadow.enabled=false` and -0.3 to +0.9 ms between two copies without Spring Shadow. Comparing every request added 1.9 to 2.6 ms in LOCAL and 2.8 to 3.4 ms in REMOTE.
+
+A full day has about 65 rounds, 16 of them at the peak.
 
 With `cpu-4`, the increase was +2.8, +4.8 and +3.8 ms on three machines (0.10.1, 6 pairs). Pairs also differ more there, so a median of 12 may move by -0.4 to +1.3 ms. This scenario may therefore fail although the real increase is below 5 ms. It stays in the overload verdict with the same limit. The daily plans do not contain it: their CPU candidate needs 10 ms and runs on the default of two workers.
