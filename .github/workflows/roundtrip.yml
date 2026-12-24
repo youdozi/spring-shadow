@@ -1,0 +1,44 @@
+name: REMOTE round trip
+on:
+  push:
+    branches: [verify/1.0-roundtrip]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            17
+            25
+            21
+      - name: Measure published versions one after another
+        run: |
+          set -euo pipefail
+          which tcpdump || (sudo apt-get update -q && sudo apt-get install -yq tcpdump)
+          uname -r; grep -m1 'model name' /proc/cpuinfo
+          cd roundtrip
+          for v in 0.1.0 0.9.1 0.10.0 0.10.1; do
+            boot=3.5.16 release=17
+            if [ "$v" = 0.1.0 ]; then boot=4.2.0 release=21; fi
+            mvn -q -B -ntp --strict-checksums -Dshadow.version="$v" -Dspring-boot.version="$boot" -Dmaven.compiler.release=$release clean package
+            cp target/roundtrip-1.jar "$v.jar"
+          done
+          for v in 0.1.0 0.9.1 0.10.0 0.10.1; do
+            for jdk in 17 21 25; do
+              if [ "$v" = 0.1.0 ] && [ "$jdk" = 17 ]; then continue; fi
+              home="JAVA_HOME_${jdk}_X64"
+              python3 run.py "$v jdk$jdk" "${!home}/bin/java" "$v.jar"
+            done
+          done
+          for jdk in 17 21 25; do
+            home="JAVA_HOME_${jdk}_X64"
+            python3 run.py "0.10.1 jdk$jdk" "${!home}/bin/java" 0.10.1.jar -Dsun.net.httpserver.nodelay=true
+          done
