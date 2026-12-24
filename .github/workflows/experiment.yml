@@ -1,0 +1,56 @@
+name: Documented measurements
+on:
+  push:
+    branches: ['verify/0.10.2-scripts']
+permissions:
+  contents: read
+jobs:
+  documented:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: release, block: 0, keep: 'group release'}
+          - {name: grid, block: 0, keep: 'group grid'}
+          - {name: mixed, block: 0, keep: 'group mixed'}
+          - {name: random, block: 0, keep: 'group random'}
+          - {name: queue, block: 1, keep: '^mode=matrix'}
+          - {name: varied, block: 1, keep: '^mode=varied'}
+          - {name: stale, block: 1, keep: '^mode=stale'}
+          - {name: idle-1, block: 1, keep: '^idle 250:225'}
+          - {name: idle-2, block: 1, keep: '^idle 250:230:100'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run the documented commands
+        env:
+          BLOCK: ${{ matrix.block }}
+          KEEP: ${{ matrix.keep }}
+        run: |
+          python3 - > commands.sh <<'P'
+          import os, re
+          text = open("scripts/measure-skipped-candidates.md").read()
+          block = re.findall(r"```bash\n(.*?)```", text, re.S)[int(os.environ["BLOCK"])]
+          block = block.replace("./mvnw -B", "mvn -B -q --settings .github/maven-settings.xml")
+          for line in re.sub(r"\\\n\s*", "", block).splitlines():
+              command = re.match(r"python3 |mode=|idle \d", line)
+              if not command or re.search(os.environ["KEEP"], line):
+                  print(line)
+          P
+          cat commands.sh
+          bash -e commands.sh
+          mkdir -p result; cp /tmp/skips-*/*.jsonl /tmp/skips-*/table.md result/ 2>/dev/null || true
+          ls -l result
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.name }}
+          path: result
