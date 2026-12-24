@@ -27,6 +27,7 @@ gh workflow run pilot.yml -f mode=selftest                       # 일부러 낸
 gh workflow run pilot.yml -f mode=measure -f version=0.10.1       # DB, CPU, REMOTE 측정
 gh workflow run pilot.yml -f mode=day -f minutes=14 -f window=1   # 줄인 하루
 gh workflow run pilot.yml -f mode=day                             # 5시간 하루
+gh workflow run pilot.yml -f mode=measure -f candidate=<커밋 SHA 40자>  # 배포 전 후보. 14일에 세지 않음
 python3 pilot/report.py <받은 결과 폴더>
 ```
 

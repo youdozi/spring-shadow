@@ -11,6 +11,9 @@ on:
       version:
         description: Published version under test
         default: 0.10.1
+      candidate:
+        description: Commit of an unpublished candidate to test instead of version. Never counts in the trial.
+        default: ''
       rollback:
         description: Published version for the rollback
         default: 0.9.1
@@ -76,6 +79,7 @@ jobs:
       - name: Build the applications from published artifacts
         env:
           PLAN: ${{ inputs.plan }}
+          CANDIDATE: ${{ inputs.candidate }}
         run: |
           set -euo pipefail
           [[ "$PILOT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$PILOT_ROLLBACK" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
@@ -89,12 +93,23 @@ jobs:
           mkdir -p "$jars"
           build() {
             mvn --batch-mode --no-transfer-progress --strict-checksums -q -f pilot/pom.xml \
-              -Dspring-boot.version="$boot" -Dshadow.version="$1" clean package
+              -Dspring-boot.version="$boot" -Dshadow.version="$1" -Dshadow.group="${3:-io.github.youdozi}" clean package
             cp pilot/app/target/pilot-app-1.jar "$jars/$2.jar"
             cp pilot/control/target/pilot-control-1.jar "$jars/control.jar"
           }
           build "$PILOT_ROLLBACK" rollback
-          build "$PILOT_VERSION" shadow
+          if [[ -n "$CANDIDATE" ]]; then
+            [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+            git fetch --depth=1 origin "$CANDIDATE"
+            git worktree add "$RUNNER_TEMP/candidate" FETCH_HEAD
+            mvn --batch-mode --no-transfer-progress --strict-checksums -q -f "$RUNNER_TEMP/candidate/pom.xml" \
+              -pl shadow-core,shadow-spring-boot-starter -am -DskipTests install
+            PILOT_VERSION=$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).findtext("{*}version"))' \
+              "$RUNNER_TEMP/candidate/pom.xml")
+            build "$PILOT_VERSION" shadow local.shadow
+          else
+            build "$PILOT_VERSION" shadow
+          fi
           unzip -l "$jars/shadow.jar" | grep -F "shadow-core-$PILOT_VERSION.jar"
           unzip -l "$jars/rollback.jar" | grep -F "shadow-core-$PILOT_ROLLBACK.jar"
           if unzip -l "$jars/control.jar" | grep -F 'shadow-core'; then exit 1; fi
@@ -106,7 +121,7 @@ jobs:
           } >> "$GITHUB_ENV"
           mkdir -p "$RUNNER_TEMP/pilot"
           {
-            echo "commit $GITHUB_SHA version $PILOT_VERSION rollback $PILOT_ROLLBACK boot $boot java $java plan $plan"
+            echo "commit $GITHUB_SHA version $PILOT_VERSION candidate ${CANDIDATE:-none} rollback $PILOT_ROLLBACK boot $boot java $java plan $plan"
             nproc
             grep -m1 'model name' /proc/cpuinfo
           } | tee "$RUNNER_TEMP/pilot/environment.txt"
@@ -201,7 +216,8 @@ jobs:
       - name: Add the result to the ledger branch
         env:
           GH_TOKEN: ${{ github.token }}
-          KIND: ${{ (github.event_name == 'schedule' || inputs.trial) && 'trial' || 'rehearsal' }}
+          CANDIDATE: ${{ inputs.candidate }}
+          KIND: ${{ (github.event_name == 'schedule' || inputs.trial && inputs.candidate == '') && 'trial' || 'rehearsal' }}
         run: |
           set -euo pipefail
           gh run download "$GITHUB_RUN_ID" -n "pilot-day-0-$GITHUB_RUN_ATTEMPT" -D "$RUNNER_TEMP/result" || true
@@ -215,7 +231,7 @@ jobs:
             git worktree add --orphan -b "$branch" "$RUNNER_TEMP/ledger"
           fi
           python3 pilot/ledger.py "$RUNNER_TEMP/ledger" --result "$RUNNER_TEMP/result/day.json" --kind "$KIND" \
-            --version "$PILOT_VERSION" --run "$GITHUB_RUN_ID" --date "$began" --harness "$harness" | tee "$GITHUB_STEP_SUMMARY"
+            --version "$PILOT_VERSION${CANDIDATE:+-candidate}" --run "$GITHUB_RUN_ID" --date "$began" --harness "$harness" | tee "$GITHUB_STEP_SUMMARY"
           cd "$RUNNER_TEMP/ledger"
           git add ledger.jsonl README.md
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
