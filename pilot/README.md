@@ -77,6 +77,8 @@ python3 pilot/report.py <받은 결과 폴더>
 - 하루는 공개 버전, 재시작, 강제 종료, 실행 중 끄기와 켜기, `shadow.enabled=false`, 0.9.1로 되돌리기, 다시 올리기 순서입니다. 요청량, 버스트, 표집, 후보 비용, Boot와 JDK는 14가지 계획이 날마다 바뀝니다.
 - 전날의 FILE 폴더와 Redis 덤프를 복원하고, 남아 있어야 할 시간창이 전날 읽은 값과 같은지 확인합니다. 시간창은 30분이고 60개를 보관하므로 이력은 30시간 동안 유효합니다.
 - 결과는 `verify/1.0-ledger` 브랜치에 쌓입니다. `PASS`가 14일 연속이어야 끝납니다. 기록이 없는 날은 `MISSED`이고, `FAIL`, `INCOMPLETE`, `MISSED`는 연속 일수를 0으로 되돌립니다. 라이브러리 버전이 바뀌면 처음부터 셉니다.
+- LOCAL과 REMOTE의 유효 비교율, `TIMED_OUT` 비율, 그중 `candidateStarted`가 false인 비율, 일치와 불일치 수를 기록합니다. 원본이 실패한 요청은 분모에서 뺍니다. 합격 기준에는 넣지 않습니다. REMOTE의 `candidateStarted`는 SOURCE가 전송을 시작했는지를 뜻하며, TARGET의 후보가 실제로 실행됐는지는 알 수 없습니다.
+- 앱은 정답을 알고 있으므로 비교 판정도 확인합니다. Starter가 만든 비교기를 감싸 결과를 그대로 전달하면서, 틀린 판정과 내린 적 없는 판정이 보고된 수를 셉니다.
 - `FAIL`은 Spring Shadow가 있는 앱에서 응답 차이, 오류, 중복 실행, 이력 차이, 계속 늘어나는 힙이나 스레드가 나온 경우입니다. 대조군이나 실행 환경에 문제가 있으면 `INCOMPLETE`입니다. 원본 p95는 [위 방식](#원본-p95-판정)으로 판정하고 p99는 기록만 합니다. 14분으로 줄인 하루는 짝이 모자라므로 다른 항목이 모두 맞아도 `INCOMPLETE`입니다.
 
 ## English
@@ -87,7 +89,7 @@ This directory tests the published Spring Shadow in a separate application with 
 
 Run the [Pilot verification](../.github/workflows/pilot.yml) workflow with the commands above. `selftest` damages responses on purpose and passes only if the tool reports the exact number.
 
-The 14-day schedule is off. To start it, check the default of `PILOT_VERSION` in `pilot.yml` and uncomment the two `schedule` lines. Results accumulate on the `verify/1.0-ledger` branch. The trial needs 14 consecutive `PASS` days. A date without a record is `MISSED`, and `FAIL`, `INCOMPLETE` and `MISSED` all end the streak. A new library version restarts the count. The p99 is recorded only.
+The 14-day schedule is off. To start it, check the default of `PILOT_VERSION` in `pilot.yml` and uncomment the two `schedule` lines. Results accumulate on the `verify/1.0-ledger` branch. The trial needs 14 consecutive `PASS` days. A date without a record is `MISSED`, and `FAIL`, `INCOMPLETE` and `MISSED` all end the streak. A new library version restarts the count. Each day also records, for LOCAL and REMOTE, the share of valid comparisons, the share of `TIMED_OUT`, how many of those have `candidateStarted=false`, and the matches and mismatches. Failed originals are left out. In REMOTE, `candidateStarted` says that the source began to send, not that the candidate of the target ran. The application knows the right answers, so it also checks every verdict of the configured comparator. None of this decides a day. The p99 is recorded only.
 
 ### Verdict on the original p95
 

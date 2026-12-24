@@ -236,6 +236,16 @@ class Lab:
             record["shadow"] = {
                 "targets": int(delta("shadow_comparison_targets_total")), "valid": int(delta("shadow_comparison_valid_total")),
                 "submitted": int(delta("shadow_candidates_submitted_total")),
+                "original_failures": int(delta("shadow_sampling_baseline_failures_total")),
+                # Reports whose candidateStarted is false. SATURATED and CLOSED reports have no queue time and are not among them.
+                "not_started": int(delta("shadow_queue_seconds_count", started="false")),
+                "verdicts_made": int(delta("pilot_verdicts_total")),
+                "verdicts_wrong": int(delta("pilot_verdicts_wrong_total")),
+                "verdicts_unknown": int(delta("pilot_verdicts_unknown_total")),
+                # Since the start of the application. A verdict may miss its deadline, but none may be reported that was not made.
+                "verdicts_invented": int(sum(max(0, total(after, "shadow_checks_total", scope="final", axis="value", verdict=verdict)
+                                                 - total(after, "pilot_verdicts_total", verdict=verdict))
+                                             for verdict in ("MATCH", "MISMATCH"))),
                 "lost_reports": int(delta("shadow_collection_lost_total")),
                 "matches": int(delta("shadow_checks_total", scope="final", axis="value", verdict="MATCH")),
                 "mismatches": int(delta("shadow_checks_total", scope="final", axis="value", verdict="MISMATCH")),

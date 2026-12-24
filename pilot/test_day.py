@@ -1,6 +1,6 @@
 import unittest
 
-from day import increases, judge
+from day import comparisons, increases, judge
 
 
 def block(app, round, p95_ms, partner=None, rate=60, phase="published"):
@@ -38,6 +38,20 @@ class JudgeTest(unittest.TestCase):
         found = increases(blocks)
         self.assertEqual({"pairs": 12, "ms": 0}, found["shadow"]["all"])
         self.assertEqual({"pairs": 12, "ms": 50}, found["source"]["all"])
+
+
+class ComparisonsTest(unittest.TestCase):
+    def test_rates_leave_out_failed_originals_and_keep_versions_apart(self):
+        shadow = {"targets": 105, "original_failures": 5, "valid": 90, "outcomes": {"COMPARED": 90, "TIMED_OUT": 8, "SATURATED": 2},
+                  "not_started": 6, "matches": 88, "mismatches": 2, "verdicts_wrong": 1, "verdicts_unknown": 0, "verdicts_invented": 0}
+        found = comparisons([{"app": "shadow", "version": version, "shadow": shadow} for version in ("shadow", "shadow", "rollback")])
+        tested = found["shadow"]["shadow"]
+        self.assertEqual((200, 90.0, 8.0, 75.0, {"SATURATED": 4}, 2), tuple(tested[key] for key in (
+            "eligible", "valid_percent", "timed_out_percent", "not_started_percent_of_timed_out", "other_outcomes", "wrong_verdicts")))
+        self.assertEqual(100, found["shadow"]["rollback"]["eligible"])
+
+    def test_nothing_compared(self):
+        self.assertEqual({}, comparisons([{"app": "control", "version": "shadow"}]))
 
 
 if __name__ == "__main__":
