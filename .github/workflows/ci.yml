@@ -27,13 +27,15 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  regression:
+  libraries:
+    # Every step that uses the staged library bundle runs here, so all consumers get the same JARs.
     if: inputs.extended_sha == ''
-    name: Regression tests
+    name: Library consumers
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
-      - name: Verify recovery dispatch targets the exact main commit
+      - &verify-recovery
+        name: Verify recovery dispatch targets the exact main commit
         if: github.event_name == 'workflow_dispatch' && inputs.recovery_sha != ''
         env:
           RECOVERY_SHA: ${{ inputs.recovery_sha }}
@@ -43,19 +45,22 @@ jobs:
             exit 1
           fi
 
-      - name: Check out source
+      - &checkout
+        name: Check out source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
 
-      - name: Set up JDK 17
+      - &jdk17
+        name: Set up JDK 17
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Python 3.13
+      - &python
+        name: Set up Python 3.13
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: '3.13'
@@ -64,6 +69,9 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p test_check_quality_gate.py
           python3 -m unittest discover -s scripts -p test_verify_release_baseline.py
+
+      - name: Record the JDK 17 launcher
+        run: echo "ORDER_JAVA_17=$JAVA_HOME/bin/java" >> "$GITHUB_ENV"
 
       - name: Verify Java 17 libraries and Spring Boot 3 consumers
         run: |
@@ -88,6 +96,55 @@ jobs:
         run: |
           python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
             --shadow-version "$SHADOW_COMPAT_VERSION" --gradle-only --java-major 17 --boot 3.5.16 --boot 4.2.0
+
+      - &jdk21
+        name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Verify the staged libraries with Spring Boot 4
+        run: |
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" --shadow-version "$version" \
+            --maven-settings .github/maven-settings.xml --boot 4.2.0
+
+      - name: Verify Gradle consumers on JDK 21
+        run: |
+          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
+            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 21 --boot 3.5.16 --boot 4.2.0 \
+            --wrong-java "$ORDER_JAVA_17"
+
+      - name: Test Maven Central publisher offline
+        run: python3 -m unittest discover -s scripts/central -p 'test_*.py'
+
+      - &jdk25
+        name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Verify Gradle consumer on JDK 25
+        run: |
+          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
+            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 25 --boot 4.2.0
+
+  orders:
+    # Every step that uses the order JARs, released or built here, on JDK 17 and 21.
+    if: inputs.extended_sha == ''
+    name: Order samples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - *verify-recovery
+
+      - *checkout
+
+      - *jdk17
+
+      - *python
 
       - name: Verify the order REST demo and JSON contract on Boot 3 and JDK 17
         env:
@@ -146,58 +203,13 @@ jobs:
           build_release 0.9.0 785890c5489fa9e22a5f3ca807ebbfd856269009
           build_release 0.9.1 51b061a1efcd2a63cde229cae2828db5a7ffe17c
           build_release 0.10.0 5119a35c7dcaf1771930ed66b98a5c7364f1173c
-          (
-            cd "$RUNNER_TEMP/shadow-release-0.9.1"
-            mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-              -Preadiness-redis -pl distributed-sample -am -DskipTests package
-          )
-
-      - name: Verify distributed readiness on Boot 3 and JDK 17
-        run: |
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -Preadiness-redis -pl distributed-sample -am -DskipTests package
-          python3 distributed-sample/verify-readiness.py \
-            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
-            --out "$RUNNER_TEMP/shadow-readiness-boot3"
-          python3 distributed-sample/verify-readiness.py \
-            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
-            --peer-jar "$RUNNER_TEMP/shadow-release-0.9.1/distributed-sample/target/distributed-sample-0.9.1.jar" \
-            --out "$RUNNER_TEMP/shadow-readiness-released-peer"
-
-      - name: Check API compatibility with the public 0.8.0 through 0.10.0 and reject a deliberate break
-        run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
-
-      - name: Compare 120-second paced phases against the public 0.8.0
-        run: |
-          python3 scripts/verify-release-baseline.py performance --seconds 360 --isolated \
-            --require-goal overload_valid_at_least_55_percent \
-            --require-goal fixed_normal_valid_at_least_99_percent \
-            --require-goal fixed_overload_valid_above_baseline \
-            --out "$RUNNER_TEMP/shadow-performance-pilot"
-
-      - name: Archive compatibility and short performance evidence
-        if: success() || failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: shadow-baseline-checks-${{ github.run_attempt }}
-          path: |
-            ${{ runner.temp }}/shadow-api/*.txt
-            ${{ runner.temp }}/shadow-performance-pilot/comparison.json
-            ${{ runner.temp }}/shadow-performance-pilot/*/*.jsonl
-            ${{ runner.temp }}/shadow-performance-pilot/*/*.bin
-            ${{ runner.temp }}/shadow-performance-pilot/*/*.log
-          retention-days: 14
 
       - name: Verify the Boot 4 order REST application on JDK 17
         run: |
           mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -pl order-rest-sample -am -DskipTests clean package
           python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 17 --boot 4.2.0
 
-      - name: Set up JDK 21
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '21'
+      - *jdk21
 
       - name: Build and run Maven tests
         run: mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Dshadow.boot.baseline=4.2.0 clean verify
@@ -206,21 +218,6 @@ jobs:
         env:
           MAVEN_ARGS: --strict-checksums --settings .github/maven-settings.xml
         run: python3 scripts/verify-replay-compatibility.py
-
-      - name: Verify the staged libraries with Spring Boot 4
-        run: |
-          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" --shadow-version "$version" \
-            --maven-settings .github/maven-settings.xml --boot 4.2.0
-
-      - name: Verify Gradle consumers on JDK 21
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 21 --boot 3.5.16 --boot 4.2.0 \
-            --wrong-java "$ORDER_JAVA_17"
-
-      - name: Test Maven Central publisher offline
-        run: python3 -m unittest discover -s scripts/central -p 'test_*.py'
 
       - name: Verify order REST in LOCAL and REMOTE
         run: python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 21 --boot 4.2.0
@@ -285,11 +282,50 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Set up JDK 25
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: '25'
+  distributed:
+    # Docker-based distributed checks, and the reactor on JDK 25.
+    if: inputs.extended_sha == ''
+    name: Distributed samples
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - *verify-recovery
+
+      - *checkout
+
+      - *jdk17
+
+      - *python
+
+      - name: Record the library version
+        run: |
+          version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
+          echo "SHADOW_COMPAT_VERSION=$version" >> "$GITHUB_ENV"
+
+      - name: Build the released distributed sample on Boot 3 and JDK 17
+        run: |
+          set -euo pipefail
+          release=51b061a1efcd2a63cde229cae2828db5a7ffe17c source="$RUNNER_TEMP/shadow-release-0.9.1"
+          git fetch --no-tags --depth=1 origin "$release"
+          mkdir "$source"
+          git archive "$release" | tar -xf - -C "$source"
+          cd "$source"
+          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+            -Preadiness-redis -pl distributed-sample -am -DskipTests package
+
+      - name: Verify distributed readiness on Boot 3 and JDK 17
+        run: |
+          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+            -Preadiness-redis -pl distributed-sample -am -DskipTests package
+          python3 distributed-sample/verify-readiness.py \
+            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
+            --out "$RUNNER_TEMP/shadow-readiness-boot3"
+          python3 distributed-sample/verify-readiness.py \
+            --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
+            --peer-jar "$RUNNER_TEMP/shadow-release-0.9.1/distributed-sample/target/distributed-sample-0.9.1.jar" \
+            --out "$RUNNER_TEMP/shadow-readiness-released-peer"
+
+      - *jdk25
 
       - name: Verify the core and starter on JDK 25
         run: |
@@ -305,11 +341,6 @@ jobs:
         run: |
           mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -Porder-rest-boot3 -pl order-rest-sample -am -DskipTests clean package
           python3 order-rest-sample/scripts/verify-http.py --java "$JAVA_HOME/bin/java" --java-major 25 --boot 3.5.16
-
-      - name: Verify Gradle consumer on JDK 25
-        run: |
-          python3 scripts/verify-compatibility.py "$RUNNER_TEMP/shadow-compatibility.zip" \
-            --shadow-version "$SHADOW_COMPAT_VERSION" --annotations --gradle-only --java-major 25 --boot 4.2.0
 
       - name: Verify distributed Boot 3 example, TLS, and dashboard
         run: |
@@ -328,6 +359,68 @@ jobs:
           python3 distributed-sample/verify-readiness.py \
             --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
             --out "$RUNNER_TEMP/shadow-readiness-boot4"
+
+  baseline:
+    # The paced comparison takes six minutes even on a fast runner, so it runs beside the other jobs.
+    if: inputs.extended_sha == ''
+    name: Released baseline
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - *verify-recovery
+
+      - *checkout
+
+      - *jdk17
+
+      - *python
+
+      - name: Build the candidate libraries on JDK 17
+        run: |
+          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+            -Preadiness-redis -pl distributed-sample -am -DskipTests package
+
+      - name: Check API compatibility with the public 0.8.0 through 0.10.0 and reject a deliberate break
+        run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
+
+      - name: Compare 120-second paced phases against the public 0.8.0
+        run: |
+          python3 scripts/verify-release-baseline.py performance --seconds 360 --isolated \
+            --require-goal overload_valid_at_least_55_percent \
+            --require-goal fixed_normal_valid_at_least_99_percent \
+            --require-goal fixed_overload_valid_above_baseline \
+            --out "$RUNNER_TEMP/shadow-performance-pilot"
+
+      - name: Archive compatibility and short performance evidence
+        if: success() || failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: shadow-baseline-checks-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/shadow-api/*.txt
+            ${{ runner.temp }}/shadow-performance-pilot/comparison.json
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.jsonl
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.bin
+            ${{ runner.temp }}/shadow-performance-pilot/*/*.log
+          retention-days: 14
+
+  regression:
+    # Required check. GitHub accepts a skipped required check, so this job always runs and accepts only
+    # success from every job it needs. Extended runs use another name because they skip those jobs.
+    if: always()
+    name: ${{ inputs.extended_sha == '' && 'Regression tests' || 'Regression tests not run' }}
+    needs: [libraries, orders, distributed, baseline]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Require success from every regression job
+        if: inputs.extended_sha == ''
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<< "$NEEDS"
+          jq -e 'length == 4 and all(.[]; .result == "success")' <<< "$NEEDS"
 
   extended:
     if: github.event_name == 'workflow_dispatch' && inputs.extended_sha != ''
