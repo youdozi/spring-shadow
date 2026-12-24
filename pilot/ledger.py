@@ -62,11 +62,12 @@ def status(entries, today, version=None):
 def page(found):
     lines = ["# 14-day trial", "", f"Version `{found['version']}`. **{found['streak']} of {REQUIRED_DAYS} consecutive days passed.**",
              "", "`MISSED` means that no run was recorded for the date. It ends the streak, as `FAIL` and `INCOMPLETE` do.",
-             "", "| Date (UTC) | Result | Streak | p95 increase ms | History of the previous day | Run |",
+             "", "| Date (UTC) | Result | Streak | p95 increase ms (busiest rounds) | History of the previous day | Run |",
              "| --- | --- | --- | --- | --- | --- |"]
     for day in found["days"]:
         run = f"[{day['run']}](https://github.com/youdozi/spring-shadow/actions/runs/{day['run']})" if day["run"] else "-"
-        rise = ", ".join(f"{app} {value:+.1f}" for app, value in (day["p95"] or {}).items()) or "-"
+        rise = ", ".join(f"{app} {part['all']['ms']:+.1f} ({part['busiest']['ms']:+.1f})"
+                         for app, part in (day["p95"] or {}).items() if part["all"]["ms"] is not None) or "-"
         lines.append(f"| {day['date']} | {day['status']} | {day['streak']} | {rise} | {day['history'] or '-'} | {run} |")
     harness = {day["harness"] for day in found["days"] if day["harness"]}
     if len(harness) > 1:

@@ -8,7 +8,7 @@ import subprocess
 import time
 from urllib.error import HTTPError
 
-from harness import OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, bad, growth, http, leaking, metrics, p95_increase, total
+from harness import MIN_BUSIEST_PAIRS, MIN_PAIRS, OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, bad, growth, http, leaking, metrics, p95_increase, total
 from scenarios import ADAPTIVE, LOCAL, REMOTE, candidate
 
 OPERATIONS = "summary,total,quote"
@@ -103,8 +103,11 @@ class Day:
         unit = min(20, max(3, self.seconds * share / 24))
         readings = {"shadow": [], "source": [], "control": []}
         while time.monotonic() < end:
-            for app, parts, partner in ((self.local, 6, None), (self.control, 2, self.local),
-                                        (self.source, 3, None), (self.control, 2, self.source)):
+            pairs = [((self.local, 6, None), (self.control, 2, self.local)),
+                     ((self.source, 3, None), (self.control, 2, self.source))]
+            # Neither side always goes first. The shift every four rounds gives each step of the load both orders.
+            swapped = (self.round + self.round // 4) % 2
+            for app, parts, partner in (turn for pair in pairs for turn in (reversed(pair) if swapped else pair)):
                 self.send(phase, app, unit * parts, partner)
                 readings[app.name].append(app.memory())
             self.round += 1
@@ -204,8 +207,6 @@ class Day:
         quotes = self.lab.saved_quotes()
         missing = self.quotes_ok > quotes["rows"]
         self.check("every original ran once", quotes["duplicates"] == 0 and not missing, {**quotes, "answered": self.quotes_ok})
-        for app, rise in increases(self.blocks).items():
-            self.check(f"{app} raises the original p95 by {P95_LIMIT_MS} ms at most", rise <= P95_LIMIT_MS, rise)
         self.lab.golden(self.control)
         final = self.snapshot()
         self.stop()
@@ -213,7 +214,10 @@ class Day:
 
 
 def increases(blocks):
-    """Compares each round of the version under test with the control block of the same round, rate and mix."""
+    """Compares each round of the version under test with the control block of the same round, rate and mix.
+
+    The median of all pairs could hide a rise in the few rounds of a peak, so the busiest rounds have a median of their own.
+    """
     found = {}
     for app in ("shadow", "source"):
         rounds = {}
@@ -224,9 +228,22 @@ def increases(blocks):
                 elif block["partner"] == app:
                     rounds.setdefault(block["round"], {})["control"] = block
         pairs = [(pair["control"], pair["tested"]) for pair in rounds.values() if len(pair) == 2]
-        if pairs:
-            found[app] = p95_increase(pairs)
+        busiest = [pair for pair in pairs if pair[1]["rate"] == max(tested["rate"] for _, tested in pairs)]
+        found[app] = {name: {"pairs": len(chosen), "ms": p95_increase(chosen) if chosen else None}
+                      for name, chosen in (("all", pairs), ("busiest", busiest))}
     return found
+
+
+def judge(found):
+    """A rise above the limit is a violation, however few pairs show it. Too few pairs are never a pass."""
+    violations, incomplete = [], []
+    for app, parts in found.items():
+        for (name, part), needed in zip(parts.items(), (MIN_PAIRS, MIN_BUSIEST_PAIRS)):
+            if part["ms"] is not None and part["ms"] > P95_LIMIT_MS:
+                violations.append(f"{app} raises the original p95 by more than {P95_LIMIT_MS} ms ({name} rounds): {part}")
+            elif part["pairs"] < needed:
+                incomplete.append(f"{app} has too few pairs to judge the p95 ({name} rounds, {needed} needed): {part}")
+    return violations, incomplete
 
 
 def latency(blocks):
@@ -274,6 +291,10 @@ def day(make_lab, jars, args):
     finally:
         lab.close()
     violations, incomplete = (run.violations, run.incomplete) if run else ([], result.get("setup", []))
+    if run:
+        # Judged here, so that a rise also counts on a day that stopped early.
+        for known, new in zip((violations, incomplete), judge(increases(run.blocks))):
+            known += new
     result.update(status="FAIL" if violations else "INCOMPLETE" if incomplete else "PASS", violations=violations,
                   incomplete=incomplete, seconds=round(time.time() - began))
     if run:

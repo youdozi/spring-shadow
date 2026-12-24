@@ -6,8 +6,10 @@ import json
 from pathlib import Path
 import statistics
 
-from harness import P95_LIMIT_MS, bad
+from harness import MIN_PAIRS, P95_LIMIT_MS, bad
 from scenarios import NOT_RECOMMENDED, SCENARIOS
+
+MACHINES = 3
 
 
 def spread(values):
@@ -64,7 +66,8 @@ def summarize(runs):
             memory["tested" if app == run["tested"] else "control"].append(reading)
     known = lambda values: [value for value in values if value is not None]
     return {
-        "tested": runs[0]["tested"], "runs": len(runs), "pairs": len(differences["p95"]), "count": count, "duplicates": duplicates,
+        "tested": runs[0]["tested"], "runs": len(runs), "pairs": len(differences["p95"]),
+        "fewest_pairs": min(len({block["pair"] for block in run["blocks"]}) for run in runs), "count": count, "duplicates": duplicates,
         "late_starts_percent": round(100 * late / planned, 3),
         "level_ms": {side: {key: spread(values)["median"] for key, values in keys.items()} for side, keys in levels.items()},
         "difference_ms": {key: {**spread(values), "by_run": [round(v, 3) for v in per_run[key]]} for key, values in differences.items()},
@@ -78,11 +81,13 @@ def summarize(runs):
 
 
 def verdict(name, value):
-    """Every machine must stay within the limit. The noise scenario has no Spring Shadow to judge."""
-    if name == "noise" or name in NOT_RECOMMENDED:
+    """Every one of at least three machines must stay within the limit. The noise scenarios have no Spring Shadow to judge."""
+    if name.startswith("noise") or name in NOT_RECOMMENDED:
         return "not judged"
     clean = not value["count"]["tested"]["wrong"] and not value["duplicates"]
-    return "PASS" if clean and max(value["difference_ms"]["p95"]["by_run"]) <= P95_LIMIT_MS else "FAIL"
+    if not clean or max(value["difference_ms"]["p95"]["by_run"]) > P95_LIMIT_MS:
+        return "FAIL"
+    return "PASS" if value["runs"] >= MACHINES and value["fewest_pairs"] >= MIN_PAIRS else "INCOMPLETE"
 
 
 def table(found):
