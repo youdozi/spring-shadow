@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- The same application without Spring Shadow on its classpath. -->
+<project xmlns="http://maven.apache.org/POM/4.0.0">
+    <modelVersion>4.0.0</modelVersion>
+    <parent><groupId>local.pilot</groupId><artifactId>pilot</artifactId><version>1</version></parent>
+    <artifactId>pilot-control</artifactId>
+    <dependencies>
+        <dependency><groupId>local.pilot</groupId><artifactId>pilot-common</artifactId><version>1</version></dependency>
+    </dependencies>
+    <build><plugins><plugin>
+        <groupId>org.springframework.boot</groupId><artifactId>spring-boot-maven-plugin</artifactId>
+    </plugin></plugins></build>
+</project>

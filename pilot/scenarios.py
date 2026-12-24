@@ -1,0 +1,48 @@
+"""The first measurements for release condition 3. Every scenario runs beside the application without Spring Shadow."""
+
+LOCAL = ["--shadow.enabled=true", "--shadow.mode=LOCAL", "--shadow.final-check.mode=BOTH"]
+ADAPTIVE = ["--shadow.adaptive-sampling.enabled=true", "--shadow.adaptive-sampling.min-rate=0.01",
+            "--shadow.adaptive-sampling.max-rate=1.0", "--shadow.adaptive-sampling.target-error-rate=0.01"]
+REMOTE = ["--shadow.enabled=true", "--shadow.mode=REMOTE", "--shadow.final-check.mode=VALUE"]
+
+
+def pool(size):
+    return [f"--spring.datasource.hikari.maximum-pool-size={size}", f"--spring.datasource.hikari.minimum-idle={size}"]
+
+
+def candidate(**settings):
+    return [f"--pilot.candidate.{name.replace('_', '-')}={value}" for name, value in settings.items()]
+
+
+def workers(count):
+    return [f"--shadow.workers={count}"]
+
+
+HOLD = candidate(db_millis=100)
+BURN = candidate(cpu_millis=50)
+
+# name: (what it shows, settings of both applications, settings of the application with Spring Shadow, traffic)
+SCENARIOS = {
+    # Two copies without Spring Shadow. Their difference is the noise of this method.
+    "noise": ("two copies without Shadow", [], None, {}),
+    "local": ("LOCAL, every request, fast candidate", [], LOCAL, {}),
+    "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
+    "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),
+    "db-shared-2": ("pool of 4 shared, 2 workers hold connections 100 ms", pool(4), LOCAL + HOLD, {}),
+    "db-shared-4": ("pool of 4 shared, 4 workers hold connections 100 ms", pool(4), LOCAL + HOLD + workers(4), {}),
+    "db-shared-4-1pct": ("the same, 1% sampled", pool(4), LOCAL + HOLD + workers(4) + ["--shadow.sample-rate=0.01"], {}),
+    "db-shared-4-adaptive": ("the same, adaptive", pool(4), LOCAL + HOLD + workers(4) + ADAPTIVE, {}),
+    "db-own-pool": ("the same, candidates use their own pool", pool(4), LOCAL + HOLD + workers(4) + candidate(own_pool=4), {}),
+    "cpu-1": ("50 ms of CPU per candidate, 1 worker on 2 cores", [], LOCAL + BURN + workers(1), {}),
+    "cpu-2": ("50 ms of CPU per candidate, 2 workers on 2 cores", [], LOCAL + BURN, {}),
+    "cpu-4": ("50 ms of CPU per candidate, 4 workers on 2 cores", [], LOCAL + BURN + workers(4), {}),
+    "cpu-2-1pct": ("the same with 2 workers, 1% sampled", [], LOCAL + BURN + ["--shadow.sample-rate=0.01"], {}),
+    "cpu-2-adaptive": ("the same with 2 workers, adaptive", [], LOCAL + BURN + ADAPTIVE, {}),
+    "remote": ("REMOTE, every request, fast target", [], REMOTE, {"target": []}),
+    "remote-slow": ("target needs 200 ms per comparison", [], REMOTE, {"target": candidate(db_millis=200)}),
+    "remote-slow-async": ("the same, remote-async-http and circuit breaker", [],
+                          REMOTE + ["--shadow.remote-async-http=true", "--shadow.circuit-breaker.enabled=true"],
+                          {"target": candidate(db_millis=200)}),
+    "remote-frozen": ("target accepts connections and never answers", [], REMOTE, {"target": [], "fault": "freeze"}),
+    "remote-down": ("target process is gone", [], REMOTE, {"target": [], "fault": "kill"}),
+}
