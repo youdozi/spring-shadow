@@ -606,7 +606,7 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 
 CI runs the full Maven build and tests on Linux. It checks the order REST flow in LOCAL and in separate REMOTE JVMs, including HTTP 200 and 400, disabled comparisons, and TARGET pause and shutdown. It also verifies the existing order samples’ comparisons, contracts, method and bean bindings, and the validation sample’s HTML reports and metrics.
 
-CI uses Google Cloud’s Maven Central mirror for Maven. It builds the Central libraries on JDK 17 and tests Maven consumers on Boot 3.0.0 and 3.5.16 with JDK 17, and Boot 4.2.0 with JDK 21. The required Regression tests job also runs standalone Gradle consumers from the same build bundle, including Boot 4.2.0 with Gradle 9.9.4 on JDK 25. [Gradle compatibility matrix and reproduction commands](docs/guide.en.md#reproduce-the-gradle-ci-checks)
+CI uses Google Cloud’s Maven Central mirror for Maven. It builds the Central libraries on JDK 17 and tests Maven consumers on Boot 3.0.0 and 3.5.16 with JDK 17, and Boot 4.2.0 with JDK 21. It also runs standalone Gradle consumers from the same build bundle, including Boot 4.2.0 with Gradle 9.9.4 on JDK 25. The regression tests run as four parallel jobs, and the required Regression tests check passes only when all four succeed. [Gradle compatibility matrix and reproduction commands](docs/guide.en.md#reproduce-the-gradle-ci-checks)
 
 To reproduce the Boot 4.2.0 reactor and sample checks locally, use JDK 21, Maven 3.9 or later, and Python 3.13 in a POSIX shell at the project root.
 

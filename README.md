@@ -606,7 +606,7 @@ RemoteContract quoteContract() {
 
 Linux에서 전체 Maven 빌드와 테스트, 주문 REST의 LOCAL·별도 JVM REMOTE 흐름(HTTP 200/400, 비교 비활성, TARGET 일시 정지·종료)을 검증합니다. 기존 주문 예제의 비교, 계약, 메서드·빈 바인딩과 검증 예제의 HTML 보고서 및 지표도 확인합니다.
 
-CI의 Maven 빌드는 Google Cloud의 Maven Central 미러를 사용합니다. Central용 JAR를 JDK 17에서 빌드하고 Maven 소비 앱은 Boot 3.0.0·3.5.16과 JDK 17, Boot 4.2.0과 JDK 21에서 검증합니다. 필수 Regression tests 작업에서는 같은 빌드 번들의 JAR를 사용하는 독립 Gradle 앱도 실행하며, Boot 4.2.0과 Gradle 9.9.4에서 JDK 25를 검증합니다. [Gradle 호환표와 재현 방법](docs/guide.ko.md#gradle-ci-검증-재현)
+CI의 Maven 빌드는 Google Cloud의 Maven Central 미러를 사용합니다. Central용 JAR를 JDK 17에서 빌드하고 Maven 소비 앱은 Boot 3.0.0·3.5.16과 JDK 17, Boot 4.2.0과 JDK 21에서 검증합니다. 같은 빌드 번들의 JAR를 사용하는 독립 Gradle 앱도 실행하며, Boot 4.2.0과 Gradle 9.9.4에서 JDK 25를 검증합니다. 회귀 시험은 네 작업으로 나뉘어 동시에 실행되고, 필수 검사인 Regression tests는 네 작업이 모두 성공해야 통과합니다. [Gradle 호환표와 재현 방법](docs/guide.ko.md#gradle-ci-검증-재현)
 
 Boot 4.2.0 리액터 및 예제 검증을 로컬에서 재현하려면 JDK 21, Maven 3.9 이상, Python 3.13을 준비하고 POSIX 셸의 프로젝트 루트에서 실행합니다.
 
