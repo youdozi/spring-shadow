@@ -2,6 +2,7 @@ package pilot;
 
 import java.sql.Connection;
 import java.sql.SQLException;
+import java.time.Duration;
 import java.util.concurrent.TimeUnit;
 
 import javax.sql.DataSource;
@@ -46,7 +47,8 @@ class TimedPool {
             } finally {
                 String caller = Thread.currentThread().getName().startsWith("http-") ? "original" : "candidate";
                 Timer.builder("pilot.connection.wait").tags("caller", caller, "result", result)
-                        .publishPercentileHistogram().register(meters.getObject())
+                        .minimumExpectedValue(Duration.ofNanos(10_000)).publishPercentileHistogram()
+                        .register(meters.getObject())
                         .record(System.nanoTime() - start, TimeUnit.NANOSECONDS);
             }
         }

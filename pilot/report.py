@@ -59,7 +59,7 @@ def summarize(runs):
             memory["tested" if app == run["tested"] else "control"].append(reading)
     known = lambda values: [value for value in values if value is not None]
     return {
-        "runs": len(runs), "pairs": len(differences["p95"]), "count": count, "duplicates": duplicates,
+        "tested": runs[0]["tested"], "runs": len(runs), "pairs": len(differences["p95"]), "count": count, "duplicates": duplicates,
         "late_starts_percent": round(100 * late / planned, 3),
         "level_ms": {side: {key: spread(values)["median"] for key, values in keys.items()} for side, keys in levels.items()},
         "difference_ms": {key: {**spread(values), "by_run": [round(v, 3) for v in per_run[key]]} for key, values in differences.items()},
@@ -78,7 +78,9 @@ def table(found):
         wrong = " / ".join(str(sum(value["count"][side]["wrong"].values())) for side in ("control", "tested"))
         wait = [value["original_wait_p95_ms"][side] for side in ("control", "tested")]
         shadow = value["shadow"]
-        valid = f"{100 * shadow['valid'] / shadow['targets']:.1f}%" if shadow.get("targets") else "-"
+        # LOCAL also counts the 5% of requests for unknown customers, whose original fails and has nothing to compare.
+        offered = shadow.get("targets", 0) * (.95 if value["tested"] == "shadow" else 1)
+        valid = f"{min(100, 100 * shadow['valid'] / offered):.1f}%" if offered else "-"
         lines.append(f"| {name} | {value['count']['tested']['requests']} | {wrong} | " + " | ".join(
             f"{control[key]:.1f} → {tested[key]:.1f}" for key in ("p50", "p95", "p99"))
             + f" | {', '.join(f'{v:+.1f}' for v in value['difference_ms']['p95']['by_run'])} | "
