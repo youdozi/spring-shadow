@@ -62,7 +62,7 @@ class Day:
                 f"--shadow.readiness-windows.window={self.window}m", "--shadow.readiness-windows.history-windows=60",
                 f"--shadow.readiness-windows.history-directory={self.histories}"]
 
-    def start(self, version, extra=()):
+    def start(self, version, enabled=True):
         """Starts a LOCAL application with FILE history and a REMOTE pair with Redis history."""
         self.version = version
         jar, cost = self.jars[version], COSTS[self.plan["cost"]]
@@ -70,10 +70,14 @@ class Day:
         # The token protects a loopback port of this run only. It is never logged.
         token = {"SHADOW_TARGET_TOKEN": secrets.token_hex(32)}
         port = f"--shadow.target.port={TARGET_PORT}"
+
+        def switch(options):
+            return options if enabled else ["--shadow.enabled=false", *options[1:]]
+
         self.target = self.lab.start("target", jar, *REMOTE, port, "--shadow.role=TARGET", *cost, env=token, cpus=OTHER_CPUS)
-        self.local = self.lab.start("shadow", jar, *LOCAL, *sampling, *cost, *self.windows("shadow", "FILE"), *extra)
-        self.source = self.lab.start("source", jar, *REMOTE, *sampling, port, "--shadow.role=SOURCE",
-                                     *self.windows("source", "REDIS"), *extra, env=token)
+        self.local = self.lab.start("shadow", jar, *switch(LOCAL), *sampling, *cost, *self.windows("shadow", "FILE"))
+        self.source = self.lab.start("source", jar, *switch(REMOTE), *sampling, port, "--shadow.role=SOURCE",
+                                     *self.windows("source", "REDIS"), env=token)
         for app in (self.local, self.source):
             self.lab.block(app, 5, 30, mix=self.mix(app))
 
@@ -178,7 +182,7 @@ class Day:
         self.switched_off(.04)
         kept = self.snapshot()
         self.stop()
-        self.start("shadow", ["--shadow.enabled=false"])
+        self.start("shadow", enabled=False)
         before = [self.targets(app) for app in (self.local, self.source)]
         self.traffic("disabled", .04)
         after = [self.targets(app) for app in (self.local, self.source)]

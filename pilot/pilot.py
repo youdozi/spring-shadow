@@ -63,7 +63,8 @@ def measure(lab, jars, name, pairs, seconds):
     elif "target" in traffic:
         token = {"SHADOW_TARGET_TOKEN": secrets.token_hex(32)}
         remote = [*REMOTE, f"--shadow.target.port={TARGET_PORT}"]
-        target = lab.start("target", jars["shadow"], *remote, "--shadow.role=TARGET", *traffic["target"], env=token, cpus=OTHER_CPUS)
+        target = lab.start("target", jars["shadow"], *remote, "--shadow.role=TARGET", *traffic["target"],
+                           env={**token, "JAVA_TOOL_OPTIONS": traffic.get("target_jvm", "")}, cpus=OTHER_CPUS)
         tested = lab.start("source", jars["shadow"], *both, *shadow, f"--shadow.target.port={TARGET_PORT}",
                            "--shadow.role=SOURCE", env=token)
     else:
