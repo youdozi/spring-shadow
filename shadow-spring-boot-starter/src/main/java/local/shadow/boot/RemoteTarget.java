@@ -19,10 +19,15 @@ import local.shadow.CandidateExecution;
 import local.shadow.ExternalReplay;
 import local.shadow.RemoteTrace;
 import local.shadow.Shadow;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.HierarchicalBeanFactory;
 import local.shadow.boot.ShadowAutoConfiguration.ShadowMetrics;
 
 final class RemoteTarget implements AutoCloseable {
+    private static final Logger LOG = LoggerFactory.getLogger(RemoteTarget.class);
+    private static final String NO_DELAY = "sun.net.httpserver.nodelay";
+
     private final HttpServer server;
     private final ThreadPoolExecutor executor;
     private final RemoteCredential credential;
@@ -104,6 +109,7 @@ final class RemoteTarget implements AutoCloseable {
 
     private static HttpServer listener(RemoteProperties.Target target, int backlog) throws IOException {
         var address = target.listener();
+        sendResponsesWithoutDelay();
         if (!target.tls()) {
             return HttpServer.create(address, backlog);
         }
@@ -114,6 +120,18 @@ final class RemoteTarget implements AutoCloseable {
             return server;
         } catch (NoSuchAlgorithmException unavailable) {
             throw new IllegalStateException("Could not initialize REMOTE TARGET TLS");
+        }
+    }
+
+    /**
+     * Before JDK 23, HttpServer sends the headers and the body of a response separately, and on Linux the body can wait
+     * about 40 ms for the client to acknowledge the headers (JDK-6968351). There is no setting for a single server. The
+     * JDK reads this property once, when the JVM creates its first HttpServer.
+     */
+    private static void sendResponsesWithoutDelay() {
+        if (Runtime.version().feature() < 23 && System.getProperties().putIfAbsent(NO_DELAY, "true") == null) {
+            LOG.info("Shadow REMOTE TARGET set {}=true for every JDK HttpServer in this JVM. "
+                    + "Start the JVM with -D{}=false to keep the JDK default.", NO_DELAY, NO_DELAY);
         }
     }
 
