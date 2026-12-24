@@ -226,6 +226,11 @@ class Lab:
         delta = lambda name, **tags: total(after, name, **tags) - total(before, name, **tags)
         record["original_wait"] = waits(before, after, "original")
         record["candidate_wait"] = waits(before, after, "candidate")
+        # The longest use of a connection of the shared pool. HikariCP decays this maximum within a few minutes.
+        record["connection_held_max_ms"] = round(1000 * total(after, "hikaricp_connections_usage_seconds_max", pool="HikariPool-1"), 1)
+        count = delta("pilot_candidate_database_seconds_count")
+        record["candidate_database"] = {"count": int(count), "mean_ms": round(
+            1000 * delta("pilot_candidate_database_seconds_sum") / count, 1) if count else None}
         record["cpu_cores"] = round(delta("process_cpu_time_ns_total") / 1e9 / seconds, 3)
         if any(name == "shadow_outcomes_total" for name, _ in after):
             record["shadow"] = {
