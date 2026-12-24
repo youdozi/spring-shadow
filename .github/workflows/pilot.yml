@@ -54,7 +54,8 @@ env:
   PILOT_WINDOW: ${{ inputs.window || '30' }}
 
 concurrency:
-  group: pilot-${{ inputs.mode || 'day' }}${{ inputs.mode == 'measure' && inputs.version || '' }}
+  # Days with the same window share a history and wait for each other. A rehearsal with short windows does not wait.
+  group: pilot-${{ inputs.mode || 'day' }}-${{ inputs.mode == 'measure' && inputs.version || inputs.mode != 'selftest' && (inputs.window || '30') || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -92,16 +93,16 @@ jobs:
           fi
           jars="$RUNNER_TEMP/jars"
           mkdir -p "$jars"
-          # A failed download must not cost a day of the trial. The later attempts use the mirror of the required CI.
+          # A failed download must not cost a day of the trial. The later attempts use a mirror first.
           package() {
             local pom=$1 settings=()
             shift
-            for pause in 0 20 60; do
+            for pause in 0 20 60 180; do
               sleep "$pause"
               if mvn --batch-mode --no-transfer-progress --strict-checksums -U -q "${settings[@]}" -f "$pom" "$@"; then
                 return
               fi
-              settings=(--settings .github/maven-settings.xml)
+              settings=(--settings pilot/maven-settings.xml)
             done
             return 1
           }

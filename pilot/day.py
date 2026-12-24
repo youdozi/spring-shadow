@@ -81,7 +81,8 @@ class Day:
         self.target = self.lab.start("target", jar, *REMOTE, port, "--shadow.role=TARGET", *cost, env=token, cpus=OTHER_CPUS)
         self.local = self.lab.start("shadow", jar, *switch(LOCAL), *sampling, *cost, *self.windows("shadow", "FILE"))
         self.source = self.lab.start("source", jar, *switch(REMOTE), *sampling, port, "--shadow.role=SOURCE",
-                                     *self.windows("source", "REDIS"), env=token)
+                                     # The source runs no candidate. It needs to know which verdicts are right.
+                                     *cost, *self.windows("source", "REDIS"), env=token)
         self.control = self.lab.start("control", self.jars["control"])
         for app, partner, seconds in ((self.local, self.local, 20), (self.control, self.local, 10),
                                       (self.source, self.source, 20), (self.control, self.source, 10)):
@@ -242,6 +243,35 @@ def increases(blocks):
     return found
 
 
+def comparisons(blocks):
+    """What became of the comparisons, by application and version. Recorded only, never judged."""
+    found = {}
+    for app in ("shadow", "source"):
+        for version in ("shadow", "rollback"):
+            chosen = [b["shadow"] for b in blocks if b["app"] == app and b["version"] == version and "shadow" in b]
+            add = lambda key: sum(block[key] for block in chosen)
+            # A comparison needs an original that answered. Requests for unknown customers have none.
+            eligible = add("targets") - add("original_failures")
+            if eligible <= 0:
+                continue
+            timed_out = sum(block["outcomes"].get("TIMED_OUT", 0) for block in chosen)
+            other = {}
+            for block in chosen:
+                for status, count in block["outcomes"].items():
+                    if status not in ("COMPARED", "TIMED_OUT"):
+                        other[status] = other.get(status, 0) + count
+            not_started = add("not_started")
+            found.setdefault(app, {})[version] = {
+                "eligible": eligible, "valid": add("valid"), "valid_percent": round(100 * add("valid") / eligible, 3),
+                "timed_out": timed_out, "timed_out_percent": round(100 * timed_out / eligible, 3),
+                "not_started": not_started,
+                "not_started_percent_of_timed_out": round(100 * not_started / timed_out, 1) if timed_out else None,
+                "matches": add("matches"), "mismatches": add("mismatches"), "other_outcomes": other,
+                "wrong_verdicts": add("verdicts_wrong"), "unchecked_verdicts": add("verdicts_unknown"),
+                "invented_verdicts": max(block["verdicts_invented"] for block in chosen)}
+    return found
+
+
 def judge(found):
     """A rise above the limit is a violation, however few pairs show it. Too few pairs are never a pass."""
     violations, incomplete = [], []
@@ -308,7 +338,7 @@ def day(make_lab, jars, args):
     if run:
         shadowed = [b for b in run.blocks if b["app"] != "control"]
         result.update(checks=run.checks, memory=run.memory, latency=latency(run.blocks),
-                      p95_increase_ms=increases(run.blocks), blocks=run.blocks,
+                      p95_increase_ms=increases(run.blocks), comparisons=comparisons(run.blocks), blocks=run.blocks,
                       responses={"checked": sum(sum(b["outcomes"].values()) for b in shadowed),
                                  "exact": sum(b["outcomes"].get("ok", 0) for b in shadowed),
                                  "control": sum(sum(b["outcomes"].values()) for b in run.blocks if b["app"] == "control")})
