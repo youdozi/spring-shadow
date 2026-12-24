@@ -169,7 +169,7 @@ jobs:
     strategy:
       fail-fast: false
       # Leaves runners free for the required CI and the release checks.
-      max-parallel: 3
+      max-parallel: 2
       matrix:
         scenarios: ${{ fromJSON(inputs.scenarios || '[]') }}
         repeat: ${{ fromJSON(inputs.repeats || '[]') }}
