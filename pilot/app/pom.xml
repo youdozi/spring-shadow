@@ -6,7 +6,7 @@
     <dependencies>
         <dependency><groupId>local.pilot</groupId><artifactId>pilot-common</artifactId><version>1</version></dependency>
         <dependency>
-            <groupId>io.github.youdozi</groupId>
+            <groupId>${shadow.group}</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
             <version>${shadow.version}</version>
         </dependency>
