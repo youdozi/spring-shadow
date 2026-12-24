@@ -1,0 +1,66 @@
+name: REMOTE response delay
+on:
+  push:
+    branches: ['verify/0.10.2-remote']
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: Tests on JDK ${{ matrix.jdk }}, fix ${{ matrix.fix }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ['17', '21', '25']
+        fix: ['on', 'off']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: {distribution: temurin, java-version: '${{ matrix.jdk }}'}
+      - if: matrix.fix == 'off'
+        run: |
+          sed -i '/^        sendResponsesWithoutDelay();$/d' shadow-spring-boot-starter/src/main/java/local/shadow/boot/RemoteTarget.java
+          git diff --stat
+      - run: |
+          mvn -B -ntp --strict-checksums --settings .github/maven-settings.xml -pl shadow-spring-boot-starter -am \
+            -Dtest=RemoteResponseDelayTest -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.test.failure.ignore=${{ matrix.fix == 'off' }} test > log.txt 2>&1 || failed=1
+          grep -aE "Tests run|ERROR.*RemoteResponse|to be less than|^ +[0-9]+$" log.txt | cut -c1-200 || true
+          exit ${failed:-0}
+  measure:
+    name: Measure on JDK ${{ matrix.jdk }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        jdk: ['17', '21', '25']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: {distribution: temurin, java-version: '${{ matrix.jdk }}'}
+      - name: Build
+        run: |
+          set -euo pipefail
+          which tcpdump || (sudo apt-get update -q && sudo apt-get install -yq tcpdump)
+          mvn -q -B -ntp --strict-checksums --settings .github/maven-settings.xml -pl shadow-spring-boot-starter -am -DskipTests install
+          for v in 0.9.1 0.10.1 0.10.2; do
+            mvn -q -B -ntp --strict-checksums --settings .github/maven-settings.xml -f roundtrip/pom.xml -Dshadow.version=$v -Dspring-boot.version=3.5.16 -Dmaven.compiler.release=17 clean package
+            cp roundtrip/target/roundtrip-1.jar $v.jar
+          done
+      - name: Compare
+        run: |
+          set -euo pipefail
+          option=-Dsun.net.httpserver.nodelay=true
+          for run in 1 2 3; do
+            python3 roundtrip/run.py "target 0.10.2 source 0.10.2 run $run" java 0.10.2.jar 0.10.2.jar
+            python3 roundtrip/run.py "target 0.10.2 source 0.10.2 option run $run" java 0.10.2.jar 0.10.2.jar $option
+          done
+          python3 roundtrip/run.py "target 0.10.2 source 0.10.2 disabled" java 0.10.2.jar 0.10.2.jar -Dsun.net.httpserver.nodelay=false
+          for old in 0.9.1 0.10.1; do
+            python3 roundtrip/run.py "target 0.10.2 source $old" java 0.10.2.jar $old.jar
+            python3 roundtrip/run.py "target $old source 0.10.2" java $old.jar 0.10.2.jar
+          done
+          python3 roundtrip/run.py "target 0.10.1 source 0.10.1" java 0.10.1.jar 0.10.1.jar
