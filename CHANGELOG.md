@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+
+- Fix LOCAL candidates being skipped although they would finish in time. 0.10.1 added up to an eighth to the usual run time, so bursts that the workers could handle lost up to a third of their comparisons. It also gave way to candidates that could not finish, or that another worker was about to take. A candidate is now skipped only when no recent run would have finished in the time left, or when it is unlikely to finish and that saves another candidate. Overload gains remain.
+- Check public API compatibility, mixed-version REMOTE and overload behavior against 0.10.1 in CI.
+- Align Starter and Core at `0.10.2`. The public API, setting keys, wire formats and storage formats are unchanged. See the [Korean and English release notes](docs/release-0.10.2.md).
+
 ## 0.10.1
 
 - Fix LOCAL candidates being skipped with a free worker. 0.10.0 skipped any candidate whose median run time plus an eighth exceeded `shadow.timeout`, even without overload, and never recovered. A candidate that did not wait now runs, unless every recent run exceeded the deadline and another candidate needs the worker. Candidates that waited too long are still skipped so that others can finish.

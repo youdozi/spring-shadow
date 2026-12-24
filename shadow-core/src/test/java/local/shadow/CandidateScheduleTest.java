@@ -81,7 +81,8 @@ class CandidateScheduleTest {
                 double slow = timeout * (expires ? 1 + random.nextDouble() : .04 + .94 * random.nextDouble());
                 double period = timeout * (.2 + 3 * random.nextDouble());
                 streams.add(new Stream(slow, slow * random.nextDouble(),
-                        random.nextInt(3) == 0 ? random.nextDouble() : 1, period, 1 + random.nextInt(expires ? 2 : 10), period * random.nextInt(2) * random.nextDouble()));
+                        random.nextInt(3) == 0 ? random.nextDouble() : 1, period,
+                        1 + random.nextInt(expires ? 2 : 10), period * random.nextInt(2) * random.nextDouble()));
             }
             double[] all = play(timeout, workers, streams, false, seed);
             boolean fits = true;
