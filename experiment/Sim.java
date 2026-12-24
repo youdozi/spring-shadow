@@ -29,13 +29,14 @@ class Sim {
             Hist x = h[c.op]; double waited = now - c.at; boolean late = false;
             if (x.count > 0) {
                 if (rule.always) late = x.median * 1.125 > T - waited;
-                else late = lateBy(x, waited, rule.margin == 1 ? 0 : rule.margin, rule.quantile);
-                boolean hopeless = rule.always || x.fit(0, T, rule.margin == 1 ? 0 : rule.margin) > 0 && x.fastest > T - waited;
+                else late = lateBy(x, waited, rule.name.startsWith("V") ? 0 : rule.margin, rule.quantile);
+                boolean hopeless = rule.always || x.fit(0, T, rule.name.startsWith("V") ? 0 : rule.margin) > 0 && x.fastest > T - waited;
                 if (hopeless && x.fit(waited, T, 0) == 0) lastLoss = now;
                 boolean pressed = rule.hold == 0 || now - lastLoss < rule.hold * T;
-                if (rule.name.startsWith("V")) { int free = W - running.size(), v = 0; for (Job j : q) if (rule.others.equals("any") || fits(h[j.op], now - j.at)) v++;
-                    boolean usual = lateBy(x, waited, 0, rule.quantile) && pressed && v >= free;
-                    if (now - x.lastStart < T && (hopeless || usual || rule.margin == 1 && lateBy(x, waited, 0, 1) && loses(c, now))) return true; }
+                if (rule.name.startsWith("V")) {
+                    if (now - x.lastStart < T) { if (hopeless) return true;
+                        if (pressed && lateBy(x, waited, 0, rule.quantile)) { int free = W - running.size(), v = 0; for (Job j : q) if (v < free && fits(h[j.op], now - j.at)) v++; if (v >= free) return true; }
+                        if (rule.margin > 0 && lateBy(x, waited, 0, rule.margin) && loses(c, now)) return true; } }
                 else if (late && now - x.lastStart < T && (hopeless || pressed && need(c, now))) return true;
             }
             x.probing = late && now - x.lastStart >= T; x.lastStart = now; return false;
@@ -101,18 +102,16 @@ class Sim {
         new Rule("0.10.0",.125,.5,"",false,true),
         new Rule("0.10.1",.125,.5,"any",false,false),
         new Rule("q100+loses",0,1,"loses",false,false),
-        new Rule("half+loses",0,.5,"loses",false,false),
-        new Rule("V-half-press1+loses",1,.5,"viable",false,false,1),
-        new Rule("V-half-press2+loses",1,.5,"viable",false,false,2),
-        new Rule("V-half-press4+loses",1,.5,"viable",false,false,4),
-        new Rule("V-half-press1",0,.5,"viable",false,false,1),
-        new Rule("V-half-press2",0,.5,"viable",false,false,2),
-        new Rule("V-half-press4",0,.5,"viable",false,false,4),
-        new Rule("V-q75-press2+loses",1,.75,"viable",false,false,2),
-        new Rule("V-q75-press1+loses",1,.75,"viable",false,false,1),
-        new Rule("V-q25+loses",1,.25,"viable",false,false,0),
-        new Rule("V-q33+loses",1,.33,"viable",false,false,0),
-        new Rule("V-q10+loses",1,.1,"viable",false,false,0));
+        new Rule("V-halfpress4+l50",0.5,.5,"viable",false,false,4),
+        new Rule("V-halfpress4+l75",0.75,.5,"viable",false,false,4),
+        new Rule("V-halfpress4+l90",0.9,.5,"viable",false,false,4),
+        new Rule("V-halfpress4+l100",1,.5,"viable",false,false,4),
+        new Rule("V-q25+l50",0.5,.25,"viable",false,false,0),
+        new Rule("V-q25+l75",0.75,.25,"viable",false,false,0),
+        new Rule("V-q25+l90",0.9,.25,"viable",false,false,0),
+        new Rule("V-q25+l100",1,.25,"viable",false,false,0),
+        new Rule("V-half+l75",.75,.5,"viable",false,false,0),
+        new Rule("V-half+l100",1,.5,"viable",false,false,0));
     static Stream parse(String t) { String[] p = t.split("[@x+]"); double off = p.length>3?Double.parseDouble(p[3]):0; double per=Double.parseDouble(p[1]); int b=Integer.parseInt(p[2]);
         if (p[0].contains("~")) { String[] q=p[0].split("~"); return new Stream(null,null,Double.parseDouble(q[0]),Double.parseDouble(q[1]),per,b,off); }
         String[] c=p[0].split(","); double[] a=new double[c.length], s=new double[c.length]; for (int i=0;i<c.length;i++){String[] q=c[i].split("\\*"); a[i]=Double.parseDouble(q[0]); s[i]=q.length>1?Double.parseDouble(q[1])/100:1;} return new Stream(a,s,0,0,per,b,off); }
@@ -122,9 +121,9 @@ class Sim {
         System.out.printf("%-34s", "condition (total % valid)"); for (Rule r : RULES) System.out.printf("%14s", r.name.length()>13?r.name.substring(0,13):r.name); System.out.println();
         for (String f : fixed) { String[] p=f.split("/"); List<Stream> ss=new ArrayList<>(); for (int i=2;i<p.length;i++) ss.add(parse(p[i])); System.out.printf("%-34s", f);
             for (Rule r : RULES) { double v=0,c=0; for (int k=0;k<3;k++) { double[][] o=run(r,Integer.parseInt(p[1]),Double.parseDouble(p[0]),ss.size(),jobs(ss,60000,k),k,1); for (int i=0;i<ss.size();i++){v+=o[0][i];c+=o[1][i];} } System.out.printf("%14.1f",100*v/c);} System.out.println(); }
-        int n = Integer.parseInt(a[0]); int R = RULES.size();
+        int n = Integer.parseInt(a[0]), first = a.length > 1 ? Integer.parseInt(a[1]) : 0; int R = RULES.size();
         record Out(boolean feasible, String name, double[] loss, double[] tot) {}
-        var outs = java.util.stream.IntStream.range(0, n).parallel().mapToObj(k -> { Random rnd = new Random(k * 7919L + 1);
+        var outs = java.util.stream.IntStream.range(first, first + n).parallel().mapToObj(k -> { Random rnd = new Random(k * 7919L + 1);
             double T = new double[]{50,100,250,500,1000}[rnd.nextInt(5)]; int W = new int[]{1,2,3,4,8}[rnd.nextInt(5)]; int ops = 1+rnd.nextInt(3); List<Stream> ss=new ArrayList<>();
             for (int o=0;o<ops;o++) { int kind=rnd.nextInt(5); double base=T*(kind==4?1+rnd.nextDouble():0.04+0.96*rnd.nextDouble()); int burst=1+rnd.nextInt(kind==4?2:rnd.nextBoolean()?12:4); double per=Math.max(1,Math.round(T*(0.1+4*rnd.nextDouble()*rnd.nextDouble()*1.5))); double off=rnd.nextBoolean()?0:Math.round(per*rnd.nextDouble());
                 if (kind==1) { double f=0.05+0.9*rnd.nextDouble(); ss.add(new Stream(new double[]{base,base*rnd.nextDouble()},new double[]{f,1-f},0,0,per,burst,off)); }
@@ -136,6 +135,7 @@ class Sim {
             double c=0; for (int o=0;o<ops;o++) c+=all[0][1][o]; double[] tot=new double[R], loss=new double[R];
             for (int i=0;i<R;i++) { for (int o=0;o<ops;o++) { tot[i]+=100*all[i][0][o]/c; if (ss.get(o).worst()<T*0.99) loss[i]=Math.max(loss[i],100*(all[0][0][o]-all[i][0][o])/all[0][1][o]); } }
             return new Out(feasible,(int)T+"/"+W+"/"+ss+(noise>1?" noisy":""),loss,tot); }).filter(Objects::nonNull).toList();
+        for (var o : outs) { var b = new StringBuilder("ROW\t" + o.feasible + "\t" + o.name); for (double d : o.loss) b.append(String.format("\t%.2f", d)); for (double d : o.tot) b.append(String.format("\t%.2f", d)); System.out.println(b); }
         long nf=outs.stream().filter(o->o.feasible).count(), no=outs.size()-nf;
         System.out.printf("%nrandom: feasible %d, not feasible %d%nfeasible: loss of the worst operation against 0.9.1. overload: share of all calls valid%n%-22s %8s %8s %6s | %8s %8s %8s %8s %8s%n",nf,no,"rule","meanLoss","worst",">1pp","mean","<091-1","worst","<101-3","worst");
         for (int i=0;i<R;i++) { final int x=i; var f=outs.stream().filter(o->o.feasible).toList(); var v=outs.stream().filter(o->!o.feasible).toList();
