@@ -5,6 +5,7 @@
         <maven.compiler.release>17</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spring-boot.version>3.5.16</spring-boot.version>
+        <shadow.group>io.github.youdozi</shadow.group>
         <shadow.version>0.10.1</shadow.version>
     </properties>
     <dependencyManagement><dependencies><dependency>
@@ -13,7 +14,7 @@
     </dependency></dependencies></dependencyManagement>
     <dependencies>
         <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter</artifactId></dependency>
-        <dependency><groupId>io.github.youdozi</groupId><artifactId>shadow-spring-boot-starter</artifactId><version>${shadow.version}</version></dependency>
+        <dependency><groupId>${shadow.group}</groupId><artifactId>shadow-spring-boot-starter</artifactId><version>${shadow.version}</version></dependency>
     </dependencies>
     <build><plugins>
         <plugin><artifactId>maven-compiler-plugin</artifactId><version>3.14.1</version></plugin>
