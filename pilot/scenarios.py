@@ -21,6 +21,8 @@ def workers(count):
 HOLD = candidate(db_millis=100)
 BURN = candidate(cpu_millis=50)
 
+BURSTS = {"rate": 90, "burst": 20, "seconds": 40}
+
 # These let candidates take every connection of a shared pool. They are measured as a warning and not judged.
 NOT_RECOMMENDED = {"db-shared-4", "db-shared-4-long", "db-shared-4-limited", "db-shared-4-1pct", "db-shared-4-adaptive"}
 
@@ -54,6 +56,17 @@ SCENARIOS = {
                     {"rate": 96, "burst": 10, "seconds": 40}),
     "plan-12-peak": ("LOCAL, adaptive, 10 ms of CPU, 90 requests/s in bursts of 20", [], LOCAL + ADAPTIVE + candidate(cpu_millis=10),
                      {"rate": 90, "burst": 20, "seconds": 40}),
+    # Why plan 12 is slow. Each differs from plan-12-peak in one thing.
+    "cause-plain": ("no Shadow at all, two plain threads burn the same 10 ms of CPU after each original", [], None,
+                    {**BURSTS, "tested": ["--pilot.background-cpu-millis=10"]}),
+    "cause-fast": ("the candidate needs no extra CPU", [], LOCAL + ADAPTIVE, BURSTS),
+    "cause-wait": ("the candidate waits 10 ms in the database on its own pool instead of using CPU", [],
+                   LOCAL + ADAPTIVE + candidate(db_millis=10, own_pool=4), BURSTS),
+    "cause-even": ("the same rate without bursts", [], LOCAL + ADAPTIVE + candidate(cpu_millis=10), {**BURSTS, "burst": 1}),
+    "cause-worker-1": ("one worker", [], LOCAL + ADAPTIVE + candidate(cpu_millis=10) + workers(1), BURSTS),
+    "cause-10pct": ("10% sampled", [], LOCAL + candidate(cpu_millis=10) + ["--shadow.sample-rate=0.1"], BURSTS),
+    "cause-remote": ("REMOTE, the target burns the CPU on other cores", [], REMOTE + ADAPTIVE,
+                     {**BURSTS, "target": candidate(cpu_millis=10)}),
     "local": ("LOCAL, every request, fast candidate", [], LOCAL, {}),
     "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
     "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),

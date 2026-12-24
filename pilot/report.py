@@ -81,8 +81,8 @@ def summarize(runs):
 
 
 def verdict(name, value):
-    """Every one of at least three machines must stay within the limit. The noise scenarios have no Spring Shadow to judge."""
-    if name.startswith("noise") or name in NOT_RECOMMENDED:
+    """Every one of at least three machines must stay within the limit. Those for noise and causes are not judged."""
+    if name.startswith(("noise", "cause")) or name in NOT_RECOMMENDED:
         return "not judged"
     clean = not value["count"]["tested"]["wrong"] and not value["duplicates"]
     if not clean or max(value["difference_ms"]["p95"]["by_run"]) > P95_LIMIT_MS:

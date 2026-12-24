@@ -67,7 +67,7 @@ def measure(lab, jars, name, pairs, seconds):
     control = lab.start("control", jars["control"], *both)
     target = None
     if shadow is None:
-        tested = lab.start("control-b", jars["control"], *both)
+        tested = lab.start("control-b", jars["control"], *both, *traffic.get("tested", []))
     elif "target" in traffic:
         token = {"SHADOW_TARGET_TOKEN": secrets.token_hex(32)}
         remote = [*REMOTE, f"--shadow.target.port={TARGET_PORT}"]
