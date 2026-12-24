@@ -224,6 +224,7 @@ def day(make_lab, jars, args):
     state.mkdir(parents=True, exist_ok=True)
     saved = state / "history.json"
     previous = json.loads(saved.read_text()) if saved.exists() else None
+    saved.unlink(missing_ok=True)
     # A window expires 60 windows after it began. One that is about to expire is not expected back.
     horizon = (began - 57 * float(args.window) * 60) * 1000
     expected = {app: {start: value for start, value in windows.items() if int(start) > horizon}
@@ -237,10 +238,11 @@ def day(make_lab, jars, args):
     try:
         run = Day(lab, jars, plan, args.minutes, args.window, state)
         carried, final = run.run(expected)
-        saved.write_text(json.dumps(final))
         lab.redis("SAVE")
         # The dump belongs to the user of the container.
         (state / "dump.rdb").write_bytes(subprocess.check_output(["docker", "exec", "pilot-redis", "cat", "/data/dump.rdb"]))
+        # Written last, so that it never promises windows that were not saved.
+        saved.write_text(json.dumps(final))
         result["history"] = carried or ("expired" if expired else "none")
     except Exception as failure:
         # An unexpected stop is never a pass. A crash of an application ends here as well.
