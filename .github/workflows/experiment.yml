@@ -27,6 +27,15 @@ jobs:
           mvn -B -ntp --strict-checksums --settings .github/maven-settings.xml -pl shadow-spring-boot-starter -am \
             -Dtest=RemoteResponseDelayTest -Dsurefire.failIfNoSpecifiedTests=false -Dmaven.test.failure.ignore=${{ matrix.fix == 'off' }} test > log.txt 2>&1 || failed=1
           grep -aE "Tests run|ERROR.*RemoteResponse|to be less than|^ +[0-9]+$" log.txt | cut -c1-200 || true
+          grep -a "BUILD SUCCESS" log.txt
+          mvn -q -B -ntp --settings .github/maven-settings.xml -pl shadow-spring-boot-starter -am -DskipTests install
+          mvn -q -B -ntp --settings .github/maven-settings.xml -pl shadow-spring-boot-starter dependency:build-classpath -DincludeScope=test -Dmdep.outputFile=/tmp/cp.txt
+          for run in 1 2 3; do
+            for args in pair "-Dsun.net.httpserver.nodelay=false pair" "-Dsun.net.httpserver.nodelay=true pair" other-first; do
+              [[ "$args" = -D* ]] && { option=${args% *}; app=${args#* }; } || { option=-Dx=1; app=$args; }
+              echo "DELAYED $args: $(java $option -cp "shadow-spring-boot-starter/target/test-classes:shadow-spring-boot-starter/target/classes:$(cat /tmp/cp.txt)" local.shadow.boot.RemoteResponseDelayTest $app 2>&1 | grep -aE '^(SLOW|PROPERTY)' | tr '\n' ' ')"
+            done
+          done
           exit ${failed:-0}
   measure:
     name: Measure on JDK ${{ matrix.jdk }}
@@ -46,6 +55,13 @@ jobs:
           set -euo pipefail
           which tcpdump || (sudo apt-get update -q && sudo apt-get install -yq tcpdump)
           mvn -q -B -ntp --strict-checksums --settings .github/maven-settings.xml -pl shadow-spring-boot-starter -am -DskipTests install
+          # The mirror lags behind Maven Central.
+          for v in 0.9.1 0.10.1; do
+            for f in spring-shadow:pom shadow-core:pom shadow-core:jar shadow-spring-boot-starter:pom shadow-spring-boot-starter:jar; do
+              path=io/github/youdozi/${f%:*}/$v/${f%:*}-$v.${f#*:}
+              curl -fsSL --retry 8 --retry-all-errors --create-dirs -o ~/.m2/repository/$path https://repo1.maven.org/maven2/$path || [ "$f" = spring-shadow:pom ]
+            done
+          done
           for v in 0.9.1 0.10.1 0.10.2; do
             mvn -q -B -ntp --strict-checksums --settings .github/maven-settings.xml -f roundtrip/pom.xml -Dshadow.version=$v -Dspring-boot.version=3.5.16 -Dmaven.compiler.release=17 clean package
             cp roundtrip/target/roundtrip-1.jar $v.jar
