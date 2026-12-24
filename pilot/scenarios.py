@@ -29,6 +29,11 @@ SCENARIOS = {
     "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
     "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),
     "db-shared-2": ("pool of 4 shared, 2 workers hold connections 100 ms", pool(4), LOCAL + HOLD, {}),
+    "db-shared-3": ("pool of 4 shared, 3 workers hold connections 100 ms", pool(4), LOCAL + HOLD + workers(3), {}),
+    "db-default": ("default pool of 10 and 2 workers, held 100 ms", [], LOCAL + HOLD, {}),
+    # Longer than the connection timeout of 1 s, so originals are expected to fail here.
+    "db-shared-4-long": ("pool of 4 shared, 4 workers hold connections 1.5 s", pool(4),
+                         LOCAL + candidate(db_millis=1500) + workers(4), {}),
     "db-shared-4": ("pool of 4 shared, 4 workers hold connections 100 ms", pool(4), LOCAL + HOLD + workers(4), {}),
     "db-shared-4-1pct": ("the same, 1% sampled", pool(4), LOCAL + HOLD + workers(4) + ["--shadow.sample-rate=0.01"], {}),
     "db-shared-4-adaptive": ("the same, adaptive", pool(4), LOCAL + HOLD + workers(4) + ADAPTIVE, {}),
