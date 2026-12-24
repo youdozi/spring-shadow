@@ -29,12 +29,13 @@ class Sim {
             Hist x = h[c.op]; double waited = now - c.at; boolean late = false;
             if (x.count > 0) {
                 if (rule.always) late = x.median * 1.125 > T - waited;
-                else late = lateBy(x, waited, rule.margin, rule.quantile);
-                boolean hopeless = rule.always || x.fit(0, T, rule.margin) > 0 && x.fastest > T - waited;
+                else late = lateBy(x, waited, rule.margin == 1 ? 0 : rule.margin, rule.quantile);
+                boolean hopeless = rule.always || x.fit(0, T, rule.margin == 1 ? 0 : rule.margin) > 0 && x.fastest > T - waited;
                 if (hopeless && x.fit(waited, T, 0) == 0) lastLoss = now;
                 boolean pressed = rule.hold == 0 || now - lastLoss < rule.hold * T;
-                if (rule.name.startsWith("U")) { boolean half = lateBy(x, waited, 0, .5); boolean risk = lateBy(x, waited, 0, 1); int free = W - running.size(), v = 0; for (Job j : q) if (fits(h[j.op], now - j.at)) v++;
-                    if (now - x.lastStart < T && (hopeless || half && v >= free || risk && loses(c, now))) return true; }
+                if (rule.name.startsWith("V")) { int free = W - running.size(), v = 0; for (Job j : q) if (rule.others.equals("any") || fits(h[j.op], now - j.at)) v++;
+                    boolean usual = lateBy(x, waited, 0, rule.quantile) && pressed && v >= free;
+                    if (now - x.lastStart < T && (hopeless || usual || rule.margin == 1 && lateBy(x, waited, 0, 1) && loses(c, now))) return true; }
                 else if (late && now - x.lastStart < T && (hopeless || pressed && need(c, now))) return true;
             }
             x.probing = late && now - x.lastStart >= T; x.lastStart = now; return false;
@@ -99,25 +100,25 @@ class Sim {
         new Rule("0.9.1",0,0,"",true,false),
         new Rule("0.10.0",.125,.5,"",false,true),
         new Rule("0.10.1",.125,.5,"any",false,false),
-        new Rule("half+any",0,.5,"any",false,false),
         new Rule("q100+loses",0,1,"loses",false,false),
-        new Rule("Union",0,1,"loses",false,false),
-        new Rule("F1-margin",.125,.5,"any",false,false,1),
-        new Rule("F2-margin",.125,.5,"any",false,false,2),
-        new Rule("F4-margin",.125,.5,"any",false,false,4),
-        new Rule("F16-margin",.125,.5,"any",false,false,16),
-        new Rule("F1-marginV",.125,.5,"viable",false,false,1),
-        new Rule("F4-marginV",.125,.5,"viable",false,false,4),
-        new Rule("F1-q90",0,.9,"any",false,false,1),
-        new Rule("F4-q90",0,.9,"any",false,false,4),
-        new Rule("F1-half",0,.5,"any",false,false,1),
-        new Rule("F4-half",0,.5,"any",false,false,4));
+        new Rule("half+loses",0,.5,"loses",false,false),
+        new Rule("V-half-press1+loses",1,.5,"viable",false,false,1),
+        new Rule("V-half-press2+loses",1,.5,"viable",false,false,2),
+        new Rule("V-half-press4+loses",1,.5,"viable",false,false,4),
+        new Rule("V-half-press1",0,.5,"viable",false,false,1),
+        new Rule("V-half-press2",0,.5,"viable",false,false,2),
+        new Rule("V-half-press4",0,.5,"viable",false,false,4),
+        new Rule("V-q75-press2+loses",1,.75,"viable",false,false,2),
+        new Rule("V-q75-press1+loses",1,.75,"viable",false,false,1),
+        new Rule("V-q25+loses",1,.25,"viable",false,false,0),
+        new Rule("V-q33+loses",1,.33,"viable",false,false,0),
+        new Rule("V-q10+loses",1,.1,"viable",false,false,0));
     static Stream parse(String t) { String[] p = t.split("[@x+]"); double off = p.length>3?Double.parseDouble(p[3]):0; double per=Double.parseDouble(p[1]); int b=Integer.parseInt(p[2]);
         if (p[0].contains("~")) { String[] q=p[0].split("~"); return new Stream(null,null,Double.parseDouble(q[0]),Double.parseDouble(q[1]),per,b,off); }
         String[] c=p[0].split(","); double[] a=new double[c.length], s=new double[c.length]; for (int i=0;i<c.length;i++){String[] q=c[i].split("\\*"); a[i]=Double.parseDouble(q[0]); s[i]=q.length>1?Double.parseDouble(q[1])/100:1;} return new Stream(a,s,0,0,per,b,off); }
     public static void main(String[] a) {
         String[] fixed = { "250/2/115@500x4","250/2/115@1000x4","250/4/115@500x8","250/2/116@700x3","250/2/116@700x3/400@700x1","250/2/116@700x3/10@700x1",
-            "250/2/225@200x1","250/2/230@1000x2","250/2/300*60,10*40@200x1","250/2/230@100x1","250/2/100@45x1","100/2/25@8.333x1","100/2/40@8.333x1","100/2/10@100x12","100/2/20@100x12","100/2/20@200x24","100/2/30@100x12","100/2/40@100x12","100/2/34*20,4*80@8.333x1","100/2/34*20,4*80@200x24","100/2/68*20,8*80@8.333x1","100/2/68*20,8*80@200x24","250/2/85*20,10*80@8.333x1","250/2/50~150@40x1","100/2/20~40@10x1","250/2/120@500x4","250/2/120@700x3/400@700x1","250/2/120@700x3/10@700x1","250/4/120@500x8" };
+            "250/2/225@200x1","250/2/230@1000x2","250/2/300*60,10*40@200x1","250/2/230@100x1","250/2/100@45x1","100/2/25@8.333x1","100/2/40@8.333x1","100/2/10@100x12","100/2/20@100x12","100/2/20@200x24","100/2/30@100x12","100/2/40@100x12","100/2/34*20,4*80@8.333x1","100/2/34*20,4*80@200x24","100/2/68*20,8*80@8.333x1","100/2/68*20,8*80@200x24","250/2/85*20,10*80@8.333x1","250/2/50~150@40x1","100/2/20~40@10x1","250/2/120@500x4","250/2/120@700x3/400@700x1","250/2/120@700x3/10@700x1","250/4/120@500x8","100/4/47@139x9","250/4/120@309x10","100/8/70*56,45*44@24x4" };
         System.out.printf("%-34s", "condition (total % valid)"); for (Rule r : RULES) System.out.printf("%14s", r.name.length()>13?r.name.substring(0,13):r.name); System.out.println();
         for (String f : fixed) { String[] p=f.split("/"); List<Stream> ss=new ArrayList<>(); for (int i=2;i<p.length;i++) ss.add(parse(p[i])); System.out.printf("%-34s", f);
             for (Rule r : RULES) { double v=0,c=0; for (int k=0;k<3;k++) { double[][] o=run(r,Integer.parseInt(p[1]),Double.parseDouble(p[0]),ss.size(),jobs(ss,60000,k),k,1); for (int i=0;i<ss.size();i++){v+=o[0][i];c+=o[1][i];} } System.out.printf("%14.1f",100*v/c);} System.out.println(); }
@@ -136,10 +137,10 @@ class Sim {
             for (int i=0;i<R;i++) { for (int o=0;o<ops;o++) { tot[i]+=100*all[i][0][o]/c; if (ss.get(o).worst()<T*0.99) loss[i]=Math.max(loss[i],100*(all[0][0][o]-all[i][0][o])/all[0][1][o]); } }
             return new Out(feasible,(int)T+"/"+W+"/"+ss+(noise>1?" noisy":""),loss,tot); }).filter(Objects::nonNull).toList();
         long nf=outs.stream().filter(o->o.feasible).count(), no=outs.size()-nf;
-        System.out.printf("%nrandom: feasible %d, not feasible %d%nfeasible: loss of the worst operation against 0.9.1. overload: share of all calls valid%n%-14s %8s %8s %6s | %8s %8s %8s %8s %8s%n",nf,no,"rule","meanLoss","worst",">1pp","mean","<091-1","worst","<101-3","worst");
+        System.out.printf("%nrandom: feasible %d, not feasible %d%nfeasible: loss of the worst operation against 0.9.1. overload: share of all calls valid%n%-22s %8s %8s %6s | %8s %8s %8s %8s %8s%n",nf,no,"rule","meanLoss","worst",">1pp","mean","<091-1","worst","<101-3","worst");
         for (int i=0;i<R;i++) { final int x=i; var f=outs.stream().filter(o->o.feasible).toList(); var v=outs.stream().filter(o->!o.feasible).toList();
             var wf=f.stream().max(Comparator.comparingDouble(o->o.loss[x])).get(); var w9=v.stream().max(Comparator.comparingDouble(o->o.tot[0]-o.tot[x])).get(); var w1=v.stream().max(Comparator.comparingDouble(o->o.tot[2]-o.tot[x])).get();
-            System.out.printf("%-14s %8.3f %8.2f %6d | %8.2f %8d %8.2f %8d %8.2f%n",RULES.get(i).name,f.stream().mapToDouble(o->o.loss[x]).average().getAsDouble(),wf.loss[x],f.stream().filter(o->o.loss[x]>1).count(),v.stream().mapToDouble(o->o.tot[x]).average().getAsDouble(),v.stream().filter(o->o.tot[0]-o.tot[x]>1).count(),w9.tot[0]-w9.tot[x],v.stream().filter(o->o.tot[2]-o.tot[x]>3).count(),w1.tot[2]-w1.tot[x]); }
+            System.out.printf("%-22s %8.3f %8.2f %6d | %8.2f %8d %8.2f %8d %8.2f%n",RULES.get(i).name,f.stream().mapToDouble(o->o.loss[x]).average().getAsDouble(),wf.loss[x],f.stream().filter(o->o.loss[x]>1).count(),v.stream().mapToDouble(o->o.tot[x]).average().getAsDouble(),v.stream().filter(o->o.tot[0]-o.tot[x]>1).count(),w9.tot[0]-w9.tot[x],v.stream().filter(o->o.tot[2]-o.tot[x]>3).count(),w1.tot[2]-w1.tot[x]); }
         for (int i=2;i<R;i++) { final int x=i; System.out.println("\n"+RULES.get(i).name); 
             outs.stream().filter(o->o.feasible).sorted(Comparator.comparingDouble(o->-o.loss[x])).limit(4).forEach(o->System.out.printf("  feasible loss %.1f  %s%n",o.loss[x],o.name));
             outs.stream().filter(o->!o.feasible).sorted(Comparator.comparingDouble(o->o.tot[x]-o.tot[0])).limit(3).forEach(o->System.out.printf("  below 0.9.1 %.1f -> %.1f  %s%n",o.tot[0],o.tot[x],o.name));
