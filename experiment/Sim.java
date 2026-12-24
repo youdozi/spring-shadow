@@ -10,10 +10,13 @@ class Sim {
     }
     static class Job { int op; double at, run, start = -1; int state; Job(int o, double a, double r) { op=o; at=a; run=r; } }
     interface Late { boolean late(Hist h, double waited, double T); }
-    record Rule(String name, double margin, double quantile, String others, boolean none, boolean always) {}
+    record Rule(String name, double margin, double quantile, String others, boolean none, boolean always, double hold) {
+        Rule(String name, double margin, double quantile, String others, boolean none, boolean always) { this(name, margin, quantile, others, none, always, 0); } }
     // others: "any" (0.10.1), "viable" (a waiting candidate that can still finish), "loses" (a viable one that would miss if this one runs)
     static class World {
-        Rule rule; int W; double T; Hist[] h; ArrayDeque<Job> q = new ArrayDeque<>(); List<Job> running = new ArrayList<>();
+        Rule rule; int W; double T; double lastLoss = -1e18;
+        /** Waiting took away a chance this candidate had. */
+        void missed(Job j, double waited, double now) { Hist x = h[j.op]; if (x.count == 0 ? waited > 0.5 : x.fit(waited, T, 0) < x.fit(0, T, 0)) lastLoss = now; } Hist[] h; ArrayDeque<Job> q = new ArrayDeque<>(); List<Job> running = new ArrayList<>();
         boolean fits(Hist x, double waited) { // may this candidate still finish?
             if (x.count == 0) return true;
             int fresh = x.fit(0, T, 0); if (fresh == 0) return false;
@@ -28,7 +31,11 @@ class Sim {
                 if (rule.always) late = x.median * 1.125 > T - waited;
                 else late = lateBy(x, waited, rule.margin, rule.quantile);
                 boolean hopeless = rule.always || x.fit(0, T, rule.margin) > 0 && x.fastest > T - waited;
-                if (late && now - x.lastStart < T && (hopeless || need(c, now))) return true;
+                if (hopeless && x.fit(waited, T, 0) == 0) lastLoss = now;
+                boolean pressed = rule.hold == 0 || now - lastLoss < rule.hold * T;
+                if (rule.name.startsWith("U")) { boolean half = lateBy(x, waited, 0, .5); boolean risk = lateBy(x, waited, 0, 1); int free = W - running.size(), v = 0; for (Job j : q) if (fits(h[j.op], now - j.at)) v++;
+                    if (now - x.lastStart < T && (hopeless || half && v >= free || risk && loses(c, now))) return true; }
+                else if (late && now - x.lastStart < T && (hopeless || pressed && need(c, now))) return true;
             }
             x.probing = late && now - x.lastStart >= T; x.lastStart = now; return false;
         }
@@ -64,12 +71,12 @@ class Sim {
             double ta = next < jobs.size() ? jobs.get(next).at : 1e18, td = done.isEmpty() ? 1e18 : done.peek()[0];
             if (ta <= td) { now = Math.max(now, ta); Job j = jobs.get(next++); calls[j.op]++; if (w.q.size() < 32) w.q.add(j); }
             else { double[] e = done.poll(); now = Math.max(now, e[0]); Job j = byId.remove((int) e[1]); w.running.remove(j);
-                boolean ok = e[2] == 1; if (ok) valid[j.op]++;
+                boolean ok = e[2] == 1; if (ok) valid[j.op]++; else w.missed(j, j.start - j.at, now);
                 double nanos = now - j.start; Hist x = w.h[j.op];
                 if (ok || nanos > x.median) { if (ok && x.probing) { x.count = 0; x.probing = false; } x.add(nanos); } }
             // simultaneous arrivals are microseconds apart, so dispatch after each event
             double t = now;
-            for (Iterator<Job> it = w.q.iterator(); it.hasNext(); ) if (t - it.next().at >= T) it.remove(); // expired while waiting
+            for (Iterator<Job> it = w.q.iterator(); it.hasNext(); ) { Job j = it.next(); if (t - j.at >= T) { it.remove(); w.missed(j, T, t); } } // expired while waiting
             while (w.running.size() < W && !w.q.isEmpty()) {
                 Job j = w.q.poll();
                 if (t - j.at >= T || w.skip(j, t)) continue;
@@ -89,11 +96,22 @@ class Sim {
     static List<Job> jobs(List<Stream> ss, double length, long seed) { Random r = new Random(seed); List<Job> l = new ArrayList<>(); for (int o=0;o<ss.size();o++) { Stream s = ss.get(o); for (double t=s.offset;t<length;t+=s.period) for (int b=0;b<s.burst;b++) l.add(new Job(o,t,s.draw(r))); } l.sort(Comparator.comparingDouble(j -> j.at)); return l; }
     static List<Job> copy(List<Job> l) { List<Job> c = new ArrayList<>(); for (Job j : l) c.add(new Job(j.op,j.at,j.run)); return c; }
     static final List<Rule> RULES = List.of(
-        new Rule("0.9.1",0,0,"",true,false), new Rule("0.10.0",.125,.5,"",false,true), new Rule("0.10.1",.125,.5,"any",false,false),
-        new Rule("margin+viable",.125,.5,"viable",false,false), new Rule("margin+loses",.125,.5,"loses",false,false),
-        new Rule("half+any",0,.5,"any",false,false), new Rule("half+viable",0,.5,"viable",false,false), new Rule("half+loses",0,.5,"loses",false,false),
-        new Rule("none-fit",0,0,"viable",false,false), new Rule("q90+loses",0,.9,"loses",false,false), new Rule("q100+loses",0,1,"loses",false,false),
-        new Rule("mq100+loses",.125,1,"loses",false,false), new Rule("q100+gain",0,1,"gain",false,false), new Rule("mq100+gain",.125,1,"gain",false,false), new Rule("always+gain",0,9,"gain",false,false));
+        new Rule("0.9.1",0,0,"",true,false),
+        new Rule("0.10.0",.125,.5,"",false,true),
+        new Rule("0.10.1",.125,.5,"any",false,false),
+        new Rule("half+any",0,.5,"any",false,false),
+        new Rule("q100+loses",0,1,"loses",false,false),
+        new Rule("Union",0,1,"loses",false,false),
+        new Rule("F1-margin",.125,.5,"any",false,false,1),
+        new Rule("F2-margin",.125,.5,"any",false,false,2),
+        new Rule("F4-margin",.125,.5,"any",false,false,4),
+        new Rule("F16-margin",.125,.5,"any",false,false,16),
+        new Rule("F1-marginV",.125,.5,"viable",false,false,1),
+        new Rule("F4-marginV",.125,.5,"viable",false,false,4),
+        new Rule("F1-q90",0,.9,"any",false,false,1),
+        new Rule("F4-q90",0,.9,"any",false,false,4),
+        new Rule("F1-half",0,.5,"any",false,false,1),
+        new Rule("F4-half",0,.5,"any",false,false,4));
     static Stream parse(String t) { String[] p = t.split("[@x+]"); double off = p.length>3?Double.parseDouble(p[3]):0; double per=Double.parseDouble(p[1]); int b=Integer.parseInt(p[2]);
         if (p[0].contains("~")) { String[] q=p[0].split("~"); return new Stream(null,null,Double.parseDouble(q[0]),Double.parseDouble(q[1]),per,b,off); }
         String[] c=p[0].split(","); double[] a=new double[c.length], s=new double[c.length]; for (int i=0;i<c.length;i++){String[] q=c[i].split("\\*"); a[i]=Double.parseDouble(q[0]); s[i]=q.length>1?Double.parseDouble(q[1])/100:1;} return new Stream(a,s,0,0,per,b,off); }
