@@ -24,7 +24,7 @@ Maven Central에 공개된 Spring Shadow를 실제 PostgreSQL과 Redis를 쓰는
 
 | | 판정에 쓰는 값 | 필요한 짝 |
 | --- | --- | --- |
-| 하루 시험 | 그날 짝지은 차이 전체의 중앙값, 그리고 요청이 가장 많은 차례만 모은 중앙값. LOCAL과 REMOTE를 따로 봅니다. | 전체 12, 가장 많은 차례 8 |
+| 하루 시험 | 그날 짝지은 차이 전체의 중앙값, 그리고 요청이 가장 많은 차례만 모은 중앙값. LOCAL과 REMOTE를 따로 봅니다. | 전체 12, 가장 많은 차례 12 |
 | 과부하 측정 | 서버마다 구한 중앙값. 서버 3대가 모두 한도 안이어야 합니다. | 서버마다 12 |
 
 - 짝은 같은 서버에서 같은 요청량과 구성으로 이어서 잰 대조군과 시험 앱입니다. 앱을 부르는 순서는 번갈아 바꿉니다.
@@ -39,7 +39,14 @@ Maven Central에 공개된 Spring Shadow를 실제 PostgreSQL과 Redis를 쓰는
 | --- | --- | --- | --- | --- | --- |
 | 측정 편차(ms) | -0.73~+0.48 | -0.46~+0.43 | -0.33~+0.36 | -0.18~+0.24 | -0.18~+0.16 |
 
-12짝이면 편차가 한도의 약 5%이고 그 뒤로는 거의 줄지 않습니다. 가장 많은 차례는 5시간에 10번 안팎이라 8짝으로 정했습니다.
+하루 계획의 가장 낮은 부하와 가장 높은 부하에서도 서버 3대에서 12짝씩 40초 블록으로 쟀습니다.
+
+| 짝 수 | 3 | 6 | 8 | 12 | 17 |
+| --- | --- | --- | --- | --- | --- |
+| 초당 24건(ms) | -0.32~+0.50 | -0.18~+0.34 | -0.16~+0.32 | -0.14~+0.26 | -0.12~+0.24 |
+| 초당 180건, 20건씩 몰림(ms) | -0.50~+2.49 | -0.35~+1.10 | -0.27~+0.86 | -0.26~+0.29 | -0.18~+0.22 |
+
+12짝이면 어느 부하에서나 편차가 0.3ms 이내로 한도의 약 6%이고, 그 뒤로는 조금만 줄어듭니다. 처음에는 가장 많은 차례를 8짝으로 정했지만 최고 부하에서 편차가 0.86ms까지 커서, 5시간 결과를 열기 전에 12짝으로 올렸습니다. 한 차례를 156초로 줄여 5시간에 약 65번, 가장 많은 차례가 약 16번 나오게 했습니다.
 
 이 방식이 막지 못하는 것도 있습니다. CPU를 50ms 쓰는 후보를 워커 4개로 돌린 `cpu-4`의 서버별 증가는 +2.8, +4.8, +3.8ms였습니다(0.10.1, 6짝). CPU 후보에서는 짝끼리의 편차도 커서 12짝의 중앙값이 -0.4~+1.3ms 움직입니다. 따라서 이 조건은 실제 증가가 5ms보다 작아도 `FAIL`이 될 수 있습니다. 그래도 조건과 한도는 그대로 둡니다. `cpu-4`는 과부하 측정에만 있고, 하루 계획의 CPU 후보는 10ms를 쓰며 워커는 기본값 2개입니다.
 
@@ -81,11 +88,11 @@ The 14-day schedule is off. To start it, check the default of `PILOT_VERSION` in
 
 The owner's limit is 5 ms. The method was fixed before the five-hour result of 0.10.1 and any result of 0.10.2 were read. The limit is not raised, no condition is dropped, and a day above the limit is not repeated to make it pass.
 
-- A day is judged by the median of all paired differences of that day, and by a second median over its busiest rounds only, because a peak lasts a quarter of the day and would be hidden otherwise. LOCAL and REMOTE are judged separately. A day needs 12 pairs, and 8 in the busiest rounds. Days are never averaged.
+- A day is judged by the median of all paired differences of that day, and by a second median over its busiest rounds only, because a peak lasts a quarter of the day and would be hidden otherwise. LOCAL and REMOTE are judged separately. Each median needs 12 pairs. Days are never averaged.
 - An overload scenario is judged by the median of each machine. All of at least three machines must stay within the limit, with 12 pairs each. Machines really differ, so a pooled median would hide a slow one.
 - A pair is the application and its control on the same machine, one after the other, with the same rate and mix. The order alternates.
 - More than 5 ms is `FAIL`, however few the pairs. Too few pairs within the limit are `INCOMPLETE`, never a pass. A shortened day of 14 minutes always has too few.
 
-Two copies without Spring Shadow differed by -0.55 to +0.68 ms in a single pair. Resampled from these, 99.9% of medians lie within -0.46 to +0.43 ms for 6 pairs, -0.33 to +0.36 ms for 8, -0.18 to +0.24 ms for 12 and -0.18 to +0.16 ms for 17. More than 12 pairs hardly help.
+Two copies without Spring Shadow differed by -0.55 to +0.68 ms in a single pair. Resampled from these, 99.9% of medians lie within -0.46 to +0.43 ms for 6 pairs, -0.33 to +0.36 ms for 8, -0.18 to +0.24 ms for 12 and -0.18 to +0.16 ms for 17. At 24 and 180 requests/s, the lowest and highest load of the daily plans, 12 pairs give -0.14 to +0.26 ms and -0.26 to +0.29 ms. At 180 requests/s, 8 pairs gave up to +0.86 ms, so the busiest rounds were raised from 8 to 12 pairs before the five-hour result was opened. More than 12 pairs help little. A full day has about 65 rounds, 16 of them at the peak.
 
 With `cpu-4`, the increase was +2.8, +4.8 and +3.8 ms on three machines (0.10.1, 6 pairs). Pairs also differ more there, so a median of 12 may move by -0.4 to +1.3 ms. This scenario may therefore fail although the real increase is below 5 ms. It stays in the overload verdict with the same limit. The daily plans do not contain it: their CPU candidate needs 10 ms and runs on the default of two workers.
