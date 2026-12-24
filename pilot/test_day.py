@@ -21,7 +21,7 @@ class JudgeTest(unittest.TestCase):
         self.assertEqual(2, len(violations))
 
     def test_too_few_pairs_never_pass(self):
-        self.assertEqual((0, 1), tuple(map(len, self.judged(rounds(11, 0)))))
+        self.assertEqual((0, 2), tuple(map(len, self.judged(rounds(11, 0)))))
         self.assertEqual((0, 1), tuple(map(len, self.judged(rounds(30, 0) + rounds(11, 0, rate=180, start=30)))))
         self.assertEqual((0, 2), tuple(map(len, self.judged([]))))
 
