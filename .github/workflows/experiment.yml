@@ -1,0 +1,57 @@
+name: Skip matrix
+on:
+  push:
+    branches: ['verify/0.10.2-matrix*']
+permissions:
+  contents: read
+jobs:
+  matrix:
+    name: ${{ matrix.group }} ${{ matrix.shard }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include: [{"group": "review", "shard": 0, "shards": 1, "runs": 8, "args": ""}, {"group": "overload", "shard": 0, "shards": 1, "runs": 8, "args": ""}, {"group": "mixed", "shard": 0, "shards": 2, "runs": 4, "args": ""}, {"group": "mixed", "shard": 1, "shards": 2, "runs": 4, "args": ""}, {"group": "grid", "shard": 0, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 1, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 2, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 3, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 4, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 5, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 6, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 7, "shards": 8, "runs": 3, "args": ""}, {"group": "random", "shard": 0, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 1, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 2, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 3, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 4, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 5, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 6, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 7, "shards": 8, "runs": 3, "args": "160 11"}]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build this version and download the published ones
+        run: |
+          set -euo pipefail
+          mvn -q --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml -pl shadow-core -am -DskipTests package
+          mkdir -p jars out
+          cp shadow-core/target/shadow-core-*[0-9].jar jars/core-new.jar
+          base=https://repo1.maven.org/maven2/io
+          for a in opentelemetry-api opentelemetry-context; do
+            curl -sSfL --retry 8 --retry-all-errors -o jars/$a.jar $base/opentelemetry/$a/1.19.0/$a-1.19.0.jar
+          done
+          for v in 0.9.1 0.10.1; do
+            curl -sSfL --retry 8 --retry-all-errors -o jars/core-$v.jar $base/github/youdozi/shadow-core/$v/shadow-core-$v.jar
+          done
+          sha256sum jars/*
+          for v in 0.9.1 0.10.1 new; do mkdir classes-$v; javac -d classes-$v -cp jars/core-$v.jar experiment/SkipExperiment.java; done
+      - name: Compare
+        run: |
+          set -euo pipefail
+          python3 experiment/conditions.py ${{ matrix.group }} ${{ matrix.shard }} ${{ matrix.shards }} ${{ matrix.args }} > conditions.txt
+          wc -l conditions.txt; lscpu | grep "Model name"
+          for run in $(seq 1 ${{ matrix.runs }}); do
+            for v in 0.9.1 0.10.1 new; do
+              java -Xmx1g -Dbuild=$v -cp classes-$v:jars/core-$v.jar:jars/opentelemetry-api.jar:jars/opentelemetry-context.jar \
+                SkipExperiment 40 $(( ${{ matrix.first || 0 }} + run )) fixed,adaptive conditions.txt > out/${{ matrix.group }}-${{ matrix.shard }}-$v-$run.jsonl &
+            done
+            wait
+          done
+          uptime
+          python3 experiment/compare.py out | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ${{ matrix.group }}-${{ matrix.shard }}-${{ matrix.first || 0 }}
+          path: out
