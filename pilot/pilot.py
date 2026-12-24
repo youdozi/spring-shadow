@@ -9,7 +9,7 @@ import signal
 import sys
 
 from day import day
-from harness import OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, Lab, bad, http, leaking, p95_increase
+from harness import MIN_PAIRS, OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, Lab, bad, http, leaking, p95_increase
 from scenarios import REMOTE, SCENARIOS
 
 RATE = 100
@@ -71,8 +71,11 @@ def measure(lab, jars, name, pairs, seconds):
         tested = lab.start("shadow", jars["shadow"], *both, *shadow)
     # REMOTE compares the total only, so its traffic consists of totals.
     options = {"mix": "total:95,unknown:5"} if target else {}
+    rate, seconds = traffic.get("rate", RATE), traffic.get("seconds", seconds)
+    if "burst" in traffic:
+        options["burst"] = traffic["burst"]
     for app in (control, tested, control, tested):
-        lab.block(app, 15, RATE, **options)
+        lab.block(app, 15, rate, **options)
     if traffic.get("fault") == "freeze":
         target.process.send_signal(signal.SIGSTOP)
     elif traffic.get("fault") == "kill":
@@ -82,11 +85,11 @@ def measure(lab, jars, name, pairs, seconds):
         order = (control, tested) if pair % 2 == 0 else (tested, control)
         for app in order:
             # Both halves of a pair send the same requests.
-            blocks.append({"pair": pair, **lab.block(app, seconds, RATE, seed=pair + 1, **options)})
+            blocks.append({"pair": pair, **lab.block(app, seconds, rate, seed=pair + 1, **options)})
         readings.append({app.name: app.memory() for app in (control, tested)})
     quotes = sum(block["quotes_ok"] for block in blocks)
     lab.golden(control)
-    return {"scenario": name, "about": about, "rate": RATE, "seconds": seconds, "tested": tested.name, "blocks": blocks,
+    return {"scenario": name, "about": about, "rate": rate, "seconds": seconds, "tested": tested.name, "blocks": blocks,
             "memory": readings, "saved_quotes": lab.saved_quotes(), "quotes_ok_measured": quotes}
 
 
@@ -100,7 +103,7 @@ def main():
     commands.add_parser("selftest")
     measuring = commands.add_parser("measure")
     measuring.add_argument("scenarios", nargs="+", choices=SCENARIOS)
-    measuring.add_argument("--pairs", type=int, default=6)
+    measuring.add_argument("--pairs", type=int, default=MIN_PAIRS)
     measuring.add_argument("--seconds", type=int, default=20)
     daily = commands.add_parser("day")
     daily.add_argument("--plan", type=int, required=True, help="number of the daily plan, from 0")

@@ -20,7 +20,8 @@ on:
       scenarios:
         description: 'measure: JSON list of scenario groups, each a space-separated list'
         default: >-
-          ["noise local local-adaptive local-off", "db-default db-shared-2 db-shared-3 db-shared-4 db-shared-4-long db-shared-4-1pct db-shared-4-adaptive db-own-pool",
+          ["noise local local-adaptive local-off", "db-default db-shared-2 db-shared-3 db-own-pool db-own-pool-long db-shared-2-long db-shared-3-long",
+          "db-shared-4 db-shared-4-long db-shared-4-1pct db-shared-4-adaptive",
           "cpu-1 cpu-2 cpu-4 cpu-2-1pct cpu-2-adaptive", "remote remote-nodelay remote-slow remote-slow-async remote-frozen remote-down"]
       repeats:
         description: 'measure: JSON list naming the repetitions, each on its own machine'
@@ -189,7 +190,7 @@ jobs:
     if: inputs.mode == 'measure'
     name: Measure (${{ matrix.scenarios }}, ${{ matrix.repeat }})
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 90
     permissions:
       contents: read
     strategy:

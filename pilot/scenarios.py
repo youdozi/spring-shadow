@@ -28,6 +28,9 @@ NOT_RECOMMENDED = {"db-shared-4", "db-shared-4-long", "db-shared-4-limited", "db
 SCENARIOS = {
     # Two copies without Spring Shadow. Their difference is the noise of this method.
     "noise": ("two copies without Shadow", [], None, {}),
+    # The same under the lowest rate and the highest peak of the daily plans, in blocks as long as those of the control there.
+    "noise-low": ("two copies without Shadow, 24 requests/s", [], None, {"rate": 24, "seconds": 40}),
+    "noise-peak": ("two copies without Shadow, 180 requests/s in bursts of 20", [], None, {"rate": 180, "burst": 20, "seconds": 40}),
     "local": ("LOCAL, every request, fast candidate", [], LOCAL, {}),
     "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
     "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),
