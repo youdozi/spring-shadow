@@ -1,0 +1,89 @@
+name: Varied run times and documented commands
+on:
+  push:
+    branches: ['verify/0.10.2-review-variance']
+permissions:
+  contents: read
+jobs:
+  varied:
+    # Published JARs only. Seeds 1 to 12 of each condition, as with --runs 12.
+    name: ${{ matrix.condition.name }} seeds from ${{ matrix.first }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        first: [1, 4, 7, 10]
+        condition:
+          - {name: 22-uniform, load: '500/8/q=40~500@1645x22'}
+          - {name: 22-skewed, load: '500/8/q=101*10,145*10,180*10,214*10,250*10,291*10,340*10,405*10,503*10,724*10@1645x22'}
+          - {name: 14-uniform, load: '500/8/q=80~500@1066x14'}
+          - {name: 14-skewed, load: '500/8/q=108*10,156*10,193*10,230*10,269*10,313*10,365*10,435*10,540*10,778*10@1066x14'}
+          - {name: 25-two, load: '250/8/q=126*80,189*20@858x25'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: {distribution: temurin, java-version: '17'}
+      - env:
+          FIRST_RUN: ${{ matrix.first }}
+          LOAD: ${{ matrix.condition.load }}
+        run: |
+          set -o pipefail
+          python3 scripts/run-shadow-skips.py --version 0.9.1 --version 0.10.1 --version 0.10.2 --sampler fixed \
+            --seconds 80 --runs 3 --condition "$LOAD" --out out | tee -a "$GITHUB_STEP_SUMMARY"
+          sha256sum out/*.jar
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: varied-${{ matrix.condition.name }}-${{ matrix.first }}
+          path: |
+            out/*.jsonl
+            out/*.md
+            out/*.txt
+  documented:
+    # The commands of measure-skipped-candidates.md as written, in a new clone of the tag.
+    name: documented ${{ matrix.name }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {name: release, block: 0, keep: 'group release'}
+          - {name: grid, block: 0, keep: 'group grid'}
+          - {name: mixed, block: 0, keep: 'group mixed'}
+          - {name: random, block: 0, keep: 'group random'}
+          - {name: queue, block: 1, keep: '^mode=matrix'}
+          - {name: varied, block: 1, keep: '^mode=varied'}
+          - {name: stale, block: 1, keep: '^mode=stale'}
+          - {name: idle-1, block: 1, keep: '^idle 250:225'}
+          - {name: idle-2, block: 1, keep: '^idle 250:230:100'}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: {distribution: temurin, java-version: '17'}
+      - env:
+          BLOCK: ${{ matrix.block }}
+          KEEP: ${{ matrix.keep }}
+        run: |
+          python3 - > "$RUNNER_TEMP/commands.sh" <<'P'
+          import os, re
+          text = open("scripts/measure-skipped-candidates.md").read()
+          block = re.findall(r"```bash\n(.*?)```", text, re.S)[int(os.environ["BLOCK"])]
+          for line in re.sub(r"\\\n\s*", "", block).splitlines():
+              command = re.match(r"python3 |mode=|idle \d", line)
+              if not command or re.search(os.environ["KEEP"], line):
+                  print(line)
+          P
+          git clone --quiet --branch v0.10.2 "https://github.com/$GITHUB_REPOSITORY.git" "$RUNNER_TEMP/clone"
+          cd "$RUNNER_TEMP/clone"; git rev-parse HEAD; cat "$RUNNER_TEMP/commands.sh"
+          bash -e "$RUNNER_TEMP/commands.sh"
+          mkdir "$RUNNER_TEMP/result"; wc -l /tmp/skips-*/*.jsonl
+          cp /tmp/skips-*/*.jsonl "$RUNNER_TEMP/result"; cp /tmp/skips-*/table.md "$RUNNER_TEMP/result" 2>/dev/null || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: documented-${{ matrix.name }}
+          path: ${{ runner.temp }}/result

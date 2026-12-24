@@ -195,7 +195,8 @@ def main():
         subprocess.run(["javac", "-cp", classpaths[version], "-d", classes, ROOT / "scripts/ShadowSkips.java"],
                        check=True)
     rows = []
-    for run in range(1, args.runs + 1):
+    first = int(os.environ.get("FIRST_RUN", 1))
+    for run in range(first, first + args.runs):
         # The versions run at the same time, so a slow machine affects all of them.
         processes = {version: subprocess.Popen(
             ["java", f"-Dbuild={version}", "-cp", classpath, "ShadowSkips", str(args.seconds), str(run),

@@ -43,6 +43,7 @@ LATER_RELEASES = {
         "shadow-core": "33e8fdd2f44a0d9df90eaa248aef32ea81360bb434f75e24e8656a56f8e25559",
         "shadow-spring-boot-starter": "370d20fbece21c1ed1e17ca13c2aa7cc671b8971a959e42b32a430d406235885",
     },
+    "0.10.2": {"shadow-core": "8769b063e644d54d0ce8a678b866c8d1bc71d55d53ce32020eaeb4065f1602b1"},
 }
 # These already skip late candidates, so fixed overload coverage has to stay within 3 points instead of rising.
 SKIPS_LATE_CANDIDATES = {"0.10.0", "0.10.1"}

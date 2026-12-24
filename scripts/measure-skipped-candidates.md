@@ -10,7 +10,7 @@ At the tag `v0.10.2`, `checkout` is the library built from that source. `run-sha
 checks their SHA-256 and prints the table.
 
 ```bash
-./mvnw -B -pl shadow-core package -DskipTests
+mvn -B -pl shadow-core package -DskipTests
 versions="--version 0.9.1 --version 0.10.1 --version checkout"
 python3 scripts/run-shadow-skips.py $versions --group release --runs 8 --out /tmp/skips-release
 python3 scripts/run-shadow-skips.py $versions --group grid --sampler fixed --runs 2 --shard 0/8 --out /tmp/skips-grid-0
