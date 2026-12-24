@@ -2,9 +2,9 @@
 
 import json
 import secrets
-import shutil
 import signal
 import statistics
+import subprocess
 import time
 from urllib.error import HTTPError
 
@@ -239,7 +239,8 @@ def day(make_lab, jars, args):
         carried, final = run.run(expected)
         saved.write_text(json.dumps(final))
         lab.redis("SAVE")
-        shutil.copyfile(lab.redis_dir / "dump.rdb", state / "dump.rdb")
+        # The dump belongs to the user of the container.
+        (state / "dump.rdb").write_bytes(subprocess.check_output(["docker", "exec", "pilot-redis", "cat", "/data/dump.rdb"]))
         result["history"] = carried or ("expired" if expired else "none")
     except Exception as failure:
         # An unexpected stop is never a pass. A crash of an application ends here as well.
