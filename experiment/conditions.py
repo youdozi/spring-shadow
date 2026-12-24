@@ -113,7 +113,8 @@ def rand(count, seed):
 
 if __name__ == "__main__":
     group, shard, shards = sys.argv[1], int(sys.argv[2]), int(sys.argv[3])
-    groups = {"review": REVIEW + FIXED_IN_0101, "overload": OVERLOAD, "grid": grid(), "mixed": mixed(),
+    suspects = open(__file__.replace("conditions.py", "suspects.txt")).read().split()
+    groups = {"suspects": suspects, "review": REVIEW + FIXED_IN_0101, "overload": OVERLOAD, "grid": grid(), "mixed": mixed(),
               "random": rand(int(sys.argv[4]) if len(sys.argv) > 4 else 160, int(sys.argv[5]) if len(sys.argv) > 5 else 1)}
     chosen = groups[group][shard::shards]
     print("\n".join(f"{c} {'fits' if fits(c) else 'over'}" for c in chosen))

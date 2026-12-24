@@ -12,7 +12,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: [{"group": "review", "shard": 0, "shards": 1, "runs": 8, "args": ""}, {"group": "overload", "shard": 0, "shards": 1, "runs": 8, "args": ""}, {"group": "mixed", "shard": 0, "shards": 2, "runs": 4, "args": ""}, {"group": "mixed", "shard": 1, "shards": 2, "runs": 4, "args": ""}, {"group": "grid", "shard": 0, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 1, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 2, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 3, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 4, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 5, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 6, "shards": 8, "runs": 3, "args": ""}, {"group": "grid", "shard": 7, "shards": 8, "runs": 3, "args": ""}, {"group": "random", "shard": 0, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 1, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 2, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 3, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 4, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 5, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 6, "shards": 8, "runs": 3, "args": "160 11"}, {"group": "random", "shard": 7, "shards": 8, "runs": 3, "args": "160 11"}]
+        include: [{"group": "suspects", "shard": 0, "shards": 3, "runs": 12, "first": 100, "args": ""}, {"group": "suspects", "shard": 0, "shards": 3, "runs": 12, "first": 200, "args": ""}, {"group": "suspects", "shard": 0, "shards": 3, "runs": 12, "first": 300, "args": ""}, {"group": "suspects", "shard": 1, "shards": 3, "runs": 12, "first": 100, "args": ""}, {"group": "suspects", "shard": 1, "shards": 3, "runs": 12, "first": 200, "args": ""}, {"group": "suspects", "shard": 1, "shards": 3, "runs": 12, "first": 300, "args": ""}, {"group": "suspects", "shard": 2, "shards": 3, "runs": 12, "first": 100, "args": ""}, {"group": "suspects", "shard": 2, "shards": 3, "runs": 12, "first": 200, "args": ""}, {"group": "suspects", "shard": 2, "shards": 3, "runs": 12, "first": 300, "args": ""}]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -44,7 +44,7 @@ jobs:
           for run in $(seq 1 ${{ matrix.runs }}); do
             for v in 0.9.1 0.10.1 new; do
               java -Xmx1g -Dbuild=$v -cp classes-$v:jars/core-$v.jar:jars/opentelemetry-api.jar:jars/opentelemetry-context.jar \
-                SkipExperiment 40 $(( ${{ matrix.first || 0 }} + run )) fixed,adaptive conditions.txt > out/${{ matrix.group }}-${{ matrix.shard }}-$v-$run.jsonl &
+                SkipExperiment 40 $(( ${{ matrix.first || 0 }} + run )) ${{ matrix.group == 'suspects' && 'adaptive' || 'fixed,adaptive' }} conditions.txt > out/${{ matrix.group }}-${{ matrix.shard }}-$v-$run.jsonl &
             done
             wait
           done
