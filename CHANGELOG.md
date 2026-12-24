@@ -3,6 +3,7 @@
 ## 0.10.2
 
 - Fix LOCAL candidates being skipped although they would finish in time. 0.10.1 added up to an eighth to the usual run time, so bursts that the workers could handle lost up to a third of their comparisons. It also gave way to candidates that could not finish, or that another worker was about to take. A candidate is now skipped only when no recent run would have finished in the time left, or when it is unlikely to finish and that saves another candidate. Overload gains remain.
+- Fix REMOTE responses that arrived about 40 ms late on Linux when TARGET runs on JDK 17 or 21. Two workers finished only about 50 comparisons per second. TARGET now sets the system property `sun.net.httpserver.nodelay` when it starts, unless you set it. This applies to every JDK `HttpServer` in the same JVM. The problem dates back to 0.1.0.
 - Check public API compatibility, mixed-version REMOTE and overload behavior against 0.10.1 in CI.
 - Align Starter and Core at `0.10.2`. The public API, setting keys, wire formats and storage formats are unchanged. See the [Korean and English release notes](docs/release-0.10.2.md).
 
