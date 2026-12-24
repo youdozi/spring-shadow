@@ -23,6 +23,7 @@ def summarize(runs):
     count = {side: {"requests": 0, "wrong": {}, "wait_failed": 0} for side in ("control", "tested")}
     waits = {side: [] for side in ("control", "tested")}
     shadow, cpu, peaks = {}, {"control": [], "tested": []}, {"control": {}, "tested": {}}
+    databases, held = [], {"control": [], "tested": []}
     duplicates = late = planned = 0
     for run in runs:
         pairs = {}
@@ -35,6 +36,10 @@ def summarize(runs):
             count[side]["wait_failed"] += block["original_wait"]["failed"]
             waits[side].append(block["original_wait"]["p95_ms"])
             cpu[side].append(block["cpu_cores"])
+            if block.get("candidate_database", {}).get("mean_ms") is not None:
+                databases.append(block["candidate_database"]["mean_ms"])
+            if "connection_held_max_ms" in block:
+                held[side].append(block["connection_held_max_ms"])
             for key, value in block["peaks"].items():
                 peaks[side][key] = max(peaks[side].get(key, 0), value)
             late += block["late_starts"]
@@ -65,6 +70,8 @@ def summarize(runs):
         "difference_ms": {key: {**spread(values), "by_run": [round(v, 3) for v in per_run[key]]} for key, values in differences.items()},
         "original_wait_p95_ms": {side: spread(known(values)) if known(values) else None for side, values in waits.items()},
         "cpu_cores": {side: round(statistics.median(values), 2) for side, values in cpu.items()},
+        "candidate_database_mean_ms": spread(databases) if databases else None,
+        "connection_held_max_ms": {side: max(values) if values else None for side, values in held.items()},
         "peaks": peaks, "shadow": shadow,
         "retained": {side: {key: int(statistics.median(r[key] for r in values)) for key in ("heap", "threads")}
                      for side, values in memory.items()}}

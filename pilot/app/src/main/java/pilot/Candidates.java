@@ -2,13 +2,18 @@ package pilot;
 
 import java.lang.management.ManagementFactory;
 import java.util.List;
+import java.util.function.Supplier;
 
 import com.zaxxer.hikari.HikariDataSource;
+import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import pilot.Model.Line;
 import pilot.Model.Quote;
@@ -21,20 +26,23 @@ public class Candidates implements AutoCloseable {
      * @param dbMillis      extra time in the database while holding a connection
      * @param cpuMillis     extra CPU time, spent without reacting to interrupts
      * @param ownPool       connections of a separate pool, or 0 to share the pool of the original
+     * @param dbLimitMillis PostgreSQL statement_timeout of the candidate's transaction, or 0 for none
      * @param mismatchEvery customers whose number is a multiple of this get a wrong total, 0 for none
      * @param failEvery     customers whose number is a multiple of this make the candidate fail, 0 for none
      */
     @ConfigurationProperties("pilot.candidate")
     public record Settings(@DefaultValue("0") int dbMillis, @DefaultValue("0") int cpuMillis,
-                           @DefaultValue("0") int ownPool, @DefaultValue("0") int mismatchEvery,
-                           @DefaultValue("0") int failEvery) {
+                           @DefaultValue("0") int ownPool, @DefaultValue("0") int dbLimitMillis,
+                           @DefaultValue("0") int mismatchEvery, @DefaultValue("0") int failEvery) {
     }
 
     private final Settings settings;
     private final JdbcTemplate jdbc;
     private final HikariDataSource own;
+    private final TransactionTemplate limited;
+    private final Timer database;
 
-    Candidates(Settings settings, JdbcTemplate shared, @Value("${spring.datasource.url}") String url,
+    Candidates(Settings settings, JdbcTemplate shared, MeterRegistry meters, @Value("${spring.datasource.url}") String url,
                @Value("${spring.datasource.username}") String user) {
         this.settings = settings;
         if (settings.ownPool() == 0) {
@@ -50,9 +58,24 @@ public class Candidates implements AutoCloseable {
             own.setReadOnly(true);
             jdbc = new JdbcTemplate(own);
         }
+        limited = new TransactionTemplate(new DataSourceTransactionManager(jdbc.getDataSource()));
+        // Covers the wait for a connection as well as the time the candidate keeps it.
+        database = Timer.builder("pilot.candidate.database").register(meters);
     }
 
     public Summary summary(int customer) {
+        return database(() -> load(customer));
+    }
+
+    /** SET LOCAL ends with the transaction, so the limit never reaches an original that uses the connection later. */
+    private <T> T database(Supplier<T> work) {
+        return database.record(() -> settings.dbLimitMillis() == 0 ? work.get() : limited.execute(transaction -> {
+            jdbc.execute("set local statement_timeout = " + settings.dbLimitMillis());
+            return work.get();
+        }));
+    }
+
+    private Summary load(int customer) {
         burden(customer);
         String sql = """
                 select c.tier, r.id, r.placed_on::text as day, sum(l.quantity::bigint * l.unit_cents) as cents
@@ -77,7 +100,14 @@ public class Candidates implements AutoCloseable {
 
     /** Computes only. The original alone writes. */
     public long quote(Quote quote) {
-        burden(1);
+        if (settings.dbMillis() > 0) {
+            database(() -> {
+                burden(1);
+                return null;
+            });
+        } else {
+            burden(1);
+        }
         long subtotal = (long) quote.unitPrice() * quote.quantity();
         long discount = quote.member() ? Math.floorDiv(subtotal, 10) : 0;
         return subtotal - discount + (subtotal < 50_000 ? 3_000 : 0);
