@@ -53,6 +53,7 @@ class Day:
         self.quotes_ok, self.round, self.version = 0, 0, "shadow"
         self.control = lab.start("control", jars["control"])
         lab.golden(self.control)
+        self.control.stop()
 
     def windows(self, name, backend):
         return ["--shadow.readiness-windows.enabled=true", f"--shadow.readiness-windows.backend={backend}",
@@ -63,7 +64,10 @@ class Day:
                 f"--shadow.readiness-windows.history-directory={self.histories}"]
 
     def start(self, version, enabled=True):
-        """Starts a LOCAL application with FILE history and a REMOTE pair with Redis history."""
+        """Starts a LOCAL application with FILE history, a REMOTE pair with Redis history and the control.
+
+        A JVM that just started is slow. The control starts and warms up together with the others, so that this counts for neither.
+        """
         self.version = version
         jar, cost = self.jars[version], COSTS[self.plan["cost"]]
         sampling = ADAPTIVE if self.plan["sampling"] == "adaptive" else []
@@ -78,8 +82,10 @@ class Day:
         self.local = self.lab.start("shadow", jar, *switch(LOCAL), *sampling, *cost, *self.windows("shadow", "FILE"))
         self.source = self.lab.start("source", jar, *switch(REMOTE), *sampling, port, "--shadow.role=SOURCE",
                                      *self.windows("source", "REDIS"), env=token)
-        for app in (self.local, self.source):
-            self.lab.block(app, 5, 30, mix=self.mix(app))
+        self.control = self.lab.start("control", self.jars["control"])
+        for app, partner, seconds in ((self.local, self.local, 20), (self.control, self.local, 10),
+                                      (self.source, self.source, 20), (self.control, self.source, 10)):
+            self.lab.block(app, seconds, 100, mix=self.mix(partner))
 
     def mix(self, app):
         return "total:95,unknown:5" if app.name == "source" else "summary:40,total:40,quote:15,unknown:5"
@@ -142,7 +148,7 @@ class Day:
         return detail
 
     def stop(self, how=signal.SIGTERM):
-        for app in (self.local, self.source, self.target):
+        for app in (self.local, self.source, self.target, self.control):
             app.stop(how)
 
     def stop_under_load(self, how):
@@ -152,6 +158,7 @@ class Day:
             app.process.wait(60)
             self.check(f"{app.name} serves until SIG{how}", record["outcomes"].get("ok", 0) > 0, record["outcomes"])
         self.target.stop()
+        self.control.stop()
 
     def targets(self, app):
         now = metrics(app.port)
