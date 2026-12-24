@@ -58,7 +58,7 @@ java -jar target/shadow-annotation-1.jar --shadow.enabled=false
 
 - `shadow.enabled`를 생략하면 LOCAL에서 애너테이션으로 지정한 동기 메서드를 비교합니다. `shadow.enabled=false`, `shadow.sample-rate=0`, `shadow.final-check.mode=OFF`처럼 명시한 설정이 우선합니다. 기존 `Shadow.compare`와 `@ShadowStep`에는 종전과 같이 `shadow.enabled=true`가 필요합니다. 사용자가 선언한 `Shadow`, `ValueComparator`, `ReportCollector` 빈이 우선하며, 사용자 비교기는 `ValueComparator.differences`에서 노출 가능한 상세 정보를 제공할 수 있습니다.
 - 다른 Spring 빈에서 프록시를 거쳐 메서드를 호출하세요. 같은 빈 안에서 직접 호출하면 비교가 시작되지 않습니다. 동기 값을 반환하는 public 인스턴스 메서드에 `@Shadow(target = "newCalculate")`를 붙이고, 같은 빈에 인자 타입이 같고 반환 타입이 호환되는 별도의 public 후보 메서드를 둡니다. 두 메서드는 final이면 안 됩니다. 인터페이스 프록시에서는 두 메서드를 인터페이스에 선언합니다. LOCAL 계약을 쓰면 애너테이션의 `operation`을 계약의 작업 ID에 맞춥니다. 대상이 잘못되면 `Invalid @Shadow configuration` 메시지에서 문제 메서드와 수정 방법을 확인할 수 있습니다.
-- 불변 입력과 반환값을 사용하세요. 후보에는 DB 접근, 외부 호출, 메시지 발행, 쓰기 등 부작용을 두지 않습니다. 두 계산은 같은 인자 객체를 사용하며 후보는 요청 스레드 밖에서 비동기로 실행될 수 있습니다.
+- 불변 입력과 반환값을 사용하세요. 후보에는 DB 접근, 외부 호출, 메시지 발행, 쓰기 등 부작용을 두지 않습니다. 후보가 DB를 꼭 조회해야 한다면 [DB 연결 부족을 막는 설정](#후보가-db를-조회할-때)을 먼저 적용하세요. 두 계산은 같은 인자 객체를 사용하며 후보는 요청 스레드 밖에서 비동기로 실행될 수 있습니다.
 - 기본 비교기는 기존 동등성 판정을 유지합니다. 최종값이 서로 다른 같은 Java record 타입이면 `ReportCollector.Detailed`와 기본 로그에 값이 바뀐 스칼라 필드와 `null`로 바뀌거나 `null`에서 값이 생긴 필드 경로를 표시합니다. 중첩 경로는 네 구성요소까지, 탐색은 최대 64개 필드, 출력은 최대 8개 경로입니다. 다른 반환 타입에는 기존 비교 판정이 표시됩니다.
 - 기본 로그는 필드 값을 숨깁니다. `shadow.differences.value-paths[0]=totalCents`는 비교하는 모든 record에서 해당 경로의 값 표시를 허용합니다. 적용되는 모든 작업에서 기록해도 되는 필드만 지정하세요. 기본형 래퍼, 문자열, enum 이름, null을 한 줄에 최대 UTF-16 코드 단위 80개로 표시합니다. 다시 숨기려면 허용 목록에서 해당 경로를 제거합니다.
 - `shadow.sample-rate`는 0~1로 설정합니다. `shadow.timeout`은 `250ms`와 같은 양의 기간을 쓰고 작업자 수와 큐 크기는 양의 정수로 설정하세요. `shadow.differences.value-paths`에는 `totals.shippingCents` 같은 정확한 경로를 지정합니다. 후보 실행에 실패하면 테스트 환경에서 같은 불변 입력으로 후보 메서드를 직접 실행해 확인하세요.
@@ -514,6 +514,33 @@ curl -fsS http://127.0.0.1:18181/demo/readiness > readiness.json
 - `shadow.candidates.queue.depth`, `shadow.collection.lost`, 힙 사용량, 스레드 수
 
 서비스 하나의 결과를 다른 서비스에 그대로 적용하지 마세요. 후보 실행 시간과 요청이 몰리는 방식이 다르면 같은 설정에서도 유효 비교율이 크게 달라집니다.
+
+### 후보가 DB를 조회할 때
+
+**LOCAL 후보가 원본과 같은 연결 풀을 쓰면 원본 요청이 실패할 수 있습니다.** `shadow.timeout`은 비교를 끝낼 뿐이고, 후보가 잡은 DB 연결은 조회가 끝나야 풀로 돌아갑니다. 후보가 연결을 모두 차지하면 원본은 연결을 기다리다 오류를 냅니다.
+
+둘 중 하나를 적용하세요.
+
+- **별도 풀:** 후보에만 쓰는 `DataSource`를 따로 만듭니다.
+- **워커 수 제한:** 풀을 공유한다면 `shadow.workers`를 풀 크기에서 원본이 가장 바쁠 때 쓰는 연결 수를 뺀 값보다 작게 둡니다.
+
+기본값인 워커 2개도 안전하다고 단정할 수 없습니다. 원본이 평소에 연결을 많이 쓰면 후보가 잡은 2개 때문에 부족해질 수 있습니다. 표집률을 올릴 때마다 풀의 사용 중인 연결 수와 대기 수(HikariCP라면 `hikaricp.connections.active`, `hikaricp.connections.pending`)를 확인하세요.
+
+공개된 0.10.1의 LOCAL로 측정한 결과입니다. PostgreSQL 연결 4개, 초당 100건, 표집 100%, 연결 대기 제한 1초이며 조건마다 GitHub의 Linux 서버 3대에서 원본 응답 36,000건을 모두 확인했습니다. p95 증가는 같은 서버에서 Shadow 없는 앱과 번갈아 재서 구했습니다.
+
+| 풀 | 워커 | 후보가 연결을 잡는 시간 | 원본 오류 | 원본 p95 증가 |
+| --- | --- | --- | --- | --- |
+| 별도 4개 | 4 | 1.5초 | 0건 | 0.1ms |
+| 공유 | 2 | 1.5초 | 0건 | 0.2ms |
+| 공유 | 3 | 1.5초 | 0건 | 0.2ms |
+| 공유 (위험) | 4 | 1.5초 | 17,762건(49%) | 1,386ms |
+| 공유 (위험) | 4 | 1.5초, PostgreSQL이 250ms에 중단 | 19건 | 501ms |
+| 공유 (위험) | 4 | 0.1초 | 0건 | 189ms |
+| 공유 (위험), 적응형 표집 | 4 | 0.1초 | 0건 | 75ms |
+
+DB의 조회 시간 제한이나 적응형 표집만으로는 원본을 지키지 못했습니다. 연결이 일찍 돌아와도 대기하던 후보가 다시 차지하기 때문입니다.
+
+이 시험에서 원본이 쓴 연결은 평균 1개 미만이었습니다. 원본이 연결을 많이 쓰는 경우, 후보 조회가 DB 서버의 CPU나 디스크에 주는 부담, 다른 DB와 연결 풀은 확인하지 않았습니다. 별도 풀을 써도 DB 서버의 부담은 줄지 않습니다. [기본 측정](https://github.com/youdozi/spring-shadow/actions/runs/51495128032) · [1.5초 측정](https://github.com/youdozi/spring-shadow/actions/runs/51519838881) · [대책별 측정](https://github.com/youdozi/spring-shadow/actions/runs/51526297843)
 
 ## HTML과 Grafana
 

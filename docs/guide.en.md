@@ -58,7 +58,7 @@ All three runs print `quote=450`. The default run reports `status=COMPARED`, `mi
 
 - The Starter compares annotated synchronous methods in LOCAL mode when `shadow.enabled` is omitted. Explicit settings such as `shadow.enabled=false`, `shadow.sample-rate=0` and `shadow.final-check.mode=OFF` take precedence. Existing `Shadow.compare` and `@ShadowStep` use their existing `shadow.enabled=true` requirement. Custom `Shadow`, `ValueComparator` and `ReportCollector` Beans take precedence. A custom comparator can supply sanitized details through `ValueComparator.differences`.
 - Use ordinary proxy calls between Spring Beans. Self-invocation bypasses interception. Put `@Shadow(target = "newCalculate")` on a public, non-static, non-final method with a synchronous result and provide a distinct, compatible public candidate on the same Bean with identical parameter types. For an interface-based proxy, expose both methods on the interface. Use an explicit `operation` matching the configured LOCAL contract ID if you use a contract. A missing or invalid target produces an `Invalid @Shadow configuration` message identifying the method and the remedy.
-- Pass immutable input and return immutable results. Keep candidates free of database access, external calls, messages, writes and other side effects. Both calculations use the same argument objects. The candidate runs asynchronously and can run outside request-thread context.
+- Pass immutable input and return immutable results. Keep candidates free of database access, external calls, messages, writes and other side effects. If a candidate has to query a database, first apply the [settings that keep connections free](#when-a-candidate-queries-a-database). Both calculations use the same argument objects. The candidate runs asynchronously and can run outside request-thread context.
 - The default comparator keeps the existing deep-equality verdict. For a mismatched final result with the same Java record type, `ReportCollector.Detailed` and the default collector show changed scalar component paths and changes to or from `null`. Nested records are supported to four components. The scan visits at most 64 fields and emits up to eight paths. Other return shapes still produce the ordinary verdict.
 - Values are withheld by default. Set `shadow.differences.value-paths[0]=totalCents` to allow previews for that exact path across compared records. Allow only fields safe to log in every applicable operation. Supported previews are primitive wrappers, strings, enum names and null. Each preview is single-line and at most 80 UTF-16 code units. Remove an allowlist entry to withhold its value again.
 - A rejected `shadow.sample-rate` must be between 0 and 1. Use a positive duration such as `250ms` for `shadow.timeout` and positive worker and queue sizes. Provide exact identifiers such as `totals.shippingCents` for `shadow.differences.value-paths`. To debug a candidate failure, test the candidate directly with the same immutable input in a test environment.
@@ -514,6 +514,33 @@ Record these values during the pilot.
 - `shadow.candidates.queue.depth`, `shadow.collection.lost`, heap use and thread count
 
 Do not apply the result of one service to another. With different candidate run times and arrival patterns, the same settings can give a very different rate of valid comparisons.
+
+### When a candidate queries a database
+
+**Original requests can fail if a LOCAL candidate shares their connection pool.** `shadow.timeout` only ends the comparison. A connection taken by a candidate returns to the pool when its query ends. If candidates hold every connection, originals wait for one and then fail.
+
+Apply one of these.
+
+- **Separate pool:** create a `DataSource` that only candidates use.
+- **Fewer workers:** if the pool is shared, keep `shadow.workers` below the pool size minus the connections that originals use at their busiest.
+
+The default of two workers is not safe in every service. If originals normally use most of the pool, the two connections held by candidates can exhaust it. Each time you raise the sampling rate, check how many connections are in use and how many callers wait (`hikaricp.connections.active` and `hikaricp.connections.pending` with HikariCP).
+
+These results are for LOCAL in the published 0.10.1, with four PostgreSQL connections, 100 requests per second, 100% sampling and a connection timeout of one second. For each row, all 36,000 original responses were checked on three GitHub Linux machines. The p95 increase comes from alternating with the same application without Shadow on the same machine.
+
+| Pool | Workers | Time a candidate holds a connection | Original errors | Original p95 increase |
+| --- | --- | --- | --- | --- |
+| Separate, 4 connections | 4 | 1.5 s | 0 | 0.1 ms |
+| Shared | 2 | 1.5 s | 0 | 0.2 ms |
+| Shared | 3 | 1.5 s | 0 | 0.2 ms |
+| Shared (unsafe) | 4 | 1.5 s | 17,762 (49%) | 1,386 ms |
+| Shared (unsafe) | 4 | 1.5 s, stopped by PostgreSQL after 250 ms | 19 | 501 ms |
+| Shared (unsafe) | 4 | 0.1 s | 0 | 189 ms |
+| Shared (unsafe), adaptive sampling | 4 | 0.1 s | 0 | 75 ms |
+
+A statement timeout or adaptive sampling alone did not protect the originals. Connections came back earlier, but waiting candidates took them again.
+
+Originals used less than one connection on average in this test. It does not cover originals that use many connections, the CPU and disk load of candidate queries on the database server, or other databases and pools. A separate pool does not reduce the load on the database server. [First measurements](https://github.com/youdozi/spring-shadow/actions/runs/51495128032) · [1.5-second measurements](https://github.com/youdozi/spring-shadow/actions/runs/51519838881) · [Measurements of each remedy](https://github.com/youdozi/spring-shadow/actions/runs/51526297843)
 
 ## HTML and Grafana
 
