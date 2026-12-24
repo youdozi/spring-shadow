@@ -93,16 +93,16 @@ jobs:
           fi
           jars="$RUNNER_TEMP/jars"
           mkdir -p "$jars"
-          # A failed download must not cost a day of the trial. The later attempts use the mirror of the required CI.
+          # A failed download must not cost a day of the trial. The later attempts use a mirror first.
           package() {
             local pom=$1 settings=()
             shift
-            for pause in 0 20 60; do
+            for pause in 0 20 60 180; do
               sleep "$pause"
               if mvn --batch-mode --no-transfer-progress --strict-checksums -U -q "${settings[@]}" -f "$pom" "$@"; then
                 return
               fi
-              settings=(--settings .github/maven-settings.xml)
+              settings=(--settings pilot/maven-settings.xml)
             done
             return 1
           }
