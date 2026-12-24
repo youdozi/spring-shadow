@@ -47,6 +47,13 @@ SCENARIOS = {
     "local-bursts": ("LOCAL, every request, 30 requests/s in bursts of 20", [], LOCAL, {"rate": 30, "burst": 20, "seconds": 40}),
     "remote-bursts": ("REMOTE, every request, 30 requests/s in bursts of 20", [], REMOTE,
                       {"target": [], "rate": 30, "burst": 20, "seconds": 40}),
+    # The busiest rounds of the daily plans whose candidate needs 10 ms of CPU.
+    "plan-3-peak": ("LOCAL, adaptive, 10 ms of CPU, 180 requests/s in bursts of 10", [], LOCAL + ADAPTIVE + candidate(cpu_millis=10),
+                    {"rate": 180, "burst": 10, "seconds": 40}),
+    "plan-8-peak": ("LOCAL, every request, 10 ms of CPU, 96 requests/s in bursts of 10", [], LOCAL + candidate(cpu_millis=10),
+                    {"rate": 96, "burst": 10, "seconds": 40}),
+    "plan-12-peak": ("LOCAL, adaptive, 10 ms of CPU, 90 requests/s in bursts of 20", [], LOCAL + ADAPTIVE + candidate(cpu_millis=10),
+                     {"rate": 90, "burst": 20, "seconds": 40}),
     "local": ("LOCAL, every request, fast candidate", [], LOCAL, {}),
     "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
     "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),
