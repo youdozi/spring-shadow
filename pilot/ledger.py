@@ -52,6 +52,7 @@ def status(entries, today, version=None):
             best = max(best, streak)
             listed.append({"date": current.isoformat(), "status": verdict, "streak": streak,
                            "run": entry["run"] if entry else None, "history": entry.get("history") if entry else None,
+                           "p95": entry.get("p95_increase_ms") if entry else None,
                            "harness": entry.get("harness") if entry else None})
             current += timedelta(days=1)
     return {"version": version, "days": listed, "streak": streak, "passed": sum(d["status"] == "PASS" for d in listed),
@@ -61,10 +62,12 @@ def status(entries, today, version=None):
 def page(found):
     lines = ["# 14-day trial", "", f"Version `{found['version']}`. **{found['streak']} of {REQUIRED_DAYS} consecutive days passed.**",
              "", "`MISSED` means that no run was recorded for the date. It ends the streak, as `FAIL` and `INCOMPLETE` do.",
-             "", "| Date (UTC) | Result | Streak | History of the previous day | Run |", "| --- | --- | --- | --- | --- |"]
+             "", "| Date (UTC) | Result | Streak | p95 increase ms | History of the previous day | Run |",
+             "| --- | --- | --- | --- | --- | --- |"]
     for day in found["days"]:
         run = f"[{day['run']}](https://github.com/youdozi/spring-shadow/actions/runs/{day['run']})" if day["run"] else "-"
-        lines.append(f"| {day['date']} | {day['status']} | {day['streak']} | {day['history'] or '-'} | {run} |")
+        rise = ", ".join(f"{app} {value:+.1f}" for app, value in (day["p95"] or {}).items()) or "-"
+        lines.append(f"| {day['date']} | {day['status']} | {day['streak']} | {rise} | {day['history'] or '-'} | {run} |")
     harness = {day["harness"] for day in found["days"] if day["harness"]}
     if len(harness) > 1:
         lines += ["", "The test application or tool changed during this trial. Review whether the days are comparable."]
@@ -94,7 +97,7 @@ def main():
         entries.append({"kind": args.kind, "date": args.date, "version": args.version, "run": args.run, "harness": args.harness,
                         "status": result["status"], "minutes": result["minutes"], "plan": result.get("plan"),
                         "history": carried(result["history"]), "responses": result.get("responses"),
-                        "latency": result.get("latency"), "violations": result["violations"][:5],
+                        "latency": result.get("latency"), "p95_increase_ms": result.get("p95_increase_ms"), "violations": result["violations"][:5],
                         "incomplete": result["incomplete"][:5]})
         with book.open("a") as stream:
             stream.write(json.dumps(entries[-1]) + "\n")

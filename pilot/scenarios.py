@@ -21,6 +21,9 @@ def workers(count):
 HOLD = candidate(db_millis=100)
 BURN = candidate(cpu_millis=50)
 
+# These let candidates take every connection of a shared pool. They are measured as a warning and not judged.
+NOT_RECOMMENDED = {"db-shared-4", "db-shared-4-long", "db-shared-4-limited", "db-shared-4-1pct", "db-shared-4-adaptive"}
+
 # name: (what it shows, settings of both applications, settings of the application with Spring Shadow, traffic)
 SCENARIOS = {
     # Two copies without Spring Shadow. Their difference is the noise of this method.

@@ -259,6 +259,16 @@ class Lab:
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
 
 
+# The owner's release criterion: with recommended settings, the p95 of originals may rise by this much at most.
+P95_LIMIT_MS = 5
+
+
+def p95_increase(pairs):
+    """The median over pairs of blocks that sent the same kind of traffic on the same machine, in milliseconds."""
+    return round(statistics.median((tested["latency_us"]["p95"] - control["latency_us"]["p95"]) / 1000
+                                   for control, tested in pairs), 3)
+
+
 def bad(record):
     """Responses that differ from the reference, by kind. Refusals after a requested stop are not among them."""
     return {kind: count for kind, count in record["outcomes"].items() if kind not in ("ok", "unavailable_after_stop")}

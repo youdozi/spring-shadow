@@ -8,7 +8,7 @@ import subprocess
 import time
 from urllib.error import HTTPError
 
-from harness import OTHER_CPUS, TARGET_PORT, bad, growth, http, leaking, metrics, total
+from harness import OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, bad, growth, http, leaking, metrics, p95_increase, total
 from scenarios import ADAPTIVE, LOCAL, REMOTE, candidate
 
 OPERATIONS = "summary,total,quote"
@@ -84,10 +84,11 @@ class Day:
     def mix(self, app):
         return "total:95,unknown:5" if app.name == "source" else "summary:40,total:40,quote:15,unknown:5"
 
-    def send(self, phase, app, seconds, **options):
+    def send(self, phase, app, seconds, partner=None, **options):
+        """Sends a block of the mix of the application, or of the partner that the control stands beside."""
         rate = self.plan["rate"] * self.plan["waves"][self.round % len(self.plan["waves"])]
-        record = {"phase": phase, "version": self.version,
-                  **self.lab.block(app, seconds, rate, burst=self.plan["burst"], seed=self.round, mix=self.mix(app), **options)}
+        record = {"phase": phase, "version": self.version, "round": self.round, "partner": partner.name if partner else None,
+                  **self.lab.block(app, seconds, rate, burst=self.plan["burst"], seed=self.round, mix=self.mix(partner or app), **options)}
         self.blocks.append(record)
         self.quotes_ok += record["quotes_ok"]
         if bad(record):
@@ -102,8 +103,9 @@ class Day:
         unit = min(20, max(3, self.seconds * share / 24))
         readings = {"shadow": [], "source": [], "control": []}
         while time.monotonic() < end:
-            for app, parts in ((self.local, 6), (self.control, 2), (self.source, 3)):
-                self.send(phase, app, unit * parts)
+            for app, parts, partner in ((self.local, 6, None), (self.control, 2, self.local),
+                                        (self.source, 3, None), (self.control, 2, self.source)):
+                self.send(phase, app, unit * parts, partner)
                 readings[app.name].append(app.memory())
             self.round += 1
         for name, values in readings.items():
@@ -202,10 +204,29 @@ class Day:
         quotes = self.lab.saved_quotes()
         missing = self.quotes_ok > quotes["rows"]
         self.check("every original ran once", quotes["duplicates"] == 0 and not missing, {**quotes, "answered": self.quotes_ok})
+        for app, rise in increases(self.blocks).items():
+            self.check(f"{app} raises the original p95 by {P95_LIMIT_MS} ms at most", rise <= P95_LIMIT_MS, rise)
         self.lab.golden(self.control)
         final = self.snapshot()
         self.stop()
         return carried, final
+
+
+def increases(blocks):
+    """Compares each round of the version under test with the control block of the same round, rate and mix."""
+    found = {}
+    for app in ("shadow", "source"):
+        rounds = {}
+        for block in blocks:
+            if block["phase"] in ("published", "upgraded"):
+                if block["app"] == app:
+                    rounds.setdefault(block["round"], {})["tested"] = block
+                elif block["partner"] == app:
+                    rounds.setdefault(block["round"], {})["control"] = block
+        pairs = [(pair["control"], pair["tested"]) for pair in rounds.values() if len(pair) == 2]
+        if pairs:
+            found[app] = p95_increase(pairs)
+    return found
 
 
 def latency(blocks):
@@ -257,10 +278,11 @@ def day(make_lab, jars, args):
                   incomplete=incomplete, seconds=round(time.time() - began))
     if run:
         shadowed = [b for b in run.blocks if b["app"] != "control"]
-        result.update(checks=run.checks, memory=run.memory, latency=latency(run.blocks), blocks=run.blocks,
+        result.update(checks=run.checks, memory=run.memory, latency=latency(run.blocks),
+                      p95_increase_ms=increases(run.blocks), blocks=run.blocks,
                       responses={"checked": sum(sum(b["outcomes"].values()) for b in shadowed),
                                  "exact": sum(b["outcomes"].get("ok", 0) for b in shadowed),
                                  "control": sum(sum(b["outcomes"].values()) for b in run.blocks if b["app"] == "control")})
     else:
-        result["latency"] = {}
+        result.update(latency={}, p95_increase_ms={})
     return result

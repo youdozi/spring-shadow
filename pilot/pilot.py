@@ -9,7 +9,7 @@ import signal
 import sys
 
 from day import day
-from harness import OTHER_CPUS, TARGET_PORT, Lab, bad, http, leaking
+from harness import OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, Lab, bad, http, leaking, p95_increase
 from scenarios import REMOTE, SCENARIOS
 
 RATE = 100
@@ -34,8 +34,8 @@ def selftest(lab, jars):
     app = lab.start("control", jars["control"], "--pilot.fault=delay", "--pilot.fault-every=10")
     lab.block(app, 5, RATE)
     slow = lab.block(app, 15, RATE)
-    rise = slow["latency_us"]["p95"] - clean["latency_us"]["p95"]
-    results["delay"] = {"injected": "20 ms for 10% of requests", "p95_rise_us": rise, "caught": rise > 10_000}
+    rise = p95_increase([(clean, slow)])
+    results["delay"] = {"injected": "20 ms for 10% of requests", "p95_increase_ms": rise, "caught": rise > P95_LIMIT_MS}
     app.stop()
     app = lab.start("control", jars["control"], "--pilot.fault=leak", "--pilot.fault-every=5")
     lab.block(app, 5, RATE)
@@ -136,7 +136,7 @@ def main():
         return 0 if result["passed"] else 1
     result = day(lab, jars, args)
     save("day", result)
-    print(json.dumps({key: result[key] for key in ("status", "violations", "incomplete", "history", "latency")}, indent=1))
+    print(json.dumps({key: result[key] for key in ("status", "violations", "incomplete", "history", "latency", "p95_increase_ms")}, indent=1))
     return 0 if result["status"] == "PASS" else 1
 
 
