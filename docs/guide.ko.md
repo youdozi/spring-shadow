@@ -596,6 +596,8 @@ python3 distributed-sample/verify.py --fault-demo
 
 TARGET이 루프백 밖에서 연결을 받으려면 `shadow.target.bind-address`와 `shadow.target.port`, `shadow.target.tls=true`를 설정합니다. JVM 기본 JSSE 컨텍스트에 서버 키와 인증서를 설정하세요. SOURCE는 `shadow.target.url=https://<target>:<port>/_shadow/v1/compare`와 JVM 신뢰 저장소를 사용해 인증서와 호스트 이름을 확인합니다. URL은 사용자 정보, 쿼리, fragment를 허용하지 않습니다. Compose는 `target` 이름의 단기 인증서와 임의 API Key를 전용 로컬 볼륨에 생성합니다. 다른 배포 환경에서는 해당 환경의 인증서와 신뢰 저장소를 사용하세요.
 
+JDK 17과 21의 `HttpServer`는 응답 헤더와 본문을 따로 보내며, Linux에서는 본문이 약 40ms 늦어질 수 있습니다([JDK-6968351](https://bugs.openjdk.org/browse/JDK-6968351)). 0.10.2부터 TARGET은 시작할 때 시스템 속성 `sun.net.httpserver.nodelay`를 `true`로 설정하고 로그를 한 줄 남깁니다. JDK 23 이상에서는 설정하지 않습니다. 서버별로 켜는 방법이 없어 **같은 JVM의 다른 JDK `HttpServer`에도 적용됩니다.** 원하지 않으면 JVM을 `-Dsun.net.httpserver.nodelay=false`로 시작하세요. 직접 지정한 값은 바꾸지 않습니다. JDK는 첫 `HttpServer`를 만들 때 이 값을 한 번만 읽습니다. 앱의 다른 코드가 TARGET보다 먼저 `HttpServer`를 만들면 효과가 없고 Shadow가 이를 알아낼 수도 없으니, JVM을 `-Dsun.net.httpserver.nodelay=true`로 시작하세요.
+
 양쪽에 `shadow.remote-connection-preparation=true`를 설정하면 SOURCE의 `RemoteSource.connectionPreparation()`에서 인증된 HEAD 연결의 결과와 시도 횟수를 볼 수 있습니다. `AUTHENTICATION_FAILED`면 자격 증명을 출력하지 않고 설정 종류와 값이 일치하는지 확인하세요. `INCOMPATIBLE`이면 TARGET에서 기능 지원과 설정을 확인하고, `FAILED`나 `TIMED_OUT`이면 호스트명·포트·연결·인증서 신뢰를 점검합니다. 연결이 성공하면 합성 요청을 보내 양쪽 계약과 실제 비교도 확인하세요.
 
 [격리 보호 테스트](../shadow-spring-boot-starter/src/test/java/local/shadow/boot/CandidateProtectionTest.java)는 H2 파일, 루프백 결제 스텁, 메모리 메시지 수신처로 LOCAL·REMOTE 후보 실행을 확인합니다. 각 자원에는 AS-IS 동작 한 건만 도달합니다. 업무 코드가 보호 예외를 잡아도 시도는 `CANDIDATE_SIDE_EFFECT_BLOCKED`로 보고됩니다. 후보 스레드에서 보호 어댑터를 사용하는 호출이 적용 범위입니다. 래핑하지 않은 클라이언트, 파일·캐시 접근, 업무 코드가 만든 스레드는 별도 격리가 필요합니다. 쓰기가 가능한 REMOTE 후보에는 전용 자격 증명, 격리된 데이터베이스와 네트워크 접근 범위를 적용하세요.

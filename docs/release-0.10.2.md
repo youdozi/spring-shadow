@@ -2,9 +2,9 @@
 
 ## 한국어
 
-제시간에 끝날 LOCAL 후보를 0.10.1이 건너뛰던 문제를 고친 버전입니다. 공개 API, 설정 키, REMOTE 전송 형식, FILE·Redis 저장 형식은 0.10.1과 같습니다. 0.10.0이나 0.10.1을 쓰고 있다면 올리세요.
+제시간에 끝날 LOCAL 후보를 0.10.1이 건너뛰던 문제와, JDK 17·21의 REMOTE 응답이 Linux에서 늦어지던 문제를 고친 버전입니다. 공개 API, 설정 키, REMOTE 전송 형식, FILE·Redis 저장 형식은 0.10.1과 같습니다. 0.10.0이나 0.10.1을 쓰거나 REMOTE를 쓰고 있다면 올리세요.
 
-### 고친 문제
+### 고친 문제: 건너뛰던 LOCAL 후보
 
 - **1/8 여유:** 0.10.1은 평소 실행 시간에 최대 1/8을 더해 남은 기한과 비교했습니다. 그래서 후보가 한꺼번에 들어오면, 앞 후보를 기다린 뒤에도 제시간에 끝날 후보를 건너뛰었습니다.
 - **양보할 필요가 없는 상대:** 어차피 기한을 넘길 후보나 곧 다른 워커가 맡을 후보가 기다려도 자리를 내줬습니다.
@@ -66,6 +66,25 @@ GitHub의 Linux 러너에서 공개된 0.9.1, 0.10.1과 0.10.2 후보를 같은 
 
 버스트와 함께 들어오는 짧은 업무도 적응형에서는 0.9.1보다 덜 비교될 수 있습니다. 기한 250ms에서 120ms 후보 3건과 10ms 업무 1건이 750ms마다 들어오면 10ms 업무의 유효 비교율은 21.6%에서 7.2%로 낮아집니다. 0.10.1은 8.8%입니다. 유효 비교를 가장 많이 얻는 것이 목적이면 고정 표집을 사용하세요.
 
+### 고친 문제: 늦어지던 REMOTE 응답
+
+JDK 17과 21의 `HttpServer`는 응답 헤더와 본문을 따로 보냅니다. Linux에서는 본문이 SOURCE의 확인 응답(ACK)을 기다리느라 약 40ms 늦어졌습니다([JDK-6968351](https://bugs.openjdk.org/browse/JDK-6968351), JDK 23에서 수정). 그동안 SOURCE 워커가 붙잡혀 워커 2개로는 초당 약 50건까지만 비교할 수 있었고, 그보다 많으면 `TIMED_OUT`이 늘었습니다. 처음 공개된 0.1.0부터 있던 문제이며 원본 응답은 바뀌지 않았습니다.
+
+TARGET은 이제 시작할 때 시스템 속성 `sun.net.httpserver.nodelay`를 `true`로 설정하고 로그를 한 줄 남깁니다. **TARGET을 0.10.2로 올려야 나아집니다.** SOURCE만 올리면 비교는 되지만 지연은 그대로입니다.
+
+워커 2, 기한 250ms, 덧셈만 하는 후보를 초당 100건씩 12초 보냈을 때의 유효 비교율입니다. SOURCE와 TARGET은 같은 Linux 러너의 다른 JVM입니다([51500961940](https://github.com/youdozi/spring-shadow/actions/runs/51500961940)).
+
+| TARGET | SOURCE | JDK 17 | JDK 21 | JDK 25 |
+| --- | --- | --- | --- | --- |
+| 0.10.1 | 0.10.1 | 50.8% | 50.8% | 100% |
+| 0.10.2 (3회) | 0.10.2 | 100% | 100% | 100% |
+| 0.10.2 | 0.9.1 또는 0.10.1 | 100% | 100% | 100% |
+| 0.9.1 또는 0.10.1 | 0.10.2 | 50.8~50.9% | 50.8% | 100% |
+
+- **같은 JVM의 다른 JDK `HttpServer`에도 적용됩니다.** 원하지 않으면 JVM을 `-Dsun.net.httpserver.nodelay=false`로 시작하세요. 직접 지정한 값은 바꾸지 않습니다. TARGET이 아닌 앱과 JDK 23 이상에서는 설정하지 않습니다.
+- **앱의 다른 코드가 TARGET보다 먼저 `HttpServer`를 만들면 효과가 없습니다.** JDK가 값을 한 번만 읽기 때문이며 Shadow는 이를 알아낼 수 없습니다. JVM을 `-Dsun.net.httpserver.nodelay=true`로 시작하세요.
+- **0.10.2로 올릴 수 없다면** TARGET JVM을 `-Dsun.net.httpserver.nodelay=true`로 시작하세요. 0.10.1에서 이 옵션을 주면 JDK 17과 21 모두 100%였습니다([51495115172](https://github.com/youdozi/spring-shadow/actions/runs/51495115172)). TARGET을 JDK 23 이상으로 실행해도 됩니다. 측정한 것은 JDK 25입니다.
+
 ### 설치와 롤백
 
 Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.2`를 사용합니다. Core를 직접 선언했다면 `io.github.youdozi:shadow-core:0.10.2`로 맞추세요. 0.9.1에서 바로 올린다면 [0.10.0 안내](release-0.10.0.md#한국어)의 이전할 때 확인할 것도 읽으세요. 롤백할 때는 0.10.0이나 0.10.1 대신 `0.9.1`로 두 라이브러리를 함께 되돌리고 LOCAL과 REMOTE를 다시 확인하세요. 0.9.1은 0.10.2가 FILE과 Redis에 저장한 기록을 읽을 수 있습니다. 단, 0.9.1이 거부하는 `@Shadow` 기본 작업 ID를 쓴 경우는 제외합니다.
@@ -74,9 +93,9 @@ Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.2`를 �
 
 ## English
 
-This version fixes 0.10.1 skipping LOCAL candidates that would finish in time. The public API, setting keys, REMOTE wire formats, and FILE and Redis storage formats are the same as in 0.10.1. Upgrade if you use 0.10.0 or 0.10.1.
+This version fixes 0.10.1 skipping LOCAL candidates that would finish in time, and slow REMOTE responses on Linux with JDK 17 and 21. The public API, setting keys, REMOTE wire formats, and FILE and Redis storage formats are the same as in 0.10.1. Upgrade if you use 0.10.0, 0.10.1 or REMOTE.
 
-### The problem
+### Fixed: skipped LOCAL candidates
 
 - **The margin:** 0.10.1 added up to an eighth to the usual run time before comparing it with the time left. When candidates arrived together, it skipped some that would still have finished after waiting for an earlier one.
 - **Yielding for nothing:** a candidate also gave way to one that would miss its deadline anyway, or that another worker was about to take.
@@ -137,6 +156,25 @@ Across the 344 fixed-sampling results where every candidate can finish in time, 
 | 24 | 20 ms on average (8 ms and 68 ms) | 24.07% | 17.16% |
 
 A short operation that arrives with a burst can also complete fewer comparisons than in 0.9.1 with adaptive sampling. With a 250 ms deadline, three 120 ms candidates and one 10 ms operation every 750 ms, the 10 ms operation drops from 21.6% to 7.2%. 0.10.1 completes 8.8%. Use fixed sampling to get as many valid comparisons as possible.
+
+### Fixed: slow REMOTE responses
+
+The `HttpServer` of JDK 17 and 21 sends the headers and body of a response separately. On Linux the body waited about 40 ms for SOURCE to acknowledge the headers ([JDK-6968351](https://bugs.openjdk.org/browse/JDK-6968351), fixed in JDK 23). This held the SOURCE worker, so two workers could compare only about 50 calls per second, and more calls ended as `TIMED_OUT`. Releases since the first one, 0.1.0, have this problem. Original responses were not affected.
+
+TARGET now sets the system property `sun.net.httpserver.nodelay` to `true` when it starts and logs one line. **Upgrade TARGET to 0.10.2 to get the improvement.** If you upgrade only SOURCE, comparisons still work but the delay stays.
+
+Share of valid comparisons with two workers, a 250 ms deadline and a candidate that only adds one, at 100 calls per second for 12 seconds. SOURCE and TARGET ran in separate JVMs on the same Linux runner ([51500961940](https://github.com/youdozi/spring-shadow/actions/runs/51500961940)).
+
+| TARGET | SOURCE | JDK 17 | JDK 21 | JDK 25 |
+| --- | --- | --- | --- | --- |
+| 0.10.1 | 0.10.1 | 50.8% | 50.8% | 100% |
+| 0.10.2 (three runs) | 0.10.2 | 100% | 100% | 100% |
+| 0.10.2 | 0.9.1 or 0.10.1 | 100% | 100% | 100% |
+| 0.9.1 or 0.10.1 | 0.10.2 | 50.8–50.9% | 50.8% | 100% |
+
+- **The property also applies to other JDK `HttpServer`s in the same JVM.** Start the JVM with `-Dsun.net.httpserver.nodelay=false` if you do not want it. A value you set yourself is never changed. Apps without a TARGET, and JDK 23 or later, are left alone.
+- **It has no effect if other code in the app creates an `HttpServer` before TARGET does.** The JDK reads the property only once, and Shadow cannot detect this. Start the JVM with `-Dsun.net.httpserver.nodelay=true`.
+- **If you cannot upgrade to 0.10.2,** start the TARGET JVM with `-Dsun.net.httpserver.nodelay=true`. With this option 0.10.1 completed 100% on JDK 17 and 21 ([51495115172](https://github.com/youdozi/spring-shadow/actions/runs/51495115172)). Running TARGET on JDK 23 or later also helps. JDK 25 is the one measured.
 
 ### Install and roll back
 
