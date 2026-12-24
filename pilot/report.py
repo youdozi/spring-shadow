@@ -6,8 +6,8 @@ import json
 from pathlib import Path
 import statistics
 
-from harness import bad
-from scenarios import SCENARIOS
+from harness import P95_LIMIT_MS, bad
+from scenarios import NOT_RECOMMENDED, SCENARIOS
 
 
 def spread(values):
@@ -77,9 +77,17 @@ def summarize(runs):
                      for side, values in memory.items()}}
 
 
+def verdict(name, value):
+    """Every machine must stay within the limit. The noise scenario has no Spring Shadow to judge."""
+    if name == "noise" or name in NOT_RECOMMENDED:
+        return "not judged"
+    clean = not value["count"]["tested"]["wrong"] and not value["duplicates"]
+    return "PASS" if clean and max(value["difference_ms"]["p95"]["by_run"]) <= P95_LIMIT_MS else "FAIL"
+
+
 def table(found):
     lines = ["| Scenario | Requests | Wrong or failed (control / Shadow) | p50 ms | p95 ms | p99 ms | p95 difference by machine | "
-             "Connection wait p95 ms | Valid comparisons |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "Connection wait p95 ms | Valid comparisons | Verdict |", "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
     for name, value in found.items():
         control, tested = value["level_ms"]["control"], value["level_ms"]["tested"]
         wrong = " / ".join(str(sum(value["count"][side]["wrong"].values())) for side in ("control", "tested"))
@@ -91,7 +99,7 @@ def table(found):
         lines.append(f"| {name} | {value['count']['tested']['requests']} | {wrong} | " + " | ".join(
             f"{control[key]:.1f} → {tested[key]:.1f}" for key in ("p50", "p95", "p99"))
             + f" | {', '.join(f'{v:+.1f}' for v in value['difference_ms']['p95']['by_run'])} | "
-            + " → ".join(f"{w['median']:.2f}" if w else "-" for w in wait) + f" | {valid} |")
+            + " → ".join(f"{w['median']:.2f}" if w else "-" for w in wait) + f" | {valid} | {verdict(name, value)} |")
     return "\n".join(lines) + "\n"
 
 
