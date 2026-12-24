@@ -1,0 +1,56 @@
+name: Bursts against 0.10.1
+on:
+  push:
+    branches: ['verify/0.10.2-bursts']
+permissions:
+  contents: read
+jobs:
+  bursts:
+    name: ${{ matrix.load }} ${{ matrix.base }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        base: [0.10.1, 0.9.1]
+        part: [1, 2]
+        load:
+          - matrix -Ddeadlines=100 -Dcandidates=10,20 -Dbursts=1,12,24
+          - matrix -Ddeadlines=100 -Dcandidates=30,40 -Dbursts=1,12,24
+          - varied -Ddeadlines=100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - env:
+          LOAD: ${{ matrix.load }}
+          BASE: ${{ matrix.base }}
+        run: |
+          set -euo pipefail
+          mvn -q --batch-mode --strict-checksums --settings .github/maven-settings.xml -pl shadow-core -am -DskipTests package
+          mkdir -p jars out classes
+          cp shadow-core/target/shadow-core-*[0-9].jar jars/new.jar
+          base=https://repo1.maven.org/maven2/io
+          for a in opentelemetry-api opentelemetry-context; do
+            curl -sSfL --retry 8 --retry-all-errors -o jars/$a.jar $base/opentelemetry/$a/1.68.0/$a-1.68.0.jar
+          done
+          curl -sSfL --retry 8 --retry-all-errors -o jars/$BASE.jar $base/github/youdozi/shadow-core/$BASE/shadow-core-$BASE.jar
+          sha256sum jars/*
+          otel=jars/opentelemetry-api.jar:jars/opentelemetry-context.jar
+          javac -cp jars/$BASE.jar -d classes scripts/QueueExperiment.java
+          read -r mode options <<< "$LOAD"
+          taskset -c 0,1 java $options -Dbuild=$BASE -cp classes:jars/$BASE.jar:$otel QueueExperiment $mode 30 6 > out/$BASE.jsonl &
+          first=$!
+          taskset -c 2,3 java $options -Dbuild=new -cp classes:jars/new.jar:$otel QueueExperiment $mode 30 6 > out/new.jsonl &
+          second=$!
+          wait $first; wait $second
+          wc -l out/*
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: bursts-${{ strategy.job-index }}
+          path: out
