@@ -12,13 +12,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [short]
-        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-        include:
-          - {kind: long, part: 11}
-          - {kind: long, part: 12}
-          - {kind: long, part: 13}
-          - {kind: long, part: 14}
+        kind: [new, same]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+        exclude:
+          - {kind: same, part: 5}
+          - {kind: same, part: 6}
+          - {kind: same, part: 7}
+          - {kind: same, part: 8}
+          - {kind: same, part: 9}
+          - {kind: same, part: 10}
+          - {kind: same, part: 11}
+          - {kind: same, part: 12}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -37,20 +41,12 @@ jobs:
             done
             tail -c 600 "$out/$1.txt"
           }
-          if [ ${{ matrix.kind }} = long ]; then
-            if [ $(( ${{ matrix.part }} % 2 )) = 0 ]; then swap=1; fi
-            compare same-long "1" "${swap:-}" 3660
-          else
-            for run in 1 2 3; do
-              compare new-$run-a "" "" 360
-              compare new-$run-b "" 1 360
-            done
-            compare same-a 1 "" 360
-            compare same-b 1 1 360
-          fi
+          if [ $(( ${{ matrix.part }} % 2 )) = 0 ]; then swap=1; fi
+          if [ ${{ matrix.kind }} = same ]; then same=1; fi
+          compare ${{ matrix.kind }}-long "${same:-}" "${swap:-}" 3660
           find "$out" -name "*.bin" -delete
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: latency-${{ matrix.part }}
+          name: latency-${{ matrix.kind }}-${{ matrix.part }}
           path: ${{ runner.temp }}/out
