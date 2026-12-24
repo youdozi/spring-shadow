@@ -42,6 +42,9 @@ def status(entries, today, version=None):
         while current <= today:
             entry = days.get(current.isoformat())
             verdict = entry["status"] if entry else "PENDING" if current == today else "MISSED"
+            if verdict == "PASS" and streak and entry["history"] in (None, "none", "expired"):
+                # The previous day left a history, so a day that did not read it has not tested everything.
+                verdict = "INCOMPLETE"
             if verdict == "PASS":
                 streak += 1
             elif verdict != "PENDING":
