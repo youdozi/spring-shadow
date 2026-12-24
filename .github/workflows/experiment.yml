@@ -29,7 +29,12 @@ jobs:
       - run: |
           out="$RUNNER_TEMP/out"; mkdir -p "$out"; grep -m1 "model name" /proc/cpuinfo | tee "$out/cpu.txt"
           compare() { # NAME SAME SWAP SECONDS
-            SAME=$2 SWAP=$3 python3 scripts/verify-release-baseline.py performance --release 0.10.1 --seconds $4 --isolated --out "$out/$1" > "$out/$1.txt" 2>&1 || true
+            for try in 1 2 3 4 5 6 7 8; do
+              rm -rf "$out/$1"
+              SAME=$2 SWAP=$3 python3 scripts/verify-release-baseline.py performance --release 0.10.1 --seconds $4 --isolated --out "$out/$1" > "$out/$1.txt" 2>&1 || true
+              grep -q "endpoints failed" "$out/$1.txt" || break
+              echo "Maven Central refused the download, try $try"; sleep $((40 + RANDOM % 60))
+            done
             tail -c 600 "$out/$1.txt"
           }
           if [ ${{ matrix.kind }} = long ]; then
