@@ -1,5 +1,4 @@
 import java.io.BufferedReader;
-import java.io.IOException;
 import java.io.InputStreamReader;
 import java.net.ConnectException;
 import java.net.URI;
@@ -15,8 +14,11 @@ import java.util.Map;
 import java.util.SplittableRandom;
 import java.util.TreeMap;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicIntegerArray;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.LongAdder;
@@ -63,8 +65,18 @@ public class PilotDriver {
         }
     }
 
-    private static Answer send(HttpRequest request) throws IOException, InterruptedException {
-        HttpResponse<String> response = CLIENT.send(request, HttpResponse.BodyHandlers.ofString());
+    private static Answer send(HttpRequest request) throws Exception {
+        HttpResponse<String> response;
+        var pending = CLIENT.sendAsync(request, HttpResponse.BodyHandlers.ofString());
+        try {
+            // The timeout of a request ends with its headers. This one covers a body that never completes.
+            response = pending.get(10, TimeUnit.SECONDS);
+        } catch (ExecutionException failure) {
+            throw failure.getCause() instanceof Exception cause ? cause : failure;
+        } catch (TimeoutException failure) {
+            pending.cancel(true);
+            throw failure;
+        }
         var headers = new TreeMap<String, List<String>>();
         response.headers().map().forEach((name, values) -> {
             // These describe the connection and the clock, not the answer.
