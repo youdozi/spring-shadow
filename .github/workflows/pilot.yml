@@ -1,0 +1,251 @@
+name: Pilot verification
+
+# Checks a published Spring Shadow version against the same application without it. Never part of the required CI.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [selftest, measure, day]
+        default: selftest
+      version:
+        description: Published version under test
+        default: 0.10.2
+      candidate:
+        description: Commit of an unpublished candidate to test instead of version. Never counts in the trial.
+        default: ''
+      rollback:
+        description: Published version for the rollback
+        default: 0.9.1
+      scenarios:
+        description: 'measure: JSON list of scenario groups, each a space-separated list'
+        default: >-
+          ["noise local local-adaptive local-off", "db-default db-shared-2 db-shared-3 db-own-pool db-own-pool-long db-shared-2-long db-shared-3-long",
+          "db-shared-4 db-shared-4-long db-shared-4-1pct db-shared-4-adaptive",
+          "cpu-1 cpu-2 cpu-4 cpu-2-1pct cpu-2-adaptive", "remote remote-nodelay remote-slow remote-slow-async remote-frozen remote-down"]
+      repeats:
+        description: 'measure: JSON list naming the repetitions, each on its own machine'
+        default: '[1, 2, 3]'
+      minutes:
+        description: 'day: length in minutes, 300 for a full day'
+        default: '300'
+      window:
+        description: 'day: readiness window in minutes, 30 for a full day and 1 for a 14-minute rehearsal'
+        default: '30'
+      plan:
+        description: 'day: number of the load plan, empty for the plan of the date'
+        default: ''
+      trial:
+        description: 'day: count this run in the 14-day trial'
+        type: boolean
+        default: false
+  # NOT ENABLED. The owner decides when the 14-day trial starts. To start it, set PILOT_VERSION below to the version
+  # under test and remove the comment signs from the next two lines. A scheduled run always counts in the trial.
+  # schedule:
+  #   - cron: '23 1 * * *'
+
+permissions: {}
+
+env:
+  PILOT_MODE: ${{ inputs.mode || 'day' }}
+  PILOT_VERSION: ${{ inputs.version || '0.10.2' }}
+  PILOT_ROLLBACK: ${{ inputs.rollback || '0.9.1' }}
+  PILOT_MINUTES: ${{ inputs.minutes || '300' }}
+  PILOT_WINDOW: ${{ inputs.window || '30' }}
+
+concurrency:
+  group: pilot-${{ inputs.mode || 'day' }}${{ inputs.mode == 'measure' && inputs.version || '' }}
+  cancel-in-progress: false
+
+jobs:
+  selftest:
+    if: inputs.mode == 'selftest'
+    name: Prove that the tool notices damage
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps: &steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+
+      - name: Build the applications from published artifacts
+        env:
+          PLAN: ${{ inputs.plan }}
+          CANDIDATE: ${{ inputs.candidate }}
+        run: |
+          set -euo pipefail
+          [[ "$PILOT_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && "$PILOT_ROLLBACK" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          plan=${PLAN:-$(( $(date -u +%s) / 86400 % 14 ))}
+          [[ "$plan" =~ ^[0-9]+$ ]]
+          boot=3.5.16 java=17
+          if [[ "$PILOT_MODE" == day ]]; then
+            read -r boot java < <(cd pilot && python3 -c 'import sys; from day import PLANS; p = PLANS[int(sys.argv[1]) % 14]; print(p["boot"], p["java"])' "$plan")
+          fi
+          jars="$RUNNER_TEMP/jars"
+          mkdir -p "$jars"
+          # A failed download must not cost a day of the trial. The later attempts use the mirror of the required CI.
+          package() {
+            local pom=$1 settings=()
+            shift
+            for pause in 0 20 60; do
+              sleep "$pause"
+              if mvn --batch-mode --no-transfer-progress --strict-checksums -U -q "${settings[@]}" -f "$pom" "$@"; then
+                return
+              fi
+              settings=(--settings .github/maven-settings.xml)
+            done
+            return 1
+          }
+          build() {
+            package pilot/pom.xml -Dspring-boot.version="$boot" -Dshadow.version="$1" -Dshadow.group="${3:-io.github.youdozi}" clean package
+            cp pilot/app/target/pilot-app-1.jar "$jars/$2.jar"
+            cp pilot/control/target/pilot-control-1.jar "$jars/control.jar"
+          }
+          build "$PILOT_ROLLBACK" rollback
+          if [[ -n "$CANDIDATE" ]]; then
+            [[ "$CANDIDATE" =~ ^[0-9a-f]{40}$ ]]
+            git fetch --depth=1 origin "$CANDIDATE"
+            git worktree add "$RUNNER_TEMP/candidate" FETCH_HEAD
+            package "$RUNNER_TEMP/candidate/pom.xml" -pl shadow-core,shadow-spring-boot-starter -am -DskipTests install
+            PILOT_VERSION=$(python3 -c 'import sys, xml.etree.ElementTree as ET; print(ET.parse(sys.argv[1]).findtext("{*}version"))' \
+              "$RUNNER_TEMP/candidate/pom.xml")
+            build "$PILOT_VERSION" shadow local.shadow
+          else
+            build "$PILOT_VERSION" shadow
+          fi
+          unzip -l "$jars/shadow.jar" | grep -F "shadow-core-$PILOT_VERSION.jar"
+          unzip -l "$jars/rollback.jar" | grep -F "shadow-core-$PILOT_ROLLBACK.jar"
+          if unzip -l "$jars/control.jar" | grep -F 'shadow-core'; then exit 1; fi
+          {
+            echo "PILOT_PLAN=$plan"
+            echo "PILOT_DATE=$(date -u +%F)"
+            java_home="JAVA_HOME_${java}_X64"
+            echo "PILOT=python3 pilot/pilot.py --jars $jars --out $RUNNER_TEMP/pilot --java ${!java_home}/bin/java --driver-java $JAVA_HOME_21_X64/bin/java"
+          } >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/pilot"
+          {
+            echo "commit $GITHUB_SHA version $PILOT_VERSION candidate ${CANDIDATE:-none} rollback $PILOT_ROLLBACK boot $boot java $java plan $plan"
+            nproc
+            grep -m1 'model name' /proc/cpuinfo
+          } | tee "$RUNNER_TEMP/pilot/environment.txt"
+
+      - name: Restore the history of the previous day
+        if: env.PILOT_MODE == 'day'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/state"
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=pilot-state-window-$PILOT_WINDOW&per_page=100" --jq \
+            '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
+             | sort_by(.created_at) | last | .id // empty')
+          if [[ -n "$id" ]]; then
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$RUNNER_TEMP/state.zip"
+            unzip -q "$RUNNER_TEMP/state.zip" -d "$RUNNER_TEMP/state"
+          fi
+          find "$RUNNER_TEMP/state" -type f | wc -l
+
+      - name: Run
+        env:
+          SCENARIOS: ${{ matrix.scenarios }}
+        run: |
+          set -euo pipefail
+          case "$PILOT_MODE" in
+            selftest) $PILOT selftest ;;
+            measure) $PILOT measure $SCENARIOS ;;
+            day) $PILOT day --plan "$PILOT_PLAN" --minutes "$PILOT_MINUTES" --window "$PILOT_WINDOW" --state "$RUNNER_TEMP/state" ;;
+          esac
+
+      - name: Keep the history for the next day
+        if: ${{ !cancelled() && env.PILOT_MODE == 'day' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pilot-state-window-${{ env.PILOT_WINDOW }}
+          path: ${{ runner.temp }}/state
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pilot-${{ env.PILOT_MODE }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/pilot/*.json
+            ${{ runner.temp }}/pilot/environment.txt
+            ${{ runner.temp }}/pilot/**/*.log
+            !${{ runner.temp }}/pilot/**/*.app.log
+          retention-days: 60
+
+  measure:
+    if: inputs.mode == 'measure'
+    name: Measure (${{ matrix.scenarios }}, ${{ matrix.repeat }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      # Leaves runners free for the required CI.
+      max-parallel: 6
+      matrix:
+        scenarios: ${{ fromJSON(inputs.scenarios || '[]') }}
+        repeat: ${{ fromJSON(inputs.repeats || '[]') }}
+    steps: *steps
+
+  day:
+    if: github.event_name == 'schedule' || inputs.mode == 'day'
+    name: One day
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    permissions:
+      contents: read
+      actions: read
+    steps: *steps
+
+  record:
+    # Runs after a failed or cancelled day as well, so that the day is recorded as not passed.
+    if: ${{ always() && (github.event_name == 'schedule' || inputs.mode == 'day') }}
+    needs: day
+    name: Record the day
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Add the result to the ledger branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE: ${{ inputs.candidate }}
+          KIND: ${{ (github.event_name == 'schedule' || inputs.trial && inputs.candidate == '') && 'trial' || 'rehearsal' }}
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" -n "pilot-day-0-$GITHUB_RUN_ATTEMPT" -D "$RUNNER_TEMP/result" || true
+          # The date on which the run started, even if it ended after midnight.
+          began=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.run_started_at[:10]')
+          harness=$(git rev-parse --short "HEAD:pilot")
+          branch=verify/1.0-ledger
+          if git fetch --depth=1 origin "$branch"; then
+            git worktree add "$RUNNER_TEMP/ledger" FETCH_HEAD
+          else
+            git worktree add --orphan -b "$branch" "$RUNNER_TEMP/ledger"
+          fi
+          python3 pilot/ledger.py "$RUNNER_TEMP/ledger" --result "$RUNNER_TEMP/result/day.json" --kind "$KIND" \
+            --version "$PILOT_VERSION${CANDIDATE:+-candidate}" --run "$GITHUB_RUN_ID" --date "$began" --harness "$harness" | tee "$GITHUB_STEP_SUMMARY"
+          cd "$RUNNER_TEMP/ledger"
+          git add ledger.jsonl README.md
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "Record $KIND run $GITHUB_RUN_ID"
+          git push origin "HEAD:refs/heads/$branch"
