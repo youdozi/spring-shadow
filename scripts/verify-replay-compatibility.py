@@ -1,5 +1,6 @@
 import argparse
 import hashlib
+import importlib.util
 import os
 from pathlib import Path
 import subprocess
@@ -9,6 +10,9 @@ import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("compatibility", ROOT / "scripts/verify-compatibility.py")
+compatibility = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(compatibility)
 GROUP = "io.github.youdozi"
 CENTRAL = "https://repo.maven.apache.org/maven2/" + GROUP.replace(".", "/")
 CLASSES = {"shadow-core": "local/shadow/Shadow.class",
@@ -35,7 +39,7 @@ def download_release(directory, version):
     for module, digest in digests.items():
         name = f"{module}-{version}.jar"
         url = f"{CENTRAL}/{module}/{version}/{name}"
-        jar = subprocess.check_output(["curl", "--fail", "--silent", "--show-error", "--location", "--max-time", "30", url])
+        jar = compatibility.download_central_reference(url)
         if hashlib.sha256(jar).hexdigest() != digest:
             raise ValueError(f"Unexpected SHA-256 for {url}")
         path = directory / name
