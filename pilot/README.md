@@ -29,6 +29,7 @@ Maven Central에 공개된 Spring Shadow를 실제 PostgreSQL과 Redis를 쓰는
 
 - 짝은 같은 서버에서 같은 요청량과 구성으로 이어서 잰 대조군과 시험 앱입니다. 앱을 부르는 순서는 번갈아 바꿉니다.
 - 값이 5ms를 넘으면 짝 수와 관계없이 `FAIL`입니다. 넘지 않았어도 짝이 모자라면 `INCOMPLETE`이고 통과가 아닙니다. 같은 날짜의 `FAIL`은 나중 실행으로 지워지지 않습니다.
+- 앱을 다시 띄울 때는 대조군도 함께 다시 띄우고 같은 시간 동안 예열합니다. 막 뜬 JVM은 느리기 때문입니다. 이 항목은 결과를 본 뒤에 고쳤습니다. 0.10.1로 줄인 하루(실행 51541961329)가 REMOTE +8.3ms로 `FAIL`이었는데, 그때 대조군은 처음부터 떠 있었고 `shadow.enabled=false` 구간에서도 p95가 14~17ms 높았습니다. 판정 값, 짝 수, 한도는 이때 바꾸지 않았습니다.
 - 하루 시험은 서버 한 대에서 돌므로 서버별 값과 하루 값이 같습니다. 여러 날을 합쳐 평균 내지 않습니다.
 - 과부하 측정에서 서버를 합친 중앙값을 쓰지 않는 이유는 서버 차이가 실제로 크기 때문입니다. 합치면 느린 서버의 결과가 가려집니다.
 - 부하가 몰리는 차례는 하루의 1/4뿐이라 전체 중앙값만으로는 그때의 증가가 보이지 않습니다. 그래서 따로 판정합니다.
@@ -91,6 +92,7 @@ The owner's limit is 5 ms. The method was fixed before the five-hour result of 0
 - A day is judged by the median of all paired differences of that day, and by a second median over its busiest rounds only, because a peak lasts a quarter of the day and would be hidden otherwise. LOCAL and REMOTE are judged separately. Each median needs 12 pairs. Days are never averaged.
 - An overload scenario is judged by the median of each machine. All of at least three machines must stay within the limit, with 12 pairs each. Machines really differ, so a pooled median would hide a slow one.
 - A pair is the application and its control on the same machine, one after the other, with the same rate and mix. The order alternates.
+- The control restarts and warms up together with the application, because a new JVM is slow. This was corrected after a result was seen: a shortened day of 0.10.1 (run 51541961329) failed with +8.3 ms for REMOTE while the control had been running from the beginning, and the p95 was 14 to 17 ms higher even with `shadow.enabled=false`. The judged values, the pairs and the limit did not change then.
 - More than 5 ms is `FAIL`, however few the pairs. Too few pairs within the limit are `INCOMPLETE`, never a pass. A shortened day of 14 minutes always has too few.
 
 Two copies without Spring Shadow differed by -0.55 to +0.68 ms in a single pair. Resampled from these, 99.9% of medians lie within -0.46 to +0.43 ms for 6 pairs, -0.33 to +0.36 ms for 8, -0.18 to +0.24 ms for 12 and -0.18 to +0.16 ms for 17. At 24 and 180 requests/s, the lowest and highest load of the daily plans, 12 pairs give -0.14 to +0.26 ms and -0.26 to +0.29 ms. At 180 requests/s, 8 pairs gave up to +0.86 ms, so the busiest rounds were raised from 8 to 12 pairs before the five-hour result was opened. More than 12 pairs help little. A full day has about 65 rounds, 16 of them at the peak.
