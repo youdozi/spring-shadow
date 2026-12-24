@@ -57,6 +57,16 @@ def main():
     def redis(name, *command, port="6379"):
         return docker("exec", network + "-" + name, "redis-cli", "-p", port, *command)
 
+    def sentinel_view(sentinel):
+        """Return the replicas as one Sentinel last read them, by IP address."""
+        fields = redis(sentinel, "SENTINEL", "REPLICAS", "shadow", port="26379").splitlines()
+        replicas = []
+        for key, value in zip(fields[::2], fields[1::2]):
+            if key == "name":
+                replicas.append({})
+            replicas[-1][key] = value
+        return {replica["ip"]: replica for replica in replicas}
+
     def http(name, path):
         with urlopen(f"http://{endpoints[name]}{path}", timeout=2) as response:
             return json.load(response)
@@ -176,6 +186,21 @@ def main():
         docker("start", network + "-primary")
         wait_for(lambda: "role:slave" in redis("primary", "INFO", "replication"))
         redis("replica-b", "CONFIG", "SET", "replica-priority", "0")
+        restarted, excluded = ip("primary"), ip("replica-b")
+
+        def sentinels_ready_for_failback():
+            # Sentinels read replicas every 10 seconds. One that still has the old priority can promote
+            # replica-b. One that still has the restarted primary as a master sees its promotion as a
+            # stale role and turns it back into a replica (+convert-to-slave), which aborts the failover.
+            views = {sentinel: sentinel_view(sentinel) for sentinel in sentinels}
+            ready = all(restarted in view and excluded in view
+                        and view[excluded]["slave-priority"] == "0"
+                        and view[restarted]["flags"] == "slave"
+                        and view[restarted]["role-reported"] == "slave"
+                        and view[restarted]["master-link-status"] == "ok" for view in views.values())
+            return views if ready else None
+
+        record("failback-views", wait_for(sentinels_ready_for_failback))
         restore_ms = time.time_ns() // 1_000_000
         assert redis(sentinels[0], "SENTINEL", "FAILOVER", "shadow", port="26379") == "OK"
         wait_for(lambda: "role:master" in redis("primary", "INFO", "replication"))
@@ -213,10 +238,9 @@ def main():
                           "cached_ready_after_kill": cached_ready_after_kill,
                           "first_inconclusive_after_kill_ms": first_inconclusive_ms}))
     finally:
-        for app in (*apps, "shop-c-duplicate"):
-            if app in containers:
-                with (args.out / (app + ".log")).open("w") as log:
-                    subprocess.run(["docker", "logs", network + "-" + app], stdout=log, stderr=log)
+        for name in containers:
+            with (args.out / (name + ".log")).open("w") as log:
+                subprocess.run(["docker", "logs", network + "-" + name], stdout=log, stderr=log)
         if containers:
             subprocess.run(["docker", "rm", "-f", *(network + "-" + name for name in containers)],
                            capture_output=True)
