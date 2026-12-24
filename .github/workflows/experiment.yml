@@ -12,17 +12,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        kind: [new, same]
+        kind: [new]
         part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
-        exclude:
-          - {kind: same, part: 5}
-          - {kind: same, part: 6}
-          - {kind: same, part: 7}
-          - {kind: same, part: 8}
-          - {kind: same, part: 9}
-          - {kind: same, part: 10}
-          - {kind: same, part: 11}
-          - {kind: same, part: 12}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: {persist-credentials: false}
@@ -35,7 +26,7 @@ jobs:
           compare() { # NAME SAME SWAP SECONDS
             for try in 1 2 3 4 5 6 7 8; do
               rm -rf "$out/$1"
-              SAME=$2 SWAP=$3 python3 scripts/verify-release-baseline.py performance --release 0.10.1 --seconds $4 --isolated --out "$out/$1" > "$out/$1.txt" 2>&1 || true
+              SAME=$2 SWAP=$3 python3 scripts/verify-release-baseline.py performance --release 0.9.1 --seconds $4 --isolated --out "$out/$1" > "$out/$1.txt" 2>&1 || true
               grep -q "endpoints failed" "$out/$1.txt" || break
               echo "Maven Central refused the download, try $try"; sleep $((40 + RANDOM % 60))
             done
@@ -44,7 +35,6 @@ jobs:
           if [ $(( ${{ matrix.part }} % 2 )) = 0 ]; then swap=1; fi
           if [ ${{ matrix.kind }} = same ]; then same=1; fi
           compare ${{ matrix.kind }}-long "${same:-}" "${swap:-}" 3660
-          find "$out" -name "*.bin" -delete
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
