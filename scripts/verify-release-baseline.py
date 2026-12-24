@@ -214,6 +214,8 @@ def compare_performance(args, baseline, candidate):
     subprocess.run(["javac", "-cp", os.pathsep.join(map(str, [*baseline, *dependencies])),
                     "-d", classes, ROOT / "scripts/ShadowSoak.java"], check=True)
     libraries = {"candidate": candidate} if args.candidate_only else {"baseline": baseline, "candidate": candidate}
+    if os.environ.get("SAME"):
+        libraries["candidate"] = libraries["baseline"]
     cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else []
     if args.isolated and len(cpus) < len(libraries) * 2:
         raise ValueError("The comparison requires two distinct available CPUs per JVM")
@@ -224,7 +226,8 @@ def compare_performance(args, baseline, candidate):
             folder = output / label
             folder.mkdir()
             log = stack.enter_context((folder / "run.jsonl").open("w"))
-            allocation[label] = cpus[index * 2:index * 2 + 2] if args.isolated else []
+            place = 1 - index if os.environ.get("SWAP") else index
+            allocation[label] = cpus[place * 2:place * 2 + 2] if args.isolated else []
             affinity = ["taskset", "-c", ",".join(map(str, allocation[label]))] if args.isolated else []
             processes[label] = subprocess.Popen([
                 *affinity, "java", "-Xms64m", "-Xmx128m", "-Dshadow.public.starter=true",

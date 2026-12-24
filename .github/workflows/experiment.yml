@@ -1,0 +1,51 @@
+name: Original latency against 0.10.1
+on:
+  push:
+    branches: ['verify/0.10.2-latency']
+permissions:
+  contents: read
+jobs:
+  latency:
+    name: ${{ matrix.kind }} ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [short]
+        part: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        include:
+          - {kind: long, part: 11}
+          - {kind: long, part: 12}
+          - {kind: long, part: 13}
+          - {kind: long, part: 14}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: {persist-credentials: false}
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with: {distribution: temurin, java-version: '17'}
+      - run: |
+          for try in 1 2 3; do mvn -B -ntp --strict-checksums --settings .github/maven-settings.xml -pl distributed-sample -am -DskipTests package -q && break; sleep 30; done
+      - run: |
+          out="$RUNNER_TEMP/out"; mkdir -p "$out"; grep -m1 "model name" /proc/cpuinfo | tee "$out/cpu.txt"
+          compare() { # NAME SAME SWAP SECONDS
+            SAME=$2 SWAP=$3 python3 scripts/verify-release-baseline.py performance --release 0.10.1 --seconds $4 --isolated --out "$out/$1" > "$out/$1.txt" 2>&1 || true
+            tail -c 600 "$out/$1.txt"
+          }
+          if [ ${{ matrix.kind }} = long ]; then
+            if [ $(( ${{ matrix.part }} % 2 )) = 0 ]; then swap=1; fi
+            compare same-long "1" "${swap:-}" 3660
+          else
+            for run in 1 2 3; do
+              compare new-$run-a "" "" 360
+              compare new-$run-b "" 1 360
+            done
+            compare same-a 1 "" 360
+            compare same-b 1 1 360
+          fi
+          find "$out" -name "*.bin" -delete
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: latency-${{ matrix.part }}
+          path: ${{ runner.temp }}/out
