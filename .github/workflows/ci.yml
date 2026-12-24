@@ -203,6 +203,7 @@ jobs:
           build_release 0.9.0 785890c5489fa9e22a5f3ca807ebbfd856269009
           build_release 0.9.1 51b061a1efcd2a63cde229cae2828db5a7ffe17c
           build_release 0.10.0 5119a35c7dcaf1771930ed66b98a5c7364f1173c
+          build_release 0.10.1 4e4f2743a67bb9d9122b57d9509c687d8dd39649
 
       - name: Verify the Boot 4 order REST application on JDK 17
         run: |
@@ -230,7 +231,7 @@ jobs:
 
       - name: Verify bidirectional REMOTE wire compatibility with released Spring Shadow versions
         run: |
-          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0 0.9.0 0.9.1 0.10.0; do
+          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0 0.9.0 0.9.1 0.10.0 0.10.1; do
             python3 -u order-rest-sample/scripts/verify-http.py \
               --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
               --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
@@ -380,7 +381,7 @@ jobs:
           mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
             -Preadiness-redis -pl distributed-sample -am -DskipTests package
 
-      - name: Check API compatibility with the public 0.8.0 through 0.10.0 and reject a deliberate break
+      - name: Check API compatibility with the public 0.8.0 through 0.10.1 and reject a deliberate break
         run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
 
       - name: Compare 120-second paced phases against the public 0.8.0
@@ -430,7 +431,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exercise: ${{ fromJSON(inputs.extended_exercises || '["comparison","comparison-0.9.1","comparison-0.10.0","stability","stress","http","sentinel"]') }}
+        exercise: ${{ fromJSON(inputs.extended_exercises || '["comparison","comparison-0.9.1","comparison-0.10.0","comparison-0.10.1","stability","stress","http","sentinel"]') }}
     steps:
       - name: Verify the feature SHA
         env:
@@ -488,6 +489,12 @@ jobs:
         run: |
           python3 scripts/verify-release-baseline.py performance --release 0.10.0 --seconds 3660 --isolated --exact \
             --out "$RUNNER_TEMP/shadow-extended/comparison-0.10.0"
+
+      - name: Compare against 0.10.1 under independently paced 61-minute windows
+        if: matrix.exercise == 'comparison-0.10.1'
+        run: |
+          python3 scripts/verify-release-baseline.py performance --release 0.10.1 --seconds 3660 --isolated --exact \
+            --out "$RUNNER_TEMP/shadow-extended/comparison-0.10.1"
 
       - name: Run three hours of stability and verify shutdown
         if: matrix.exercise == 'stability'

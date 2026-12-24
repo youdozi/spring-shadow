@@ -1,6 +1,6 @@
 # Spring Shadow versioning policy
 
-The first release was `0.1.0`. The current reactor version is `0.10.1`. See [Maven Central](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter) for published versions. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
+The first release was `0.1.0`. The current reactor version is `0.10.2`. See [Maven Central](https://central.sonatype.com/artifact/io.github.youdozi/shadow-spring-boot-starter) for published versions. Publishing a candidate or release requires the gates in the [release procedure](releasing.md). The versioning rules follow [Semantic Versioning 2.0.0](https://semver.org/).
 
 | Version | Rule |
 | --- | --- |

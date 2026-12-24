@@ -39,9 +39,13 @@ LATER_RELEASES = {
         "shadow-core": "092e1c319c350525f6f91f23457c4ac66a9f151ebb3a87407bae910feac3b9fc",
         "shadow-spring-boot-starter": "5fafbebaded0b0ef4da400906d3e7403552c2bd0df8db0a7434f53601563c950",
     },
+    "0.10.1": {
+        "shadow-core": "33e8fdd2f44a0d9df90eaa248aef32ea81360bb434f75e24e8656a56f8e25559",
+        "shadow-spring-boot-starter": "370d20fbece21c1ed1e17ca13c2aa7cc671b8971a959e42b32a430d406235885",
+    },
 }
 # These already skip late candidates, so fixed overload coverage has to stay within 3 points instead of rising.
-SKIPS_LATE_CANDIDATES = {"0.10.0"}
+SKIPS_LATE_CANDIDATES = {"0.10.0", "0.10.1"}
 DEPENDENCIES = {
     "opentelemetry-api": "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a",
     "opentelemetry-context": "9ca2a322fbe6736c610086e2fecec8d292daca6fd755bd5670f751bb373c2b70",

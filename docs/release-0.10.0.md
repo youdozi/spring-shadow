@@ -15,7 +15,7 @@
 >
 > **우회:** `shadow.timeout`을 후보 실행 시간 중앙값의 1.3배 이상으로 늘리세요. 230ms 후보는 300ms에서 고정과 적응형 모두 100%로 돌아왔습니다(200ms마다 1건). 1.125배를 겨우 넘긴 260ms에서는 회복하지 않았습니다. 기한을 늘리면 느린 후보가 워커를 더 오래 차지할 수 있습니다. 기한을 늘릴 수 없으면 `0.9.1`을 사용하세요.
 >
-> [0.10.1](release-0.10.1.md#한국어)에서 고쳤습니다. 0.10.0 대신 0.10.1을 사용하세요.
+> [0.10.1](release-0.10.1.md#한국어)과 [0.10.2](release-0.10.2.md#한국어)에서 고쳤습니다. 0.10.0 대신 0.10.2를 사용하세요.
 
 0.9.1의 공개 API, 설정 키, REMOTE 전송 형식, FILE·Redis 저장 형식을 유지합니다. 코드는 고치지 않아도 되지만 아래 동작이 바뀌었습니다.
 
@@ -82,7 +82,7 @@ Maven과 Gradle에서 `io.github.youdozi:shadow-spring-boot-starter:0.10.0`을 �
 >
 > **Workaround:** set `shadow.timeout` to at least 1.3 times the candidate's median run time. A 230 ms candidate returned to 100% with both samplers at 300 ms (one every 200 ms). It did not recover at 260 ms, just above 1.125 times. A longer deadline can let slow candidates hold a worker longer. If you cannot raise it, use `0.9.1`.
 >
-> Fixed in [0.10.1](release-0.10.1.md#english). Use 0.10.1 instead of 0.10.0.
+> Fixed in [0.10.1](release-0.10.1.md#english) and [0.10.2](release-0.10.2.md#english). Use 0.10.2 instead of 0.10.0.
 
 The public API, setting keys, REMOTE wire formats, and FILE and Redis storage formats of 0.9.1 are unchanged. You do not need to change code, but the following behavior differs.
 
