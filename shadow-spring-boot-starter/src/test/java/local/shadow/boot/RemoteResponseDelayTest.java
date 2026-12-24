@@ -64,7 +64,10 @@ class RemoteResponseDelayTest {
 
     @Test
     void stillComparesWhenAnotherServerStartedFirst() throws Exception {
-        assertThat(property(run("other-first"))).isEqualTo(AFFECTED ? "true" : "null");
+        var output = run("other-first");
+        assertThat(property(output)).isEqualTo(AFFECTED ? "true" : "null");
+        assertThat(logged(output)).hasSize(AFFECTED ? 1 : 0)
+                .allMatch(line -> line.contains("no effect if other code created an HttpServer first"));
     }
 
     @ParameterizedTest
