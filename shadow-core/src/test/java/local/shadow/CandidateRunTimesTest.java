@@ -3,6 +3,7 @@ package local.shadow;
 import static org.junit.jupiter.api.Assertions.*;
 
 import java.time.Duration;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
@@ -25,13 +26,65 @@ class CandidateRunTimesTest {
     private final CandidateRunTimes times = new CandidateRunTimes();
 
     @Test
-    void yieldsOnlyWhenTheUsualRunTimeWithAnEighthToSpareDoesNotFitAfterWaiting() {
+    void aCandidateThatStillFitsNeverYieldsAndOneThatNoLongerFitsAlwaysDoes() {
         assertFalse(skip("quote", 0, 99, true), "Nothing is known yet");
         times.record("quote", 40 * MS, true);
-        assertFalse(skip("quote", 1, 55, true));
-        assertTrue(skip("quote", 1, 56, true));
-        assertFalse(skip("quote", 1, 56, false), "The usual run still fits, so there is no reason to idle");
+        assertFalse(skip("quote", 1, 60, true));
+        assertTrue(skip("quote", 1, 61, true));
+        assertTrue(skip("quote", 1, 61, false), "It cannot finish, so running it would only delay later candidates");
         assertFalse(skip("other", 1, 99, true), "Operations are independent");
+    }
+
+    /** Runs take 10 ms or 60 ms, so after 50 ms of waiting only the short ones still finish. */
+    @ParameterizedTest
+    @CsvSource({
+            // Fewer than a quarter are short: any candidate that can still finish is worth more.
+            "7, 0, true", "7, 80, true",
+            // Fewer than three quarters: only one that would miss its deadline is.
+            "10, 0, false", "10, 80, true", "23, 80, true",
+            // Most still finish.
+            "24, 80, false"})
+    void theLessLikelyACandidateFinishesTheLessItTakesToYield(int shortRuns, int otherWaited, boolean expected) {
+        for (String operation : List.of("quote", "next")) {
+            skip(operation, 0, 0, false);
+            for (int run = 0; run < 31; run++) {
+                times.record(operation, (operation.equals("next") ? 15 : run < shortRuns ? 10 : 60) * MS, true);
+            }
+        }
+        assertEquals(expected, skip("quote", 1, 50, one("next", otherWaited)));
+    }
+
+    @Test
+    void nobodyYieldsToACandidateThatCannotFinishEither() {
+        for (String operation : List.of("quote", "hopeless")) {
+            skip(operation, 0, 0, false);
+            for (int run = 0; run < 31; run++) {
+                times.record(operation, (operation.equals("quote") && run < 3 ? 10 : 101) * MS, false);
+            }
+        }
+        times.record("quote", 10 * MS, true);
+        for (int run = 0; run < 31; run++) {
+            times.record("quote", (run < 5 ? 10 : 60) * MS, true);
+        }
+        assertFalse(skip("quote", 1, 50, one("hopeless", 0)));
+        assertTrue(skip("quote", 1, 50, one("unknown", 0)), "An operation without a run time may finish");
+    }
+
+    @Test
+    void aCandidateDoesNotYieldWhileAnotherWorkerCanTakeTheOneThatWaits() {
+        for (String operation : List.of("quote", "next", "busy")) {
+            skip(operation, 0, 0, false);
+            for (int run = 0; run < 31; run++) {
+                times.record(operation, (operation.equals("quote") ? run < 15 ? 10 : 60 : 30) * MS, true);
+            }
+        }
+        var next = new CandidateRunTimes.Waiting("next", 50 * MS);
+        // The other worker finishes in 10 or 25 ms, and the waiting candidate has 20 ms to spare.
+        for (int ran : new int[] {20, 5}) {
+            var busy = new CandidateRunTimes.Running("busy", ran * MS, 90 * MS);
+            assertEquals(ran == 5, times.skip("quote", MS, 50 * MS, TIMEOUT,
+                    () -> new CandidateRunTimes.Load(2, List.of(busy), List.of(next))), "Ran " + ran);
+        }
     }
 
     @Test
@@ -43,8 +96,8 @@ class CandidateRunTimesTest {
         assertFalse(skip("quote", 1, 0, true));
         skip("near", 0, 0, true);
         times.record("near", 95 * MS, true);
-        assertFalse(skip("near", 1, 0, true));
-        assertTrue(skip("near", 1, 4, true));
+        assertFalse(skip("near", 1, 5, true));
+        assertTrue(skip("near", 1, 6, true));
     }
 
     @Test
@@ -101,8 +154,18 @@ class CandidateRunTimesTest {
         assertFalse(skip("extra", 0, 99, true));
     }
 
+    /** One worker. The other candidate, if any, has no known run time and just arrived. */
     private boolean skip(String operation, long nowMillis, long waitedMillis, boolean othersWaiting) {
-        return times.skip(operation, nowMillis * MS, waitedMillis * MS, TIMEOUT, () -> othersWaiting);
+        return skip(operation, nowMillis, waitedMillis, othersWaiting ? one("unknown", 0) : List.of());
+    }
+
+    private boolean skip(String operation, long nowMillis, long waitedMillis, List<CandidateRunTimes.Waiting> others) {
+        return times.skip(operation, nowMillis * MS, waitedMillis * MS, TIMEOUT,
+                () -> new CandidateRunTimes.Load(1, List.of(), others));
+    }
+
+    private static List<CandidateRunTimes.Waiting> one(String operation, long waitedMillis) {
+        return List.of(new CandidateRunTimes.Waiting(operation, waitedMillis * MS));
     }
 
     /** The usual run time plus an eighth is longer than the whole deadline, so the estimate alone always says no. */
@@ -143,24 +206,26 @@ class CandidateRunTimesTest {
     @ValueSource(booleans = {false, true})
     void aLateCandidateGivesItsWorkerToTheNextOneUnlessACircuitWatchesIt(boolean circuit) throws Exception {
         try (var engine = new Engine(1, 100, false, circuit)) {
-            engine.quote(40);
-            assertEquals(Report.Status.COMPARED, take(engine.reports).status());
+            for (int millis : new int[] {40, 40, 40, 40, 0}) {
+                engine.quote(millis);
+                assertEquals(Report.Status.COMPARED, take(engine.reports).status());
+            }
             var release = engine.block();
             var ran = new AtomicBoolean();
             engine.shadow.compare("quote", 3, (input, trace) -> input, (input, trace) -> {
                 ran.set(true);
                 return input;
             });
-            engine.clock.addAndGet(59 * MS);
+            engine.clock.addAndGet(61 * MS);
             engine.shadow.compare("next", 4, (input, trace) -> input, (input, trace) -> input);
-            // 41 ms remain for the first one, less than the usual 40 ms plus an eighth.
+            // 39 ms remain for the first one, enough for only one run in five.
             release.countDown();
             assertEquals("blocker", take(engine.reports).operation());
             Report late = take(engine.reports);
             assertEquals(circuit, ran.get());
             assertEquals(circuit, late.candidateStarted());
             assertEquals(circuit ? Report.Status.COMPARED : Report.Status.TIMED_OUT, late.status());
-            assertEquals(59 * MS, late.queueNanos());
+            assertEquals(61 * MS, late.queueNanos());
             assertEquals(Report.Status.COMPARED, take(engine.reports).status());
         }
     }
@@ -191,11 +256,36 @@ class CandidateRunTimesTest {
         }
     }
 
+    /** The second candidate has 52 ms left for its 48 ms, so it runs whatever waits behind it. */
+    @ParameterizedTest
+    @CsvSource({"hopeless, 160", "short, 1", "quote, 48"})
+    void aCandidateThatStillFitsRunsWhileOthersWait(String other, int otherMillis) throws Exception {
+        try (var engine = new Engine(1, 100, false)) {
+            engine.run("quote", 48);
+            engine.run(other, otherMillis);
+            take(engine.reports);
+            take(engine.reports);
+            for (int burst = 0; burst < 5; burst++) {
+                var release = engine.block();
+                engine.run("quote", 48);
+                engine.run("quote", 48);
+                engine.run(other, otherMillis);
+                release.countDown();
+                assertEquals("blocker", take(engine.reports).operation());
+                assertEquals(Report.Status.COMPARED, take(engine.reports).status(), "First of burst " + burst);
+                assertEquals(Report.Status.COMPARED, take(engine.reports).status(), "Second of burst " + burst);
+                take(engine.reports);
+            }
+        }
+    }
+
     @Test
     void aTimedOutCandidateThatIgnoresTheInterruptStillHoldsItsWorker() throws Exception {
         try (var engine = new Engine(2, 200, false)) {
-            engine.quote(190);
-            assertEquals(Report.Status.COMPARED, take(engine.reports).status());
+            for (int millis : new int[] {190, 190, 190, 190, 100}) {
+                engine.quote(millis);
+                assertEquals(Report.Status.COMPARED, take(engine.reports).status());
+            }
             var release = new CountDownLatch(1);
             var entered = new CountDownLatch(1);
             engine.shadow.compare("stuck", 0, (input, trace) -> input, (input, trace) -> {
@@ -209,11 +299,11 @@ class CandidateRunTimesTest {
             assertEquals(Report.Status.TIMED_OUT, take(engine.reports).status());
             var blocker = engine.block();
             engine.quote(0);
-            engine.clock.addAndGet(6 * MS);
+            engine.clock.addAndGet(11 * MS);
             engine.quote(0);
             blocker.countDown();
             assertEquals("blocker", take(engine.reports).operation());
-            // One worker is left, so the first late candidate yields and the last one runs.
+            // One worker is left. Only one run in five still fits for the first, so it yields to the last.
             Report first = take(engine.reports);
             assertEquals(Report.Status.TIMED_OUT, first.status());
             assertFalse(first.candidateStarted());
@@ -260,7 +350,11 @@ class CandidateRunTimesTest {
         }
 
         void quote(int millis) {
-            shadow.compare("quote", 1, (input, trace) -> input, (input, trace) -> {
+            run("quote", millis);
+        }
+
+        void run(String operation, int millis) {
+            shadow.compare(operation, 1, (input, trace) -> input, (input, trace) -> {
                 clock.addAndGet(millis * MS);
                 return input;
             });
