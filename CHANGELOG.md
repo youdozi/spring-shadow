@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Say in the TARGET startup log that setting `sun.net.httpserver.nodelay` has no effect if other code created an `HttpServer` first, and how to start the JVM in that case. Behavior is unchanged.
+
 ## 0.10.2
 
 - Fix LOCAL candidates being skipped although they would finish in time. 0.10.1 added up to an eighth to the usual run time, so bursts that the workers could handle lost up to a third of their comparisons. It also gave way to candidates that could not finish, or that another worker was about to take. A candidate is now skipped only when no recent run would have finished in the time left, or when it is unlikely to finish and that saves another candidate. Overload gains remain.
