@@ -31,6 +31,13 @@ SCENARIOS = {
     # The same under the lowest rate and the highest peak of the daily plans, in blocks as long as those of the control there.
     "noise-low": ("two copies without Shadow, 24 requests/s", [], None, {"rate": 24, "seconds": 40}),
     "noise-peak": ("two copies without Shadow, 180 requests/s in bursts of 20", [], None, {"rate": 180, "burst": 20, "seconds": 40}),
+    # The peaks of the daily plans with bursts of 20. Requests of a burst wait for each other, which multiplies any extra work.
+    "local-peak": ("LOCAL, every request, 180 requests/s in bursts of 20", [], LOCAL, {"rate": 180, "burst": 20, "seconds": 40}),
+    "remote-peak": ("REMOTE, every request, 180 requests/s in bursts of 20", [], REMOTE,
+                    {"target": [], "rate": 180, "burst": 20, "seconds": 40}),
+    "local-bursts": ("LOCAL, every request, 30 requests/s in bursts of 20", [], LOCAL, {"rate": 30, "burst": 20, "seconds": 40}),
+    "remote-bursts": ("REMOTE, every request, 30 requests/s in bursts of 20", [], REMOTE,
+                      {"target": [], "rate": 30, "burst": 20, "seconds": 40}),
     "local": ("LOCAL, every request, fast candidate", [], LOCAL, {}),
     "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
     "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),
