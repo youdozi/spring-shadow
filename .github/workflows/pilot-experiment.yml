@@ -1,0 +1,70 @@
+name: Pilot experiment
+
+# Finds causes on an experiment branch. A failure is written to the summary and does not end the run as failed.
+on:
+  push:
+    branches: [verify/1.0-burst-cause]
+    paths: [.github/workflows/pilot-experiment.yml]
+
+permissions:
+  contents: read
+
+env:
+  SHADOW: 0.10.2
+
+jobs:
+  measure:
+    name: Measure (${{ matrix.scenarios }}, ${{ matrix.repeat }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        scenarios: [cause-r cause-r-apart cause-r-plain, cause-r-fast cause-r-wait cause-r-apart-fast]
+        repeat: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: |
+            21
+            17
+      - name: Build
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/jars" "$RUNNER_TEMP/pilot"
+          for pause in 0 20 60 180; do
+            sleep "$pause"
+            if mvn -B -ntp --strict-checksums -q --settings pilot/maven-settings.xml -f pilot/pom.xml \
+              -Dspring-boot.version=3.5.16 -Dshadow.version="$SHADOW" clean package; then break; fi
+          done
+          cp pilot/app/target/pilot-app-1.jar "$RUNNER_TEMP/jars/shadow.jar"
+          cp pilot/app/target/pilot-app-1.jar "$RUNNER_TEMP/jars/rollback.jar"
+          cp pilot/control/target/pilot-control-1.jar "$RUNNER_TEMP/jars/control.jar"
+          unzip -l "$RUNNER_TEMP/jars/shadow.jar" | grep -F "shadow-core-$SHADOW.jar"
+          echo "commit $GITHUB_SHA version $SHADOW" | tee "$RUNNER_TEMP/pilot/environment.txt"
+      - name: Run
+        env:
+          SCENARIOS: ${{ matrix.scenarios }}
+        run: |
+          python3 pilot/pilot.py --jars "$RUNNER_TEMP/jars" --out "$RUNNER_TEMP/pilot" --java "$JAVA_HOME_17_X64/bin/java" \
+            --driver-java "$JAVA_HOME_21_X64/bin/java" measure $SCENARIOS
+      - name: Summary
+        if: ${{ !cancelled() }}
+        env:
+          OUTCOME: ${{ job.status }}
+        run: |
+          { echo "Job: $OUTCOME"; echo; python3 pilot/report.py "$RUNNER_TEMP/pilot"; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: experiment-${{ strategy.job-index }}
+          path: |
+            ${{ runner.temp }}/pilot/*.json
+            ${{ runner.temp }}/pilot/environment.txt
+          retention-days: 60

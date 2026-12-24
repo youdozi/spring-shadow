@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import secrets
 import signal
+import subprocess
 import sys
 
 from day import day
@@ -66,13 +67,23 @@ def measure(lab, jars, name, pairs, seconds):
     control.stop()
     control = lab.start("control", jars["control"], *both)
     target = None
-    if shadow is None:
+    if traffic.get("apart"):
+        # Leaves core 3 to the target alone. Databases and driver keep core 2, for both halves of each pair.
+        for name in lab.containers:
+            subprocess.run(["docker", "update", "--cpuset-cpus=2", name], check=True, capture_output=True)
+        subprocess.run(["taskset", "-a", "-cp", "2", str(lab.driver.process.pid)], check=True, capture_output=True)
+    target_cpus = "3" if traffic.get("apart") else OTHER_CPUS
+    if "plain_target" in traffic:
+        target = lab.start("target", jars["control"], cpus=target_cpus)
+        tested = lab.start("control-b", jars["control"], *both,
+                           f"--pilot.background-url=http://127.0.0.1:{target.port}/pilot/burn?millis={traffic['plain_target']}")
+    elif shadow is None:
         tested = lab.start("control-b", jars["control"], *both, *traffic.get("tested", []))
     elif "target" in traffic:
         token = {"SHADOW_TARGET_TOKEN": secrets.token_hex(32)}
         remote = [*REMOTE, f"--shadow.target.port={TARGET_PORT}"]
         target = lab.start("target", jars["shadow"], *remote, "--shadow.role=TARGET", *traffic["target"],
-                           env={**token, "JAVA_TOOL_OPTIONS": traffic.get("target_jvm", "")}, cpus=OTHER_CPUS)
+                           env={**token, "JAVA_TOOL_OPTIONS": traffic.get("target_jvm", "")}, cpus=target_cpus)
         tested = lab.start("source", jars["shadow"], *both, *shadow, f"--shadow.target.port={TARGET_PORT}",
                            "--shadow.role=SOURCE", env=token)
     else:

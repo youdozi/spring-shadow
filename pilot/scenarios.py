@@ -22,6 +22,7 @@ HOLD = candidate(db_millis=100)
 BURN = candidate(cpu_millis=50)
 
 BURSTS = {"rate": 90, "burst": 20, "seconds": 40}
+TENS = {"rate": 48, "burst": 10, "seconds": 40}
 
 # These let candidates take every connection of a shared pool. They are measured as a warning and not judged.
 NOT_RECOMMENDED = {"db-shared-4", "db-shared-4-long", "db-shared-4-limited", "db-shared-4-1pct", "db-shared-4-adaptive"}
@@ -67,6 +68,17 @@ SCENARIOS = {
     "cause-10pct": ("10% sampled", [], LOCAL + candidate(cpu_millis=10) + ["--shadow.sample-rate=0.1"], BURSTS),
     "cause-remote": ("REMOTE, the target burns the CPU on other cores", [], REMOTE + ADAPTIVE,
                      {**BURSTS, "target": candidate(cpu_millis=10)}),
+    # Why REMOTE is slow under plan 8. The rate is 48 so that one core is enough for the target.
+    "cause-r": ("REMOTE, the target needs 10 ms of CPU on the cores of the databases and the driver", [], REMOTE,
+                {**TENS, "target": candidate(cpu_millis=10)}),
+    "cause-r-apart": ("the same, the target has a core of its own", [], REMOTE,
+                      {**TENS, "target": candidate(cpu_millis=10), "apart": True}),
+    "cause-r-plain": ("no Shadow, the same CPU work sent by plain HTTP to the cores of the databases and the driver", [], None,
+                      {**TENS, "plain_target": 10}),
+    "cause-r-fast": ("REMOTE, fast target", [], REMOTE, {**TENS, "target": []}),
+    "cause-r-wait": ("REMOTE, the target waits 10 ms in the database instead of using CPU", [], REMOTE,
+                     {**TENS, "target": candidate(db_millis=10, own_pool=4)}),
+    "cause-r-apart-fast": ("REMOTE, fast target with a core of its own", [], REMOTE, {**TENS, "target": [], "apart": True}),
     "local": ("LOCAL, every request, fast candidate", [], LOCAL, {}),
     "local-adaptive": ("LOCAL, adaptive", [], LOCAL + ADAPTIVE, {}),
     "local-off": ("shadow.enabled=false", [], ["--shadow.enabled=false"], {}),
