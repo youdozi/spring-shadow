@@ -41,13 +41,15 @@
 ### 사용 중단 절차
 
 1. MINOR에서 `@Deprecated` 또는 시작 경고, 변경 기록, 대체 방법, 가장 이른 제거 버전을 함께 알립니다.
-2. 제거는 다음 MAJOR에서만 합니다. 그전에 예고가 담긴 MINOR를 적어도 한 번 배포합니다.
+2. 제거는 다음 MAJOR에서만 합니다. 그전에 예고가 담긴 MINOR를 적어도 한 번 배포합니다. Spring Boot 3 지원 종료는 날짜를 미리 정한 예외이며 [JDK와 Spring Boot](#jdk와-spring-boot)의 규칙을 따릅니다.
 3. 심각한 보안 문제를 막을 다른 방법이 없으면 예외로 할 수 있습니다. 릴리스 노트에 이유와 이전 방법을 적습니다.
 
 ### JDK와 Spring Boot
 
 - 1.0.0의 최소 기준은 JDK 17과 Spring Boot 3입니다. 1.x에서 최소 JDK를 올리는 것은 MAJOR 변경입니다.
-- **아직 정하지 않았습니다:** Spring Boot 3를 1.x에서 언제까지 지원할지는 소유자가 정합니다. 지원 종료 시점과 예고 방법은 1.0.0 전에 이 문서에 적습니다.
+- Spring Boot 3은 2027년 12월 31일까지 지원합니다. 늦어도 2027년 6월 30일까지 릴리스 노트, 변경 기록, README에 종료를 안내합니다. 안내가 늦어지면 지원 종료일도 안내한 날부터 6개월 뒤로 미룹니다.
+- 지원이 끝나기 전에 나온 모든 1.x는 Boot 3에서 동작합니다. 종료 뒤 처음 나오는 MINOR부터 Boot 3 지원을 뺄 수 있고, PATCH에서는 빼지 않습니다. 빼는 버전의 릴리스 노트에 필요한 최소 Boot 버전과 Boot 3에서 쓸 수 있는 마지막 버전을 적습니다.
+- 이 MINOR에서도 공개 API, 설정, 저장 형식과 최소 JDK 17은 위의 약속대로 유지합니다. Boot 3을 계속 쓰는 앱은 마지막 지원 버전에 머물 수 있지만, 종료 뒤 그 버전의 수정은 약속하지 않습니다.
 - 검증한 조합은 릴리스마다 표로 밝힙니다. 표에 없는 조합은 보장하지 않습니다.
 - 새 JDK와 Boot 지원은 MINOR나 PATCH에서 추가할 수 있습니다.
 
@@ -102,13 +104,15 @@
 ### Deprecation
 
 1. A MINOR release announces the deprecation with `@Deprecated` or a startup warning, a changelog entry, the replacement and the earliest removal version.
-2. Removal happens only in a MAJOR release, after at least one published MINOR release carrying the deprecation.
+2. Removal happens only in a MAJOR release, after at least one published MINOR release carrying the deprecation. The end of Spring Boot 3 support is an exception with a date set in advance and follows the rules under [JDK and Spring Boot](#jdk-and-spring-boot).
 3. A serious security issue with no other mitigation may require an exception. The release notes explain the reason and the migration.
 
 ### JDK and Spring Boot
 
 - The minimum for 1.0.0 is JDK 17 and Spring Boot 3. Raising the minimum JDK in 1.x is a MAJOR change.
-- **Not decided yet:** the owner will set how long 1.x supports Spring Boot 3. The end date and the notice period will be added here before 1.0.0.
+- Spring Boot 3 is supported until December 31, 2027. The end of support is announced in the release notes, changelog and README by June 30, 2027. If the announcement is late, support ends six months after it instead.
+- Every 1.x version released before support ends works on Boot 3. The first MINOR release after that date may drop Boot 3, but a PATCH release never does. The release notes of the version that drops it name the new minimum Boot version and the last version that works on Boot 3.
+- That MINOR release still keeps the public API, settings, stored formats and the JDK 17 minimum as promised above. Applications on Boot 3 can stay on the last supporting version, but no fixes are promised for it after support ends.
 - Each release lists its tested combinations. Other combinations are not guaranteed.
 - MINOR and PATCH releases may add newer JDK and Boot versions.
 
