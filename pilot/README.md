@@ -53,7 +53,21 @@ Maven Central에 공개된 Spring Shadow를 실제 PostgreSQL과 Redis를 쓰는
 
 같은 실행에서 도구가 공정한지도 확인했습니다. 20건씩 몰리는 초당 180건과 30건에서, `shadow.enabled=false`인 앱의 서버별 차이는 -0.4~+0.5ms, Shadow 없는 앱끼리는 -0.3~+0.9ms였습니다. 모든 요청을 비교하면 LOCAL은 +1.9~+2.6ms, REMOTE는 +2.8~+3.4ms였습니다.
 
-CPU를 50ms 쓰는 후보를 워커 4개로 돌린 `cpu-4`의 서버별 증가는 +2.8, +4.8, +3.8ms였습니다(0.10.1, 6짝). CPU 후보에서는 짝끼리의 편차도 커서 12짝의 중앙값이 -0.4~+1.3ms 움직입니다. 따라서 이 조건은 실제 증가가 5ms보다 작아도 `FAIL`이 될 수 있습니다. 그래도 조건과 한도는 그대로 둡니다. `cpu-4`는 과부하 측정에만 있고, 하루 계획의 CPU 후보는 10ms를 쓰며 워커는 기본값 2개입니다.
+CPU를 50ms 쓰는 후보를 워커 4개로 돌린 `cpu-4`의 서버별 증가는 +2.8, +4.8, +3.8ms였습니다(0.10.1, 6짝). CPU 후보에서는 짝끼리의 편차도 커서 12짝의 중앙값이 -0.4~+1.3ms 움직입니다. 따라서 이 조건은 실제 증가가 5ms보다 작아도 `FAIL`이 될 수 있습니다. 그래도 조건과 한도는 그대로 둡니다. `cpu-4`는 과부하 측정에만 있고, 하루 계획의 CPU 후보는 10ms를 쓰며 워커는 [1개](#계획-3-8-12의-워커-수)입니다.
+
+### 계획 3, 8, 12의 워커 수
+
+CPU를 쓰는 후보가 있는 계획 3, 8, 12(0부터 센 번호)는 `shadow.workers=1`로 시험합니다. LOCAL, SOURCE, TARGET과 되돌린 0.9.1에 모두 적용합니다. 나머지 11개 계획은 기본값 2개를 그대로 씁니다.
+
+**이 설정은 결과를 본 뒤에 바꿨습니다.** 워커 2개로는 5ms 한도를 넘었습니다. 0.10.2로 계획 8을 5시간 돌린 예행연습(실행 51589419565)은 REMOTE +7.15ms로 `FAIL`이었습니다. 가장 바쁜 부하만 서버 3대 이상에서 12짝씩 재면 서버별 p95 증가는 다음과 같았습니다.
+
+| 계획 | LOCAL 2개 | LOCAL 1개 | REMOTE 2개 | REMOTE 1개 |
+| --- | --- | --- | --- | --- |
+| 3 | +2.8~+4.8 | +1.1~+2.3 | **+5.4~+8.4** | +2.8~+4.1 |
+| 8 | +2.7~+3.3 | +1.3~+2.4 | **+6.3~+7.9** | +4.0~+4.7 |
+| 12 | **+13.1~+15.3** | +2.5~+4.5 | **+7.4~+10.1** | +3.4~+4.2 |
+
+소유자가 이 결과를 보고 워커 1개를 권장 설정으로 정했습니다. 부하, 표집, Boot와 JDK, 5ms 한도, 필요한 짝 수, 판정 방식은 바꾸지 않았습니다. 따라서 이 세 계획의 통과는 워커 1개에서만 성립하고, 기본값 2개가 안전하다는 근거가 아닙니다. 앱을 띄울 때마다 앱이 실제로 받은 워커 수를 읽어 계획과 다르면 그날을 멈추고 `INCOMPLETE`로 남깁니다. 읽은 값은 결과와 날짜별 기록에 적습니다.
 
 공유 풀의 연결을 후보가 모두 차지할 수 있는 시나리오는 권장 설정이 아니므로 재기만 합니다.
 
@@ -76,6 +90,7 @@ python3 pilot/report.py <받은 결과 폴더>
 
 - 하루는 공개 버전, 재시작, 강제 종료, 실행 중 끄기와 켜기, `shadow.enabled=false`, 0.9.1로 되돌리기, 다시 올리기 순서입니다. 요청량, 버스트, 표집, 후보 비용, Boot와 JDK는 14가지 계획이 날마다 바뀝니다.
 - 전날의 FILE 폴더와 Redis 덤프를 복원하고, 남아 있어야 할 시간창이 전날 읽은 값과 같은지 확인합니다. 시간창은 30분이고 60개를 보관하므로 이력은 30시간 동안 유효합니다.
+- 14일에 세지 않는 예행연습은 이력을 따로 보관하고, 계획이 다르면 동시에 돌 수 있습니다. 동시에 끝나면 나중 실행이 최신 기록을 다시 받아 덧붙입니다.
 - 결과는 `verify/1.0-ledger` 브랜치에 쌓입니다. `PASS`가 14일 연속이어야 끝납니다. 기록이 없는 날은 `MISSED`이고, `FAIL`, `INCOMPLETE`, `MISSED`는 연속 일수를 0으로 되돌립니다. 라이브러리 버전이 바뀌면 처음부터 셉니다.
 - LOCAL과 REMOTE의 유효 비교율, `TIMED_OUT` 비율, 그중 `candidateStarted`가 false인 비율, 일치와 불일치 수를 기록합니다. 원본이 실패한 요청은 분모에서 뺍니다. 합격 기준에는 넣지 않습니다. REMOTE의 `candidateStarted`는 SOURCE가 전송을 시작했는지를 뜻하며, TARGET의 후보가 실제로 실행됐는지는 알 수 없습니다.
 - 앱은 정답을 알고 있으므로 비교 판정도 확인합니다. Starter가 만든 비교기를 감싸 결과를 그대로 전달하면서, 틀린 판정과 내린 적 없는 판정이 보고된 수를 셉니다.
@@ -107,4 +122,20 @@ At 30 requests/s in bursts of 20, 12 pairs still give -1.4 to +1.2 ms. This was 
 
 A full day has about 65 rounds, 16 of them at the peak.
 
-With `cpu-4`, the increase was +2.8, +4.8 and +3.8 ms on three machines (0.10.1, 6 pairs). Pairs also differ more there, so a median of 12 may move by -0.4 to +1.3 ms. This scenario may therefore fail although the real increase is below 5 ms. It stays in the overload verdict with the same limit. The daily plans do not contain it: their CPU candidate needs 10 ms and runs on the default of two workers.
+With `cpu-4`, the increase was +2.8, +4.8 and +3.8 ms on three machines (0.10.1, 6 pairs). Pairs also differ more there, so a median of 12 may move by -0.4 to +1.3 ms. This scenario may therefore fail although the real increase is below 5 ms. It stays in the overload verdict with the same limit. The daily plans do not contain it: their CPU candidate needs 10 ms and runs on [one worker](#workers-of-plans-3-8-and-12).
+
+### Workers of plans 3, 8 and 12
+
+Plans 3, 8 and 12, counted from 0, have a candidate that needs CPU. They run with `shadow.workers=1` in LOCAL, SOURCE and TARGET, and in 0.9.1 after the rollback. The other 11 plans keep the default of two.
+
+**This setting was changed after results were seen.** With two workers, these plans exceeded the 5 ms limit. A five-hour rehearsal of plan 8 with 0.10.2 (run 51589419565) was a `FAIL` with +7.15 ms for REMOTE. At the busiest load alone, with 12 pairs on each of at least three machines, the p95 increase by machine in ms was:
+
+| Plan | LOCAL, 2 | LOCAL, 1 | REMOTE, 2 | REMOTE, 1 |
+| --- | --- | --- | --- | --- |
+| 3 | +2.8 to +4.8 | +1.1 to +2.3 | **+5.4 to +8.4** | +2.8 to +4.1 |
+| 8 | +2.7 to +3.3 | +1.3 to +2.4 | **+6.3 to +7.9** | +4.0 to +4.7 |
+| 12 | **+13.1 to +15.3** | +2.5 to +4.5 | **+7.4 to +10.1** | +3.4 to +4.2 |
+
+The owner saw these results and made one worker the recommended setting. The load, sampling, Boot and JDK versions, the 5 ms limit, the pairs needed and the method did not change. A pass of these three plans therefore holds for one worker only. It is no evidence that the default of two is safe. After every start, the tool reads the number of workers that the application really received. If it differs from the plan, the day stops as `INCOMPLETE`. The number is kept in the result and in the ledger.
+
+Rehearsals, which do not count, keep a history of their own, and different plans can run at the same time. If they end together, the later one adds its entry to the newest ledger.
