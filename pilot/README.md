@@ -65,7 +65,7 @@ CPU를 쓰는 후보가 있는 계획 3, 8, 12(0부터 센 번호)는 `shadow.wo
 | --- | --- | --- | --- | --- |
 | 3 | +2.8~+4.8 | +1.1~+2.3 | **+5.4~+8.4** | +2.8~+4.1 |
 | 8 | +2.7~+3.3 | +1.3~+2.4 | **+6.3~+7.9** | +4.0~+4.7 |
-| 12 | **+13.1~+15.3** | +2.5~+4.5 | **+9.0~+10.1** | +3.4~+4.2 |
+| 12 | **+13.1~+15.3** | +2.5~+4.5 | **+7.4~+10.1** | +3.4~+4.2 |
 
 소유자가 이 결과를 보고 워커 1개를 권장 설정으로 정했습니다. 부하, 표집, Boot와 JDK, 5ms 한도, 필요한 짝 수, 판정 방식은 바꾸지 않았습니다. 따라서 이 세 계획의 통과는 워커 1개에서만 성립하고, 기본값 2개가 안전하다는 근거가 아닙니다. 앱을 띄울 때마다 앱이 실제로 받은 워커 수를 읽어 계획과 다르면 그날을 멈추고 `INCOMPLETE`로 남깁니다. 읽은 값은 결과와 날짜별 기록에 적습니다.
 
@@ -134,7 +134,7 @@ Plans 3, 8 and 12, counted from 0, have a candidate that needs CPU. They run wit
 | --- | --- | --- | --- | --- |
 | 3 | +2.8 to +4.8 | +1.1 to +2.3 | **+5.4 to +8.4** | +2.8 to +4.1 |
 | 8 | +2.7 to +3.3 | +1.3 to +2.4 | **+6.3 to +7.9** | +4.0 to +4.7 |
-| 12 | **+13.1 to +15.3** | +2.5 to +4.5 | **+9.0 to +10.1** | +3.4 to +4.2 |
+| 12 | **+13.1 to +15.3** | +2.5 to +4.5 | **+7.4 to +10.1** | +3.4 to +4.2 |
 
 The owner saw these results and made one worker the recommended setting. The load, sampling, Boot and JDK versions, the 5 ms limit, the pairs needed and the method did not change. A pass of these three plans therefore holds for one worker only. It is no evidence that the default of two is safe. After every start, the tool reads the number of workers that the application really received. If it differs from the plan, the day stops as `INCOMPLETE`. The number is kept in the result and in the ledger.
 
