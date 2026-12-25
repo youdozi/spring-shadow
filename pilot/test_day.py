@@ -1,6 +1,8 @@
+from types import SimpleNamespace
 import unittest
+from unittest import mock
 
-from day import comparisons, increases, judge
+from day import Day, PLANS, comparisons, increases, judge
 
 
 def block(app, round, p95_ms, partner=None, rate=60, phase="published"):
@@ -52,6 +54,51 @@ class ComparisonsTest(unittest.TestCase):
 
     def test_nothing_compared(self):
         self.assertEqual({}, comparisons([{"app": "control", "version": "shadow"}]))
+
+
+class WorkersTest(unittest.TestCase):
+    ONE_WORKER = {3, 8, 12}
+
+    def started(self, plan, version="shadow", enabled=True, reported=None):
+        """Starts the applications of a plan without running them and returns the options of each."""
+        options = {}
+
+        def start(name, jar, *given, **_):
+            options[name] = given
+            return SimpleNamespace(name=name, port=name)
+
+        def workers(port, path):
+            given = [option.split("=")[1] for option in options[port] if option.startswith("--shadow.workers=")]
+            return str(reported or (given or [2])[-1])
+
+        day = Day.__new__(Day)
+        day.lab = SimpleNamespace(start=start, block=lambda *_, **__: None)
+        day.jars, day.plan, day.workers = mock.MagicMock(), PLANS[plan], {}
+        day.window, day.histories = 30, "histories"
+        with mock.patch("day.http", workers):
+            day.start(version, enabled)
+        return options, day.workers
+
+    def test_only_the_plans_with_cpu_work_use_one_worker(self):
+        self.assertEqual(14, len(PLANS))
+        self.assertEqual([1 if n in self.ONE_WORKER else 2 for n in range(14)], [plan["workers"] for plan in PLANS])
+        self.assertEqual(self.ONE_WORKER, {n for n, plan in enumerate(PLANS) if plan["cost"] == "cpu"})
+
+    def test_every_application_of_a_plan_gets_its_workers(self):
+        for plan in range(len(PLANS)):
+            for version, enabled in (("shadow", True), ("shadow", False), ("rollback", True)):
+                with self.subTest(plan=plan, version=version, enabled=enabled):
+                    options, found = self.started(plan, version, enabled)
+                    given = {name: [o for o in chosen if o.startswith("--shadow.workers")] for name, chosen in options.items()}
+                    expected = ["--shadow.workers=1"] if plan in self.ONE_WORKER else []
+                    self.assertEqual({"target": expected, "shadow": expected, "source": expected, "control": []}, given)
+                    self.assertEqual({name: {PLANS[plan]["workers"]} for name in ("shadow", "source", "target")}, found)
+
+    def test_another_number_of_workers_stops_the_day(self):
+        with self.assertRaisesRegex(RuntimeError, "2 workers instead of 1"):
+            self.started(8, reported=2)
+        with self.assertRaisesRegex(RuntimeError, "1 workers instead of 2"):
+            self.started(0, reported=1)
 
 
 if __name__ == "__main__":

@@ -9,7 +9,7 @@ import time
 from urllib.error import HTTPError
 
 from harness import MIN_PAIRS, OTHER_CPUS, P95_LIMIT_MS, TARGET_PORT, bad, growth, http, leaking, metrics, p95_increase, total
-from scenarios import ADAPTIVE, LOCAL, REMOTE, candidate
+from scenarios import ADAPTIVE, LOCAL, REMOTE, candidate, workers
 
 OPERATIONS = "summary,total,quote"
 
@@ -17,8 +17,12 @@ OPERATIONS = "summary,total,quote"
 CALM, STEPS, PEAKS = (1, 1, 1, 1), (.4, 1, 1.6, 1), (.5, .5, 3, .5)
 COSTS = {"fast": candidate(), "database": candidate(db_millis=20), "cpu": candidate(cpu_millis=10),
          "wrong": candidate(mismatch_every=97, fail_every=101)}
+# One worker is what the guide recommends for candidates that need much CPU in bursts. All others keep the default of two.
+WORKERS = {"cpu": 1}
+DEFAULT_WORKERS = 2
 PLANS = [
-    {"rate": rate, "waves": waves, "burst": burst, "sampling": sampling, "cost": cost, "boot": boot, "java": java}
+    {"rate": rate, "waves": waves, "burst": burst, "sampling": sampling, "cost": cost, "boot": boot, "java": java,
+     "workers": WORKERS.get(cost, DEFAULT_WORKERS)}
     for rate, waves, burst, sampling, cost, boot, java in (
         (60, CALM, 1, "fixed", "fast", "3.5.16", 17), (60, STEPS, 5, "adaptive", "wrong", "4.2.0", 21),
         (90, STEPS, 1, "fixed", "database", "3.5.16", 21), (60, PEAKS, 10, "adaptive", "cpu", "4.2.0", 17),
@@ -51,6 +55,8 @@ class Day:
         self.histories = state / "histories"
         self.violations, self.incomplete, self.blocks, self.checks, self.memory = [], [], [], [], []
         self.quotes_ok, self.round, self.version = 0, 0, "shadow"
+        # The number of workers that each application reported after its starts.
+        self.workers = {}
         self.control = lab.start("control", jars["control"])
         lab.golden(self.control)
         self.control.stop()
@@ -70,6 +76,8 @@ class Day:
         """
         self.version = version
         jar, cost = self.jars[version], COSTS[self.plan["cost"]]
+        if self.plan["workers"] != DEFAULT_WORKERS:
+            cost = cost + workers(self.plan["workers"])
         sampling = ADAPTIVE if self.plan["sampling"] == "adaptive" else []
         # The token protects a loopback port of this run only. It is never logged.
         token = {"SHADOW_TARGET_TOKEN": secrets.token_hex(32)}
@@ -84,6 +92,12 @@ class Day:
                                      # The source runs no candidate. It needs to know which verdicts are right.
                                      *cost, *self.windows("source", "REDIS"), env=token)
         self.control = self.lab.start("control", self.jars["control"])
+        for app in (self.local, self.source, self.target):
+            found = int(http(app.port, "/pilot/workers"))
+            self.workers.setdefault(app.name, set()).add(found)
+            if found != self.plan["workers"]:
+                # Another setting than planned says nothing about this plan, so the day stops and is not usable.
+                raise RuntimeError(f"{version}/{app.name} runs {found} workers instead of {self.plan['workers']}")
         for app, partner, seconds in ((self.local, self.local, 20), (self.control, self.local, 10),
                                       (self.source, self.source, 20), (self.control, self.source, 10)):
             self.lab.block(app, seconds, 100, mix=self.mix(partner))
@@ -337,7 +351,7 @@ def day(make_lab, jars, args):
                   incomplete=incomplete, seconds=round(time.time() - began))
     if run:
         shadowed = [b for b in run.blocks if b["app"] != "control"]
-        result.update(checks=run.checks, memory=run.memory, latency=latency(run.blocks),
+        result.update(workers={app: sorted(found) for app, found in run.workers.items()}, checks=run.checks, memory=run.memory, latency=latency(run.blocks),
                       p95_increase_ms=increases(run.blocks), comparisons=comparisons(run.blocks), blocks=run.blocks,
                       responses={"checked": sum(sum(b["outcomes"].values()) for b in shadowed),
                                  "exact": sum(b["outcomes"].get("ok", 0) for b in shadowed),

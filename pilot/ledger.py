@@ -54,6 +54,7 @@ def status(entries, today, version=None):
                            "run": entry["run"] if entry else None, "history": entry.get("history") if entry else None,
                            "p95": entry.get("p95_increase_ms") if entry else None,
                            "comparisons": entry.get("comparisons") if entry else None,
+                           "workers": entry.get("workers") if entry else None,
                            "harness": entry.get("harness") if entry else None})
             current += timedelta(days=1)
     return {"version": version, "days": listed, "streak": streak, "passed": sum(d["status"] == "PASS" for d in listed),
@@ -63,13 +64,14 @@ def status(entries, today, version=None):
 def page(found):
     lines = ["# 14-day trial", "", f"Version `{found['version']}`. **{found['streak']} of {REQUIRED_DAYS} consecutive days passed.**",
              "", "`MISSED` means that no run was recorded for the date. It ends the streak, as `FAIL` and `INCOMPLETE` do.",
-             "", "| Date (UTC) | Result | Streak | p95 increase ms (busiest rounds) | History of the previous day | Run |",
-             "| --- | --- | --- | --- | --- | --- |"]
+             "", "| Date (UTC) | Result | Streak | Workers | p95 increase ms (busiest rounds) | History of the previous day | Run |",
+             "| --- | --- | --- | --- | --- | --- | --- |"]
     for day in found["days"]:
         run = f"[{day['run']}](https://github.com/youdozi/spring-shadow/actions/runs/{day['run']})" if day["run"] else "-"
         rise = ", ".join(f"{app} {part['all']['ms']:+.1f} ({part['busiest']['ms']:+.1f})"
                          for app, part in (day["p95"] or {}).items() if part["all"]["ms"] is not None) or "-"
-        lines.append(f"| {day['date']} | {day['status']} | {day['streak']} | {rise} | {day['history'] or '-'} | {run} |")
+        count = "/".join(sorted({str(n) for used in (day["workers"] or {}).values() for n in used})) or "-"
+        lines.append(f"| {day['date']} | {day['status']} | {day['streak']} | {count} | {rise} | {day['history'] or '-'} | {run} |")
     compared = [(day["date"], app, version, c) for day in found["days"] for app, versions in (day["comparisons"] or {}).items()
                 for version, c in versions.items()]
     if compared:
@@ -110,6 +112,7 @@ def main():
             "status": "INCOMPLETE", "minutes": 0, "history": None, "violations": [], "incomplete": ["no result was produced"]}
         entries.append({"kind": args.kind, "date": args.date, "version": args.version, "run": args.run, "harness": args.harness,
                         "status": result["status"], "minutes": result["minutes"], "plan": result.get("plan"),
+                        "workers": result.get("workers"),
                         "history": carried(result["history"]), "responses": result.get("responses"),
                         "latency": result.get("latency"), "p95_increase_ms": result.get("p95_increase_ms"),
                         "comparisons": result.get("comparisons"), "violations": result["violations"][:5],
