@@ -8,6 +8,7 @@ import local.shadow.boot.ReadinessWindows;
 import local.shadow.boot.RemoteContract;
 import local.shadow.boot.RemoteSource;
 import local.shadow.boot.RemoteTargetOperation;
+import local.shadow.boot.ShadowProperties;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
@@ -95,10 +96,18 @@ public class PilotApplication {
     static class Admin {
         private final Shadow shadow;
         private final ObjectProvider<ReadinessWindows> readiness;
+        private final ShadowProperties settings;
 
-        Admin(Shadow shadow, ObjectProvider<ReadinessWindows> readiness) {
+        Admin(Shadow shadow, ObjectProvider<ReadinessWindows> readiness, ShadowProperties settings) {
             this.shadow = shadow;
             this.readiness = readiness;
+            this.settings = settings;
+        }
+
+        /** The number of workers that Spring Shadow was given, so that a day can prove its setting. */
+        @GetMapping("/pilot/workers")
+        String workers() {
+            return Integer.toString(settings.workers());
         }
 
         @GetMapping(value = "/pilot/readiness", produces = "application/json")

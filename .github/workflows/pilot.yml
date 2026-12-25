@@ -52,10 +52,14 @@ env:
   PILOT_ROLLBACK: ${{ inputs.rollback || '0.9.1' }}
   PILOT_MINUTES: ${{ inputs.minutes || '300' }}
   PILOT_WINDOW: ${{ inputs.window || '30' }}
+  # Whether the day counts in the 14-day trial. The same condition as KIND in the record job.
+  PILOT_TRIAL: ${{ github.event_name == 'schedule' || inputs.trial && inputs.candidate == '' }}
+  # A rehearsal keeps its history apart, so that the trial never reads one.
+  PILOT_STATE: pilot-state-window-${{ inputs.window || '30' }}${{ inputs.mode == 'day' && (!inputs.trial || inputs.candidate != '') && '-rehearsal' || '' }}
 
 concurrency:
-  # Days with the same window share a history and wait for each other. A rehearsal with short windows does not wait.
-  group: pilot-${{ inputs.mode || 'day' }}-${{ inputs.mode == 'measure' && inputs.version || inputs.mode != 'selftest' && (inputs.window || '30') || '' }}
+  # Days of the trial share a history and wait for each other. Rehearsals of different plans run at the same time.
+  group: pilot-${{ inputs.mode || 'day' }}-${{ inputs.mode == 'measure' && inputs.version || inputs.mode != 'selftest' && (inputs.window || '30') || '' }}${{ inputs.mode == 'day' && (!inputs.trial || inputs.candidate != '') && format('-rehearsal-{0}', inputs.plan) || '' }}
   cancel-in-progress: false
 
 jobs:
@@ -91,6 +95,7 @@ jobs:
           if [[ "$PILOT_MODE" == day ]]; then
             read -r boot java < <(cd pilot && python3 -c 'import sys; from day import PLANS; p = PLANS[int(sys.argv[1]) % 14]; print(p["boot"], p["java"])' "$plan")
           fi
+          (cd pilot && python3 -m unittest -q test_day test_ledger)
           jars="$RUNNER_TEMP/jars"
           mkdir -p "$jars"
           # A failed download must not cost a day of the trial. The later attempts use a mirror first.
@@ -146,7 +151,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/state"
-          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=pilot-state-window-$PILOT_WINDOW&per_page=100" --jq \
+          id=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=$PILOT_STATE&per_page=100" --jq \
             '[.artifacts[] | select(.expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)]
              | sort_by(.created_at) | last | .id // empty')
           if [[ -n "$id" ]]; then
@@ -163,14 +168,26 @@ jobs:
           case "$PILOT_MODE" in
             selftest) $PILOT selftest ;;
             measure) $PILOT measure $SCENARIOS ;;
-            day) $PILOT day --plan "$PILOT_PLAN" --minutes "$PILOT_MINUTES" --window "$PILOT_WINDOW" --state "$RUNNER_TEMP/state" ;;
+            day)
+              code=0
+              $PILOT day --plan "$PILOT_PLAN" --minutes "$PILOT_MINUTES" --window "$PILOT_WINDOW" --state "$RUNNER_TEMP/state" || code=$?
+              # A rehearsal that reached a verdict did its job. The ledger keeps the verdict. Everything else fails the run.
+              if [[ "$code" != 0 && "$PILOT_TRIAL" == false ]]; then
+                verdict=$(jq -r .status "$RUNNER_TEMP/pilot/day.json") || exit "$code"
+                if [[ "$verdict" == FAIL || "$verdict" == INCOMPLETE ]]; then
+                  echo "::warning::This rehearsal ended as $verdict. It does not count in the trial."
+                  echo "This rehearsal ended as **$verdict**. It does not count in the trial." >> "$GITHUB_STEP_SUMMARY"
+                  exit 0
+                fi
+              fi
+              exit "$code" ;;
           esac
 
       - name: Keep the history for the next day
         if: ${{ !cancelled() && env.PILOT_MODE == 'day' }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: pilot-state-window-${{ env.PILOT_WINDOW }}
+          name: ${{ env.PILOT_STATE }}
           path: ${{ runner.temp }}/state
           if-no-files-found: ignore
           retention-days: 7
@@ -237,16 +254,25 @@ jobs:
           # The date on which the run started, even if it ended after midnight.
           began=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" --jq '.run_started_at[:10]')
           harness=$(git rev-parse --short "HEAD:pilot")
-          branch=verify/1.0-ledger
-          if git fetch --depth=1 origin "$branch"; then
-            git worktree add "$RUNNER_TEMP/ledger" FETCH_HEAD
-          else
-            git worktree add --orphan -b "$branch" "$RUNNER_TEMP/ledger"
-          fi
-          python3 pilot/ledger.py "$RUNNER_TEMP/ledger" --result "$RUNNER_TEMP/result/day.json" --kind "$KIND" \
-            --version "$PILOT_VERSION${CANDIDATE:+-candidate}" --run "$GITHUB_RUN_ID" --date "$began" --harness "$harness" | tee "$GITHUB_STEP_SUMMARY"
-          cd "$RUNNER_TEMP/ledger"
-          git add ledger.jsonl README.md
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -m "Record $KIND run $GITHUB_RUN_ID"
-          git push origin "HEAD:refs/heads/$branch"
+          branch=verify/1.0-ledger ledger="$RUNNER_TEMP/ledger"
+          # Runs may end at the same time. A push that comes second is refused, and starts again from the new state.
+          for pause in 0 5 10 20 40 80; do
+            sleep "$((pause + (pause ? RANDOM % 5 : 0)))"
+            git worktree remove --force "$ledger" 2>/dev/null || true
+            if [[ -n "$(git ls-remote --heads origin "$branch")" ]]; then
+              git fetch --depth=1 origin "$branch"
+              git worktree add --detach "$ledger" FETCH_HEAD
+            else
+              git worktree add --orphan -B ledger-new "$ledger"
+            fi
+            python3 pilot/ledger.py "$ledger" --result "$RUNNER_TEMP/result/day.json" --kind "$KIND" \
+              --version "$PILOT_VERSION${CANDIDATE:+-candidate}" --run "$GITHUB_RUN_ID" --date "$began" --harness "$harness" | tee "$GITHUB_STEP_SUMMARY"
+            git -C "$ledger" add ledger.jsonl README.md
+            git -C "$ledger" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -m "Record $KIND run $GITHUB_RUN_ID"
+            if git -C "$ledger" push origin "HEAD:refs/heads/$branch"; then
+              exit 0
+            fi
+          done
+          echo "::error::The result of this run could not be recorded."
+          exit 1

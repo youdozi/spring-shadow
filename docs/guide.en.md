@@ -542,6 +542,34 @@ A statement timeout or adaptive sampling alone did not protect the originals. Co
 
 Originals used less than one connection on average in this test. It does not cover originals that use many connections, the CPU and disk load of candidate queries on the database server, or other databases and pools. A separate pool does not reduce the load on the database server. [First measurements](https://github.com/youdozi/spring-shadow/actions/runs/51495128032) · [1.5-second measurements](https://github.com/youdozi/spring-shadow/actions/runs/51519838881) · [Measurements of each remedy](https://github.com/youdozi/spring-shadow/actions/runs/51526297843)
 
+### When a candidate needs much CPU
+
+**Originals can slow down if a candidate needs much CPU and requests arrive in bursts.** A LOCAL candidate runs on the same CPU as the original. For such operations, these settings are recommended.
+
+- **One worker:** start with `shadow.workers=1`. With REMOTE, set it on both SOURCE and TARGET.
+- **A separate TARGET:** with REMOTE, place TARGET where it shares no CPU with the original application or with the database that the originals use.
+
+A lower sampling rate alone may not be enough. In LOCAL under plan 12 below, comparing only 10% of the requests with two workers still added 4.9 to 5.9 ms to the original p95.
+
+These are the increases in the original p95 with the published 0.10.2, when each candidate needs an extra 10 ms of CPU. The rate of valid comparisons is in parentheses.
+
+| Test plan and load | LOCAL, 2 workers | LOCAL, 1 worker | REMOTE, 2 workers | REMOTE, 1 worker |
+| --- | --- | --- | --- | --- |
+| Plan 3: 180 requests/s in bursts of 10, adaptive sampling | 2.8–4.8 ms (96%) | 1.1–2.3 ms (50–51%) | 5.4–8.4 ms (88–97%) | 2.8–4.1 ms (47–51%) |
+| Plan 8: 96 requests/s in bursts of 10, 100% sampling | 2.7–3.3 ms (100%) | 1.3–2.4 ms (100%) | 6.3–7.9 ms (100%) | 4.0–4.7 ms (85–92%) |
+| Plan 12: 90 requests/s in bursts of 20, adaptive sampling | 13.1–15.3 ms (100%) | 2.5–4.5 ms (90%) | 7.4–10.1 ms (100%) | 3.4–4.2 ms (81–89%) |
+
+**Fewer workers can also mean fewer comparisons.** In plan 3, valid comparisons fell to about half. Adaptive sampling chose fewer requests to compare. In REMOTE under plan 8, where sampling is fixed at 100%, 8 to 15% of the requests became `TIMED_OUT`. Check the rate of valid comparisons together with the original p95.
+
+These causes were confirmed.
+
+- **LOCAL:** under the load of plan 12, the same CPU work without Shadow also added 13.8 to 14.5 ms to the original p95. When the candidate waited 10 ms for the database instead of using CPU, the increase was at most 0.6 ms. With the same number of requests arriving evenly instead of in bursts, it was at most about 0.3 ms.
+- **REMOTE:** at 48 requests/s in bursts of 10, the increase was 6.5 to 7.2 ms when TARGET shared two cores with the database and the load generator, and at most 0.3 ms when TARGET had a core of its own. How much of the added time came from the database and how much from the load generator could not be separated.
+
+The tests used Boot 3.5.16, JDK 17 and GitHub Linux machines with four cores. The application had two cores. PostgreSQL, Redis, TARGET and the load generator shared the other two. On each of three machines (six for plan 12 with two workers), 12 alternating pairs with the same application without Shadow gave a median, and the table shows the range of these medians. Every original response checked was correct. One and two workers were not always compared on the same machine.
+
+The REMOTE values come from **one machine whose cores were shared**. SOURCE and TARGET were not measured on separate machines. With other CPU times, core counts or bursts, originals can slow down more even with one worker, so check at the peak load of your own service. If the candidate also queries a database, follow [the rules for connections](#when-a-candidate-queries-a-database) as well. Even one worker can hold one connection of a shared pool. [LOCAL with two workers](https://github.com/youdozi/spring-shadow/actions/runs/51589280339) · [LOCAL on more machines](https://github.com/youdozi/spring-shadow/actions/runs/51594933381) · [Plan 12 and causes in LOCAL](https://github.com/youdozi/spring-shadow/actions/runs/51604265172) · [Causes in REMOTE](https://github.com/youdozi/spring-shadow/actions/runs/51639523595) · [One worker and REMOTE](https://github.com/youdozi/spring-shadow/actions/runs/51639666623)
+
 ## HTML and Grafana
 
 Enable `shadow.html-report.enabled=true` on LOCAL or REMOTE SOURCE. Set `shadow.html-report.final-mode` and `shadow.html-report.steps.<id>` to match the active comparison policies. The policy `shadow.final-check.mode` defaults to `VALUE` and the report's `final-mode` to `BOTH`, so with both defaults the report lacks time samples and never passes. Set `final-mode: VALUE` if you compare only values. Choose `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, and `minimum-final-p95-improvement-percent` for your operation. In administrative code, inject `HtmlReportObserver` and `Shadow`, wait until `shadow.outstandingReportCount() == 0`, then publish to an existing writable directory on a filesystem that supports atomic file replacement.

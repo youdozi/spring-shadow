@@ -1,7 +1,7 @@
 from datetime import date
 import unittest
 
-from ledger import status
+from ledger import page, status
 
 
 def run(day, result="PASS", version="0.10.2", minutes=300, kind="trial", history="shadow 9/9, source 9/9"):
@@ -41,6 +41,13 @@ class LedgerTest(unittest.TestCase):
     def test_a_new_version_restarts_the_count(self):
         found = status([run(day) for day in range(1, 11)] + [run(day, version="0.10.3") for day in range(11, 13)], date(2027, 1, 12))
         self.assertEqual(("0.10.3", 2), (found["version"], found["streak"]))
+
+
+    def test_the_page_shows_the_workers_of_a_day(self):
+        with_workers = {**run(1), "workers": {"shadow": [1], "source": [1], "target": [1]}}
+        text = page(status([with_workers, run(2)], date(2027, 1, 2)))
+        self.assertIn("| 2027-01-01 | PASS | 1 | 1 | - |", text)
+        self.assertIn("| 2027-01-02 | PASS | 2 | - | - |", text)
 
 
 if __name__ == "__main__":
