@@ -542,6 +542,34 @@ DB의 조회 시간 제한이나 적응형 표집만으로는 원본을 지키�
 
 이 시험에서 원본이 쓴 연결은 평균 1개 미만이었습니다. 원본이 연결을 많이 쓰는 경우, 후보 조회가 DB 서버의 CPU나 디스크에 주는 부담, 다른 DB와 연결 풀은 확인하지 않았습니다. 별도 풀을 써도 DB 서버의 부담은 줄지 않습니다. [기본 측정](https://github.com/youdozi/spring-shadow/actions/runs/51495128032) · [1.5초 측정](https://github.com/youdozi/spring-shadow/actions/runs/51519838881) · [대책별 측정](https://github.com/youdozi/spring-shadow/actions/runs/51526297843)
 
+### 후보가 CPU를 많이 쓸 때
+
+**후보가 CPU를 많이 쓰고 요청이 한꺼번에 몰리면 원본이 느려질 수 있습니다.** LOCAL 후보는 원본과 같은 CPU에서 실행됩니다. 이런 업무에는 다음 설정을 권장합니다.
+
+- **워커 1개:** `shadow.workers=1`로 시작합니다. REMOTE라면 SOURCE와 TARGET에 모두 적용합니다.
+- **TARGET 분리:** REMOTE의 TARGET은 원본 앱은 물론 원본이 쓰는 DB와도 CPU를 나눠 쓰지 않는 곳에 둡니다.
+
+표집률을 낮추는 것만으로는 부족할 수 있습니다. 아래 계획 12의 LOCAL에서 워커 2개로 요청의 10%만 비교해도 원본 p95가 4.9~5.9ms 늘었습니다.
+
+공개된 0.10.2로 후보마다 CPU를 10ms 더 쓰게 하고 측정한 원본 p95 증가입니다. 괄호 안은 유효 비교율입니다.
+
+| 시험 계획과 부하 | LOCAL 워커 2개 | LOCAL 워커 1개 | REMOTE 워커 2개 | REMOTE 워커 1개 |
+| --- | --- | --- | --- | --- |
+| 계획 3: 초당 180건, 10건씩 몰림, 적응형 표집 | 2.8~4.8ms (96%) | 1.1~2.3ms (50~51%) | 5.4~8.4ms (88~97%) | 2.8~4.1ms (47~51%) |
+| 계획 8: 초당 96건, 10건씩 몰림, 표집 100% | 2.7~3.3ms (100%) | 1.3~2.4ms (100%) | 6.3~7.9ms (100%) | 4.0~4.7ms (85~92%) |
+| 계획 12: 초당 90건, 20건씩 몰림, 적응형 표집 | 13.1~15.3ms (100%) | 2.5~4.5ms (90%) | 7.4~10.1ms (100%) | 3.4~4.2ms (81~89%) |
+
+**워커를 줄이면 비교도 줄 수 있습니다.** 계획 3에서는 유효 비교가 약 절반이 됐습니다. 적응형 표집은 비교할 요청을 줄였고, 표집을 100%로 고정한 계획 8의 REMOTE에서는 요청의 8~15%가 `TIMED_OUT`이 됐습니다. 원본 p95와 함께 유효 비교율도 확인하세요.
+
+확인한 원인은 다음과 같습니다.
+
+- **LOCAL:** 계획 12의 부하에서 Shadow 없이 같은 CPU 작업만 더해도 원본 p95가 13.8~14.5ms 늘었습니다. 후보가 CPU를 쓰는 대신 DB를 10ms 기다리면 0.6ms 이하, 같은 요청 수가 몰리지 않고 고르게 오면 약 0.3ms 이하였습니다.
+- **REMOTE:** 초당 48건이 10건씩 몰릴 때 TARGET이 DB, 부하 도구와 코어 2개를 나눠 쓰면 6.5~7.2ms, TARGET에 코어 하나를 따로 주면 0.3ms 이하 늘었습니다. 늘어난 시간 중 DB와 부하 도구가 각각 얼마나 차지하는지는 나누지 못했습니다.
+
+Boot 3.5.16, JDK 17과 GitHub의 코어 4개짜리 Linux 서버로 쟀습니다. 앱이 코어 2개를 쓰고 PostgreSQL, Redis, TARGET, 부하 도구가 나머지 2개를 나눠 썼습니다. 서버 3대에서(계획 12의 워커 2개는 6대) 서버마다 Shadow 없는 앱과 번갈아 12번씩 재서 중앙값을 구했고, 표는 서버별 중앙값의 범위입니다. 확인한 원본 응답은 모두 정확했습니다. 워커 1개와 2개를 항상 같은 서버에서 비교한 것은 아닙니다.
+
+REMOTE 값은 **한 서버에서 코어를 나눠 쓴 결과**이며, SOURCE와 TARGET을 서로 다른 서버에 두고 재지는 않았습니다. 후보의 CPU 시간, 코어 수, 요청이 몰리는 정도가 다르면 워커 1개에서도 원본이 더 느려질 수 있으므로 서비스의 최대 부하에서 직접 확인하세요. 후보가 DB도 조회한다면 [DB 연결 기준](#후보가-db를-조회할-때)도 함께 지켜야 합니다. 워커 1개도 공유 풀의 연결 하나를 차지할 수 있습니다. [LOCAL 워커 2개](https://github.com/youdozi/spring-shadow/actions/runs/51589280339) · [LOCAL 추가 서버](https://github.com/youdozi/spring-shadow/actions/runs/51594933381) · [계획 12와 LOCAL 원인](https://github.com/youdozi/spring-shadow/actions/runs/51604265172) · [REMOTE 원인](https://github.com/youdozi/spring-shadow/actions/runs/51639523595) · [워커 1개와 REMOTE](https://github.com/youdozi/spring-shadow/actions/runs/51639666623)
+
 ## HTML과 Grafana
 
 LOCAL 또는 REMOTE SOURCE에서 `shadow.html-report.enabled=true`를 설정합니다. `shadow.html-report.final-mode`와 `shadow.html-report.steps.<id>`를 실제 정책에 맞춥니다. 정책인 `shadow.final-check.mode`의 기본값은 `VALUE`이고 리포트의 `final-mode` 기본값은 `BOTH`입니다. 둘 다 기본값이면 시간 표본이 없어 통과할 수 없으므로, 값만 비교한다면 `final-mode: VALUE`로 설정하세요. `minimum-samples`, `minimum-match-percent`, `maximum-regression-percent`, `minimum-final-p95-improvement-percent`를 업무 기준에 맞춥니다. `HtmlReportObserver`와 `Shadow`를 주입받은 관리 코드에서 `shadow.outstandingReportCount() == 0`을 확인한 뒤, 쓰기 가능한 기존 디렉터리에 보고서를 만듭니다. 파일시스템은 원자적 파일 교체를 지원해야 합니다.
