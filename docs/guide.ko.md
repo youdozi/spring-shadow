@@ -4,19 +4,47 @@
 
 ## 독립 앱에서 애너테이션 실행
 
-Maven 3.9 이상과 JDK 17 이상을 사용합니다. 현재 체크아웃을 빌드하면 `local.shadow:shadow-spring-boot-starter:0.10.2`를 사용할 수 있습니다. Maven Central 의존성은 `io.github.youdozi:shadow-spring-boot-starter:0.10.2`입니다. [Maven과 Gradle 의존성](#설치)
 
-체크아웃 루트에서 다음 명령을 실행하면 [전체 예제 소스](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java)가 임시 Boot 앱에 복사됩니다.
+Maven Central의 0.10.2로 실행하는 전체 예제입니다. 저장소를 체크아웃하지 않아도 됩니다. JDK 17 이상을 사용하고, 빈 디렉터리에 아래 Java 파일과 Maven 또는 Gradle 빌드 파일을 저장합니다. Boot 3.5.16, JDK 17, Maven 3.10.0, Gradle 8.14.6에서 확인했습니다.
 
-```sh
-mvn -pl shadow-spring-boot-starter -am install
-app=$(mktemp -d)
-mkdir -p "$app/src/main/java/example"
-cp scripts/fixtures/annotated-consumer/AnnotationConsumer.java "$app/src/main/java/example/"
-cd "$app"
+`src/main/java/example/PricingApplication.java`
+
+```java
+package example;
+
+import local.shadow.boot.annotation.Shadow;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.stereotype.Service;
+
+@SpringBootApplication
+public class PricingApplication {
+    public static void main(String[] args) throws InterruptedException {
+        try (var context = SpringApplication.run(PricingApplication.class, args)) {
+            Quote quote = context.getBean(Pricing.class).calculate(450);
+            System.out.println("quote=" + quote.totalCents());
+            Thread.sleep(1000); // 비교와 보고는 비동기입니다.
+        }
+    }
+}
+
+@Service
+class Pricing {
+    @Shadow(target = "newCalculate")
+    public Quote calculate(int cents) {
+        return new Quote(cents);
+    }
+
+    public Quote newCalculate(int cents) {
+        return new Quote(cents + 30);
+    }
+}
+
+record Quote(int totalCents) {
+}
 ```
 
-다음 내용을 임시 앱의 `pom.xml`로 저장합니다.
+**Maven** 3.9 이상: `pom.xml`
 
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -33,7 +61,11 @@ cd "$app"
     <properties><java.version>17</java.version></properties>
     <dependencies>
         <dependency>
-            <groupId>local.shadow</groupId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
             <version>0.10.2</version>
         </dependency>
@@ -49,10 +81,98 @@ cd "$app"
 mvn package
 java -jar target/shadow-annotation-1.jar
 java -jar target/shadow-annotation-1.jar '--shadow.differences.value-paths[0]=totalCents'
-java -jar target/shadow-annotation-1.jar --shadow.enabled=false
+java -jar target/shadow-annotation-1.jar --shadow.diagnostics.enabled=true
+java -jar target/shadow-annotation-1.jar --shadow.diagnostics.enabled=true --shadow.enabled=false
 ```
 
-세 실행 모두 `quote=450`을 출력합니다. 첫 실행은 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents`, `account` 필드를 표시합니다. 두 번째는 `totalCents`의 합성 예제 값 `before=450, after=480`도 표시합니다. 세 번째는 비교가 꺼진 상태로 같은 원본 금액을 반환합니다.
+**Gradle** 8.14 이상의 8.x: `build.gradle`
+
+```groovy
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.5.16'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+version = '1'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.2'
+}
+```
+
+```sh
+echo "rootProject.name = 'shadow-annotation'" > settings.gradle
+gradle bootJar
+java -jar build/libs/shadow-annotation-1.jar
+java -jar build/libs/shadow-annotation-1.jar '--shadow.differences.value-paths[0]=totalCents'
+java -jar build/libs/shadow-annotation-1.jar --shadow.diagnostics.enabled=true
+java -jar build/libs/shadow-annotation-1.jar --shadow.diagnostics.enabled=true --shadow.enabled=false
+```
+
+네 실행 모두 `quote=450`을 출력합니다. 첫 실행은 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents` 필드를 표시합니다. 두 번째는 이 합성 예제의 값 `before=450, after=480`도 표시합니다. 세 번째는 시작할 때 적용된 설정을 한 줄로 남깁니다. 네 번째는 비교를 꺼서 `status=COMPARED` 로그가 없습니다.
+
+현재 체크아웃을 시험하려면 [로컬 소스에서 빌드](../README.md#로컬-소스에서-빌드하기)하고 의존성의 `groupId`를 `local.shadow`로 바꿉니다. Gradle에는 [`mavenLocal` 설정](#지원-환경)도 필요합니다.
+
+### 비교 끄기와 확인
+
+`shadow.enabled=false`를 설정하고 앱을 재시작합니다. 이 값은 시작할 때만 읽으므로 실행 중에 바꿔도 적용되지 않습니다. 기본 로그에는 꺼졌다는 표시가 없습니다. `shadow.diagnostics.enabled=true`도 함께 설정하면 시작 로그에서 확인할 수 있습니다.
+
+```text
+Shadow settings mode=LOCAL enabled=false annotationComparisons=false ...
+```
+
+| `shadow.enabled` | 시작 로그 | `@Shadow` | `Shadow.compare` |
+| --- | --- | --- | --- |
+| 생략 | `enabled=false annotationComparisons=true` | 비교함 | 원본만 실행 |
+| `true` | `enabled=true annotationComparisons=true` | 비교함 | 비교함 |
+| `false` | `enabled=false annotationComparisons=false` | 원본만 실행 | 원본만 실행 |
+
+`@Shadow`를 비교하는지는 `annotationComparisons`로 확인합니다. 설정을 생략했을 때의 `enabled=false`는 `Shadow.compare`에만 해당합니다. 표는 LOCAL 기준이며, 이 로그는 시작할 때의 상태입니다.
+
+재시작 없이 끄려면 `configureRuntime`을 호출하는 코드를 앱에 미리 넣어 배포해야 합니다. [런타임 제어](#런타임-제어)
+
+### 여러 비교 구분하기
+
+기본 비교 로그에는 업무나 메서드 이름이 없습니다. `@Shadow`가 둘 이상이면 이 줄만으로 어느 비교인지 알 수 없습니다. 업무 ID를 남기는 수집기 빈을 등록하세요. 위 예제에서는 `src/main/java/example/ShadowReports.java`로 저장합니다.
+
+```java
+package example;
+
+import local.shadow.ReportCollector;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+class ShadowReports {
+    @Bean
+    ReportCollector.Detailed namedReports() {
+        var log = LoggerFactory.getLogger("shadow-report");
+        return (report, differences) -> log.info("operation={} status={} final={} differences={}",
+                report.operation(), report.status(),
+                report.finalCheck() == null ? "-" : report.finalCheck().value(), differences);
+    }
+}
+```
+
+```text
+operation=example.Pricing#calculate status=COMPARED final=MISMATCH differences=[FieldChange[path=totalCents, before=<withheld>, after=<withheld>]]
+```
+
+- 이 빈은 기본 비교 로그를 대체합니다. 값은 기본 로그와 똑같이 숨깁니다.
+- `@Shadow`의 업무 ID는 기본적으로 `클래스 전체 이름#메서드`입니다. 이름이 같은 오버로드 메서드는 ID도 같으므로 `@Shadow(target = "newCalculate", operation = "quote")`처럼 `operation`을 다르게 지정합니다.
+- `Shadow.compare`의 업무 ID는 첫 번째 인자입니다.
+- Micrometer 지표의 `operation` 태그로도 구분할 수 있습니다.
 
 ### 필드 차이와 문제 해결
 
@@ -103,13 +223,32 @@ dependencies {
 
 스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.2`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
+Jackson과 OpenTelemetry 라이브러리도 함께 들어옵니다. 이미 Spring MVC를 쓰는 앱에 0.10.2 Starter를 추가했을 때 실행 JAR에 늘어난 라이브러리입니다.
+
+| Spring Boot | Shadow 외에 추가된 라이브러리 |
+| --- | --- |
+| 3.5.16 | `tools.jackson.core:jackson-core` 3.1.8, `io.opentelemetry`의 `opentelemetry-api`와 `opentelemetry-context` 1.49.0 |
+| 4.2.0 | `io.opentelemetry`의 `opentelemetry-api`, `opentelemetry-common`, `opentelemetry-context` 1.68.0. `jackson-core` 3.1.8은 Boot의 웹 스타터에 이미 있습니다. |
+
+Boot 3.5.16이 쓰는 Jackson 2는 그대로 남습니다. Jackson 3은 그룹과 패키지 이름이 `tools.jackson`이라 함께 들어갑니다. 다른 Boot 버전이나 앱에서 버전을 직접 관리하면 결과가 다를 수 있으므로 `mvn dependency:tree` 또는 `gradle dependencies --configuration runtimeClasspath`로 확인하세요.
+
 Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 연결](../README.md#주문-서비스-연결)과 [LOCAL 실행](../README.md#local)을 따라가세요. 수정한 스타터를 사용하려면 [로컬 소스에서 빌드하기](../README.md#로컬-소스에서-빌드하기)를 참고하세요.
 
 ## 업그레이드와 롤백
 
-이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.10.2`로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 LOCAL과 REMOTE를 검증하세요.
+### 0.9.1로 되돌리기
 
-0.10.2는 0.10.1, 0.10.0, 0.9.1의 공개 API, 설정 키, 전송 형식과 저장 형식을 유지합니다. 0.10.0과 0.10.1은 제시간에 끝날 후보도 건너뛸 수 있으므로 0.10.2로 올리세요. 과부하에서의 후보 실행과 비율 없는 적응형 표집의 동작은 0.9.1과 다르므로 [0.10.0 이전 안내](release-0.10.0.md#한국어)와 [0.10.2 안내](release-0.10.2.md#한국어)를 확인하세요. 0.9.1로 롤백하려면 두 라이브러리를 `0.9.1`로 맞추고 LOCAL과 REMOTE를 다시 확인하세요. 0.9.0으로 롤백하려면 두 라이브러리를 `0.9.0`으로 맞추고 같은 항목을 다시 확인하세요. 0.9.0 인스턴스는 종료할 때 Redis 임대를 해제하지 않고 만료될 때까지 남겨 둡니다. 0.8.0으로 롤백하려면 두 라이브러리와 기존 운영·준비도 설정을 복원한 뒤 LOCAL과 REMOTE를 재검증하고 새 분산 시간창을 확인하세요.
+1. Starter 의존성의 버전을 `0.9.1`로 바꿉니다. Core는 따라 바뀝니다. Core도 직접 선언했다면 같은 버전으로 맞춥니다.
+2. `mvn clean package` 또는 `gradle clean bootJar`로 앱을 다시 빌드해 재시작합니다. 0.9.1에 있던 API와 설정만 썼다면 코드와 설정은 그대로 둡니다.
+3. LOCAL만 쓴다면 원본 응답과 비교 로그가 나오는지 확인하면 끝입니다. REMOTE 확인은 필요 없습니다. REMOTE를 쓴다면 SOURCE와 TARGET을 모두 되돌리고 둘 사이의 비교도 확인합니다.
+
+0.9.1의 시작 로그에는 `annotationComparisons`가 없습니다. 준비도 시간창을 쓴다면 0.9.1은 `com.shop.Pricing#quote` 같은 기본 업무 ID를 거부하므로 먼저 `operation`을 지정하세요. 라이브러리를 완전히 빼려면 [제거하기](../README.md#제거하기)를 따르세요.
+
+### 다른 버전과 REMOTE
+
+이 체크아웃에서 빌드한 Starter와 Core는 모두 `0.10.2`로 맞춥니다. 한 Java 파일에서 두 API를 쓰면 애너테이션은 `local.shadow.boot.annotation.Shadow`를 import하고 엔진은 `local.shadow.Shadow`로 표기하세요. REMOTE를 0.4.0으로 롤백하기 전에 양쪽 피어에 루프백 Bearer 설정을 적용하세요. 두 라이브러리를 함께 되돌리고 앱을 다시 빌드해 사용하는 모드를 검증하세요.
+
+0.10.2는 0.10.1, 0.10.0, 0.9.1의 공개 API, 설정 키, 전송 형식과 저장 형식을 유지합니다. 0.10.0과 0.10.1은 제시간에 끝날 후보도 건너뛸 수 있으므로 0.10.2로 올리세요. 과부하에서의 후보 실행과 비율 없는 적응형 표집의 동작은 0.9.1과 다르므로 [0.10.0 이전 안내](release-0.10.0.md#한국어)와 [0.10.2 안내](release-0.10.2.md#한국어)를 확인하세요. 0.9.0으로 롤백하려면 두 라이브러리를 `0.9.0`으로 맞추고 같은 항목을 다시 확인하세요. 0.9.0 인스턴스는 종료할 때 Redis 임대를 해제하지 않고 만료될 때까지 남겨 둡니다. 0.8.0으로 롤백하려면 두 라이브러리와 기존 운영·준비도 설정을 복원한 뒤 LOCAL과 REMOTE를 재검증하고 새 분산 시간창을 확인하세요.
 
 Maven 또는 Gradle의 Starter 의존성을 `0.10.2`로 올립니다. Core도 직접 선언했다면 두 버전을 `0.10.2`로 맞춥니다. 앱의 Boot 부모 POM 또는 BOM을 유지하세요. 라이브러리 업그레이드를 위해 Boot 메이저 버전을 바꿀 필요는 없습니다. 앱을 다시 빌드해 LOCAL을 검사하세요. REMOTE를 사용한다면 배포 전에 양쪽의 작업 ID, 계약 버전·해시, 재생 등록을 맞추고 확인하세요.
 
@@ -185,7 +324,7 @@ JAVA_HOME="$JDK25" python3 scripts/verify-compatibility.py "$work/shadow-compati
 
 ## 비교는 어떻게 동작하나요?
 
-`shadow.enabled`를 생략하면 `@Shadow` 메서드는 비교하고 `Shadow.compare`는 원본만 실행합니다. `true`나 `false`를 지정하면 둘 다 그 값을 따릅니다. 비교가 켜지면 성공한 AS-IS 호출 중 표집된 호출의 후보를 유한 실행기와 큐에 제출합니다. AS-IS는 요청 스레드에서 한 번 실행되고 결과나 예외를 그대로 전달합니다. 후보 실행, 비교 판정, 보고 수집은 비동기로 진행됩니다. AS-IS가 예외를 던지면 후보를 제출하지 않습니다. `shadow.enabled=false`이면 AS-IS만 실행하고 Shadow의 구간 advisor와 프록시 생성기를 등록하지 않습니다.
+`shadow.enabled`를 생략하면 `@Shadow` 메서드는 비교하고 `Shadow.compare`는 원본만 실행합니다. `true`나 `false`를 지정하면 둘 다 그 값을 따릅니다. 비교가 켜지면 성공한 AS-IS 호출 중 표집된 호출의 후보를 유한 실행기와 큐에 제출합니다. AS-IS는 요청 스레드에서 한 번 실행되고 결과나 예외를 그대로 전달합니다. 후보 실행, 비교 판정, 보고 수집은 비동기로 진행됩니다. AS-IS가 예외를 던지면 후보를 제출하지 않습니다. `shadow.enabled=false`이면 AS-IS만 실행하고 Shadow의 advisor와 프록시 생성기를 등록하지 않습니다. `shadow.runtime-control.enabled=true`를 함께 쓰면 등록합니다.
 
 두 계산에 불변 입력을 전달하고 비교할 결과도 불변으로 유지하세요. 요청 범위 빈이나 트랜잭션을 후보에 캡처하면 원본 호출과 같은 문맥을 기대할 수 없습니다. 별도 스레드를 만드는 후보나 비동기 반환형은 실제 비동기 작업의 완료 시간과 결과까지 계측하지 않습니다.
 
@@ -673,6 +812,8 @@ JDK 17과 21의 `HttpServer`는 응답 헤더와 본문을 따로 보내며, Lin
 
 ## 런타임 제어
 
+`shadow.enabled`는 시작할 때만 적용됩니다. 재시작 없이 비교를 끄고 켜려면 `configureRuntime`을 호출하는 코드를 미리 넣어 배포하세요.
+
 `Shadow` 빈에 접근할 수 있는 앱 내부의 신뢰된 관리 컴포넌트에서 두 설정을 한 번에 바꿉니다.
 
 ```java
@@ -680,9 +821,9 @@ shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 0.10));
 shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 0.10));
 ```
 
-첫 호출은 이후 요청을 최대 10%까지 비교 대상으로 선택합니다. 요청별 비율이 더 낮으면 그 비율을 적용합니다. 둘째 호출은 신규 비교 선택을 중단하며, 이미 선택된 작업은 정상적으로 결과를 수집합니다. 비율은 0부터 1까지입니다. 변경은 현재 인스턴스의 메모리에 적용됩니다. 앱에서 관리 기능을 노출한다면 기존 접근 제어와 감사를 적용하세요. 라이브러리는 네트워크 관리 엔드포인트를 제공하지 않습니다.
+첫 호출은 이후 요청을 최대 10%까지 비교 대상으로 선택합니다. 요청별 비율이 더 낮으면 그 비율을 적용합니다. 둘째 호출은 신규 비교 선택을 중단하며, 이미 선택된 작업은 정상적으로 결과를 수집합니다. 비율은 0부터 1까지입니다. 두 호출은 `@Shadow`와 `Shadow.compare`에 모두 적용되므로, `shadow.enabled`를 생략한 앱에서 첫 호출을 하면 `Shadow.compare`도 비교를 시작합니다. 변경은 현재 인스턴스의 메모리에 적용됩니다. 앱에서 관리 기능을 노출한다면 기존 접근 제어와 감사를 적용하세요. 라이브러리는 네트워크 관리 엔드포인트를 제공하지 않습니다.
 
-`shadow.enabled=false`로 시작하면서 LOCAL advisor와 계약 또는 REMOTE SOURCE를 미리 구성하려면 `shadow.runtime-control.enabled=true`를 함께 설정하세요. REMOTE TARGET은 기존 시작 설정에 따라 활성화합니다. 비교와 리포트의 판정은 운영 경로를 바꾸지 않습니다.
+`shadow.enabled=false`로 시작한 앱은 `configureRuntime`으로 켜도 `@Shadow`를 비교하지 않습니다. `shadow.enabled=false`로 시작하면서 LOCAL advisor와 계약 또는 REMOTE SOURCE를 미리 구성하려면 `shadow.runtime-control.enabled=true`를 함께 설정하세요. REMOTE TARGET은 기존 시작 설정에 따라 활성화합니다. 비교와 리포트의 판정은 운영 경로를 바꾸지 않습니다.
 
 LOCAL 업무별 차단기를 사용하려면 아래와 같이 비교 호출이나 애너테이션에 지정한 업무 ID를 정확히 적습니다.
 

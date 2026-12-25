@@ -18,7 +18,7 @@ JDK 17 이상, Maven 3.9 이상과 Spring Boot 3 앱을 사용합니다. 아래 
 </dependency>
 ```
 
-컴포넌트 스캔 대상 패키지에 빈을 추가하고 다른 빈에서 `calculate(450)`을 호출합니다. 같은 계산을 바로 실행하려면 [독립 앱 예제](docs/guide.ko.md#독립-앱에서-애너테이션-실행)를 복사하세요.
+컴포넌트 스캔 대상 패키지에 빈을 추가하고 다른 빈에서 `calculate(450)`을 호출합니다. 같은 계산을 바로 실행하려면 Maven과 Gradle용 [전체 예제](docs/guide.ko.md#독립-앱에서-애너테이션-실행)를 복사하세요.
 
 ```java
 import local.shadow.boot.annotation.Shadow;
@@ -39,7 +39,12 @@ public class Pricing {
 }
 ```
 
-호출자는 `Quote[totalCents=450]`을 받습니다. 기본 로그에는 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents` 필드가 표시됩니다. 이 합성 예제에서 `450`과 `480`도 보려면 `shadow.differences.value-paths[0]=totalCents`를 설정하세요. 비교를 일시 중지하려면 `shadow.enabled=false`를 설정합니다. [필드 차이와 문제 해결](docs/guide.ko.md#필드-차이와-문제-해결)
+호출자는 `Quote[totalCents=450]`을 받습니다. 기본 로그에는 `status=COMPARED`, `mismatches=1`과 변경된 `totalCents` 필드가 표시됩니다. 이 합성 예제에서 `450`과 `480`도 보려면 `shadow.differences.value-paths[0]=totalCents`를 설정하세요. [필드 차이와 문제 해결](docs/guide.ko.md#필드-차이와-문제-해결)
+
+- **비교가 둘 이상일 때**: 기본 로그에는 업무나 메서드 이름이 없습니다. [이름을 남기는 수집기](docs/guide.ko.md#여러-비교-구분하기)를 등록하세요.
+- **끄기**: `shadow.enabled=false`를 설정하고 재시작합니다. 재시작 없이 끄려면 `configureRuntime`을 부르는 코드를 미리 넣어야 합니다.
+- **꺼졌는지 확인하기**: `shadow.diagnostics.enabled=true`를 설정하고 시작 로그에서 `annotationComparisons=false`를 찾습니다. `enabled=false annotationComparisons=true`는 `shadow.enabled`를 생략한 상태이며 `@Shadow`를 비교합니다. [끄기와 확인](docs/guide.ko.md#비교-끄기와-확인)
+- **되돌리기와 빼기**: [0.9.1로 되돌리기](docs/guide.ko.md#091로-되돌리기) · [제거하기](#제거하기)
 
 ![LOCAL 모드의 @Shadow 비교 흐름. 기존 결과를 호출자에게 반환하고, 표집된 호출은 같은 인자로 후보 메서드를 실행해 비교 리포트를 생성합니다.](docs/images/local-comparison.ko.png)
 
@@ -58,7 +63,7 @@ public class Pricing {
 
 Spring Shadow 0.10.2의 최소 요구 사항은 Spring Boot 3(Starter)와 JDK 17입니다. Maven Central에 공개된 0.2.0은 macOS arm64에서 Boot 4.2.0과 OpenJDK 25.0.2로 검증했습니다. Maven 3.9.12와 Gradle 9.9.4로 각각 설치하고 실행했습니다. [0.2.0 JDK 25 공개본 검증](docs/guide.ko.md#jdk-25-공개본-검증) · [지원 환경](docs/guide.ko.md#지원-환경) · [Central 공개본 자동 검증](docs/releasing.md#공개본-소비-앱-검증)
 
-아래 전체 예제는 Boot 4.2.0과 JDK 21을 사용합니다. 0.1.3에서 옮길 때는 [업그레이드와 롤백](docs/guide.ko.md#업그레이드와-롤백)을 참고하세요.
+아래 전체 예제는 Boot 4.2.0과 JDK 21을 사용합니다. 문제가 생기면 [0.9.1로 되돌리거나](docs/guide.ko.md#091로-되돌리기) [제거](#제거하기)할 수 있습니다. 다른 버전에서 옮길 때는 [업그레이드와 롤백](docs/guide.ko.md#업그레이드와-롤백)을 참고하세요.
 
 Maven 3.9 이상을 사용한다면 `pom.xml`의 `<dependencies>` 안에 아래 의존성을 추가합니다. Maven은 기본으로 Central을 사용합니다.
 
@@ -96,9 +101,19 @@ dependencies {
 }
 ```
 
-스타터를 추가하면 `shadow-core`도 자동으로 포함됩니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.2`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
+스타터를 추가하면 `shadow-core`와 함께 Jackson 3의 `jackson-core`, OpenTelemetry API도 포함됩니다. Boot 3.5.16에서는 각각 3.1.8과 1.49.0, Boot 4.2.0에서는 3.1.8과 1.68.0입니다. 자세한 목록은 [가이드의 설치](docs/guide.ko.md#설치)에 있습니다. Spring을 사용하지 않는 Java 앱에서는 `io.github.youdozi:shadow-core:0.10.2`만 추가할 수 있습니다. Java 코드는 기존대로 `local.shadow`와 `local.shadow.boot`에서 import합니다. [스타터 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [코어 POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
 Central 의존성으로 별도 앱을 만들고 첫 요청을 보내려면 [주문 서비스 연결](#주문-서비스-연결)과 [LOCAL 실행](#local)을 따라가세요.
+
+### 제거하기
+
+아래 세 가지를 모두 지우고 `mvn clean package` 또는 `gradle clean bootJar`로 처음부터 다시 빌드합니다. 의존성만 지우면 `package local.shadow.boot.annotation does not exist` 오류가 납니다. Maven에서 `clean`을 빼면 이전 클래스를 다시 써서 이 오류가 드러나지 않을 수 있습니다.
+
+1. **의존성**: `shadow-spring-boot-starter`와, 직접 선언했다면 `shadow-core`
+2. **코드**: `local.shadow`로 시작하는 import와 `@Shadow`, `@ShadowStep`. `Shadow.compare`는 기존 계산을 직접 호출하도록 바꾸고, 수집기처럼 Shadow 타입을 쓰는 빈도 지웁니다. 후보 메서드는 일반 메서드로 남으므로 필요 없으면 지웁니다.
+3. **설정**: `shadow.*` 설정, `SHADOW_`로 시작하는 환경 변수, `--shadow.*` 실행 인자, 계약 YAML 파일
+
+`jar tf <앱>.jar | grep BOOT-INF/lib/shadow-`에 아무것도 나오지 않으면 빠진 것입니다. 함께 들어온 Jackson 3이나 OpenTelemetry를 앱에서 직접 쓰고 있었다면 그 의존성을 따로 선언하세요.
 
 ### 로컬 소스에서 빌드하기
 
@@ -544,14 +559,14 @@ methodBindings:
 | 모드 | 스타터가 제공하는 빈과 활성 조건 | 애플리케이션에서 등록할 항목 |
 | --- | --- | --- |
 | 공통 | 등록된 빈이 없으면 `Shadow`, 로그용 `ReportCollector`, 깊은 동등성 비교용 `ValueComparator`를 제공하며, 별도의 재생 설정으로 동작하는 `ExternalHttp`도 생성합니다. | 수집기나 비교기 빈을 등록하면 해당 기본 빈을 대체합니다. 주문 앱은 LOCAL과 SOURCE에서 자체 수집기를 등록합니다. |
-| LOCAL | `Shadow`가 두 콜백을 실행합니다. 활성화됐고 경로를 지정했으면 LOCAL 계약을 읽습니다. `shadow.enabled=true`일 때 어노테이션 advisor를 등록합니다. | `Shadow`를 주입해 두 서비스 빈을 사용하는 콜백을 `compare`에 전달합니다. |
+| LOCAL | `Shadow`가 두 콜백을 실행합니다. 활성화됐고 경로를 지정했으면 LOCAL 계약을 읽습니다. `@Shadow` advisor는 `shadow.enabled`를 생략하거나 `true`로 두면 등록하고, `@ShadowStep` advisor는 `true`일 때만 등록합니다. | `Shadow`를 주입해 두 서비스 빈을 사용하는 콜백을 `compare`에 전달합니다. |
 | REMOTE SOURCE | 활성화됐고 `REMOTE` 모드와 `SOURCE` 역할이면 `RemoteSource`를 생성합니다. 계약 파일이 설정됐고 사용자 계약 빈이 없으면 `RemoteContract`를 제공합니다. advisor는 SOURCE 메서드를 기록합니다. | 계약, 입력 인코더, 기존 콜백을 `RemoteSource.register`에 업무당 한 번 전달합니다. 반환된 계산 객체로 요청을 처리합니다. |
 | REMOTE TARGET | 활성화됐고 `REMOTE` 모드와 `TARGET` 역할이면 `RemoteTarget`이 loopback 수신기를 시작합니다. SOURCE와 같은 조건으로 `RemoteContract`를 제공하며 advisor는 TARGET 메서드를 기록합니다. | 계약, 디코더, 후보 콜백을 담은 `RemoteTargetOperation` 빈을 하나 이상 등록합니다. 각 빈의 업무 ID는 서로 달라야 합니다. |
 | 선택 보고 | Micrometer가 있고 단일 또는 우선 `MeterRegistry` 빈을 선택할 수 있으면 지표를 기록합니다. `shadow.html-report.enabled=true`이면 HTML 관찰기를 등록합니다. 자동 구성한 `Shadow`가 수집기와 함께 호출합니다. | 필요에 따라 레지스트리를 제공하거나 HTML을 활성화합니다. 설정된 TARGET에서는 후보 수집 지표를, SOURCE에서는 두 구현의 비교 보고를 봅니다. |
 
 수집기, 비교기, 사용자 계약은 주입 지점에서 한 빈으로 결정돼야 합니다. 같은 타입을 여러 개 등록했다면 `@Primary`로 우선 빈을 지정합니다. 업무 ID를 중복 등록하면 SOURCE 등록 및 TARGET 기동이 실패합니다. 예제에서는 두 배송 서비스가 인터페이스를 공유하므로 `@Qualifier`로 구현을 구분합니다. 계약·지표·관찰기 연결을 사용하려면 스타터의 `Shadow` 빈을 사용합니다. `Shadow`를 직접 등록하면 해당 연결을 대체하며, 설정된 후보 부수 효과 차단과 재생 설정을 충족해야 합니다.
 
-`shadow.enabled=false`여도 기본 `Shadow` 빈은 제공됩니다. 비교를 건너뛰고 원본 콜백만 실행합니다. 스타터는 어노테이션 advisor나 REMOTE SOURCE/TARGET 인프라를 만들지 않고 LOCAL 계약 파일을 읽지 않습니다. 예제의 TARGET 업무 빈에도 같은 활성 조건을 걸어 비활성 상태에서 계약 빈을 요구하지 않게 했습니다.
+`shadow.enabled=false`여도 기본 `Shadow` 빈은 제공됩니다. 비교를 건너뛰고 원본 콜백만 실행합니다. 스타터는 어노테이션 advisor나 REMOTE SOURCE/TARGET 인프라를 만들지 않고 LOCAL 계약 파일을 읽지 않습니다. `shadow.runtime-control.enabled=true`를 함께 쓰면 TARGET을 뺀 나머지는 [런타임 제어](docs/guide.ko.md#런타임-제어)를 위해 미리 준비합니다. 예제의 TARGET 업무 빈에도 같은 활성 조건을 걸어 비활성 상태에서 계약 빈을 요구하지 않게 했습니다.
 
 <details>
 <summary>계약을 직접 등록하거나 보고 수집기 변경하기</summary>
@@ -574,7 +589,7 @@ RemoteContract quoteContract() {
 ## 운영 제어와 리포트
 
 - 기존 `shadow.sample-rate`, `shadow.timeout`, `shadow.workers`, `shadow.queue-capacity`로 샘플링과 백그라운드 실행 한도를 설정합니다. LOCAL 업무별 차단기는 `shadow.circuit-breaker.local-operations`에 등록합니다.
-- 앱 내부의 `Shadow.configureRuntime` API로 비교 활성화와 샘플 비율을 바꿀 수 있습니다. [런타임 제어](docs/guide.ko.md#런타임-제어)
+- 앱 내부의 `Shadow.configureRuntime` API로 재시작 없이 비교 활성화와 샘플 비율을 바꿀 수 있습니다. 이 API를 호출하는 코드는 미리 넣어 두어야 합니다. [런타임 제어](docs/guide.ko.md#런타임-제어)
 - HTML과 JSON에 누적 결과를 내보냅니다. 비율 분모, 값 비공개, 시간 측정 범위는 [리포트 가이드](docs/guide.ko.md#html과-grafana)를 참고하세요.
 - 0.6.0은 [비교 규칙](docs/guide.ko.md#비교-규칙)과 일치율·누락률 등을 확인하는 선택형 [CI 품질 게이트](docs/guide.ko.md#ci-품질-게이트)를 제공합니다.
 

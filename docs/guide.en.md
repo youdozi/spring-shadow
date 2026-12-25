@@ -4,19 +4,47 @@
 
 ## Try the annotation in a separate app
 
-Use Maven 3.9+ and JDK 17+. Build this checkout to use `local.shadow:shadow-spring-boot-starter:0.10.2`. For Maven Central, use `io.github.youdozi:shadow-spring-boot-starter:0.10.2`. [Maven and Gradle coordinates](#install)
 
-Run these commands from the checkout root. They copy the [complete example source](../scripts/fixtures/annotated-consumer/AnnotationConsumer.java) into a temporary Boot app.
+This complete example runs on 0.10.2 from Maven Central. You do not need to check out the repository. Use JDK 17 or later, and save the Java file below and either the Maven or the Gradle build file in an empty directory. Tested with Boot 3.5.16, JDK 17, Maven 3.10.0 and Gradle 8.14.6.
 
-```sh
-mvn -pl shadow-spring-boot-starter -am install
-app=$(mktemp -d)
-mkdir -p "$app/src/main/java/example"
-cp scripts/fixtures/annotated-consumer/AnnotationConsumer.java "$app/src/main/java/example/"
-cd "$app"
+`src/main/java/example/PricingApplication.java`
+
+```java
+package example;
+
+import local.shadow.boot.annotation.Shadow;
+import org.springframework.boot.SpringApplication;
+import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.stereotype.Service;
+
+@SpringBootApplication
+public class PricingApplication {
+    public static void main(String[] args) throws InterruptedException {
+        try (var context = SpringApplication.run(PricingApplication.class, args)) {
+            Quote quote = context.getBean(Pricing.class).calculate(450);
+            System.out.println("quote=" + quote.totalCents());
+            Thread.sleep(1000); // Comparison and reporting are asynchronous.
+        }
+    }
+}
+
+@Service
+class Pricing {
+    @Shadow(target = "newCalculate")
+    public Quote calculate(int cents) {
+        return new Quote(cents);
+    }
+
+    public Quote newCalculate(int cents) {
+        return new Quote(cents + 30);
+    }
+}
+
+record Quote(int totalCents) {
+}
 ```
 
-Save this as `pom.xml` in the temporary app.
+**Maven** 3.9 or later: `pom.xml`
 
 ```xml
 <project xmlns="http://maven.apache.org/POM/4.0.0">
@@ -33,7 +61,11 @@ Save this as `pom.xml` in the temporary app.
     <properties><java.version>17</java.version></properties>
     <dependencies>
         <dependency>
-            <groupId>local.shadow</groupId>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>io.github.youdozi</groupId>
             <artifactId>shadow-spring-boot-starter</artifactId>
             <version>0.10.2</version>
         </dependency>
@@ -49,10 +81,98 @@ Save this as `pom.xml` in the temporary app.
 mvn package
 java -jar target/shadow-annotation-1.jar
 java -jar target/shadow-annotation-1.jar '--shadow.differences.value-paths[0]=totalCents'
-java -jar target/shadow-annotation-1.jar --shadow.enabled=false
+java -jar target/shadow-annotation-1.jar --shadow.diagnostics.enabled=true
+java -jar target/shadow-annotation-1.jar --shadow.diagnostics.enabled=true --shadow.enabled=false
 ```
 
-All three runs print `quote=450`. The default run reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` and `account` fields. The second run also shows the synthetic numeric previews `before=450, after=480` for `totalCents`. The third run returns the same quote with comparison disabled.
+**Gradle** 8.x from 8.14: `build.gradle`
+
+```groovy
+plugins {
+    id 'java'
+    id 'org.springframework.boot' version '3.5.16'
+    id 'io.spring.dependency-management' version '1.1.7'
+}
+
+version = '1'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_17
+}
+
+repositories {
+    mavenCentral()
+}
+
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'io.github.youdozi:shadow-spring-boot-starter:0.10.2'
+}
+```
+
+```sh
+echo "rootProject.name = 'shadow-annotation'" > settings.gradle
+gradle bootJar
+java -jar build/libs/shadow-annotation-1.jar
+java -jar build/libs/shadow-annotation-1.jar '--shadow.differences.value-paths[0]=totalCents'
+java -jar build/libs/shadow-annotation-1.jar --shadow.diagnostics.enabled=true
+java -jar build/libs/shadow-annotation-1.jar --shadow.diagnostics.enabled=true --shadow.enabled=false
+```
+
+All four runs print `quote=450`. The first run reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` field. The second also shows the values of this synthetic example, `before=450, after=480`. The third logs one line with the settings applied at startup. The fourth turns comparison off, so there is no `status=COMPARED` log.
+
+To try the current checkout, [build it from source](../README.en.md#build-from-a-local-checkout) and change the dependency's `groupId` to `local.shadow`. Gradle also needs the [`mavenLocal` setting](#compatibility).
+
+### Turn comparison off and check it
+
+Set `shadow.enabled=false` and restart the app. The value is read only at startup, so changing it in a running app has no effect. The default log does not say that comparison is off. Set `shadow.diagnostics.enabled=true` as well to see it in the startup log.
+
+```text
+Shadow settings mode=LOCAL enabled=false annotationComparisons=false ...
+```
+
+| `shadow.enabled` | Startup log | `@Shadow` | `Shadow.compare` |
+| --- | --- | --- | --- |
+| Omitted | `enabled=false annotationComparisons=true` | Compares | Runs only the original |
+| `true` | `enabled=true annotationComparisons=true` | Compares | Compares |
+| `false` | `enabled=false annotationComparisons=false` | Runs only the original | Runs only the original |
+
+Read `annotationComparisons` to see whether `@Shadow` methods compare. When the setting is omitted, `enabled=false` applies only to `Shadow.compare`. The table is for LOCAL, and the log shows the state at startup.
+
+To turn comparison off without a restart, the app must already contain code that calls `configureRuntime`. [Runtime controls](#runtime-controls)
+
+### Tell comparisons apart
+
+The default comparison log has no operation or method name. With two or more `@Shadow` methods, the line alone does not tell you which comparison it is. Register a collector bean that logs the operation ID. In the example above, save it as `src/main/java/example/ShadowReports.java`.
+
+```java
+package example;
+
+import local.shadow.ReportCollector;
+import org.slf4j.LoggerFactory;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+
+@Configuration(proxyBeanMethods = false)
+class ShadowReports {
+    @Bean
+    ReportCollector.Detailed namedReports() {
+        var log = LoggerFactory.getLogger("shadow-report");
+        return (report, differences) -> log.info("operation={} status={} final={} differences={}",
+                report.operation(), report.status(),
+                report.finalCheck() == null ? "-" : report.finalCheck().value(), differences);
+    }
+}
+```
+
+```text
+operation=example.Pricing#calculate status=COMPARED final=MISMATCH differences=[FieldChange[path=totalCents, before=<withheld>, after=<withheld>]]
+```
+
+- This bean replaces the default comparison log. It withholds values the same way as the default log.
+- The default operation ID of `@Shadow` is `fully.qualified.ClassName#method`. Overloaded methods with the same name share an ID, so give each a different `operation`, as in `@Shadow(target = "newCalculate", operation = "quote")`.
+- The operation ID of `Shadow.compare` is its first argument.
+- The `operation` tag on the Micrometer metrics also tells them apart.
 
 ### Field differences and troubleshooting
 
@@ -103,13 +223,32 @@ dependencies {
 
 The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.10.2` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
+Jackson and OpenTelemetry libraries come along too. These are the libraries added to the executable JAR when the 0.10.2 Starter was added to an app that already uses Spring MVC.
+
+| Spring Boot | Libraries added besides Shadow |
+| --- | --- |
+| 3.5.16 | `tools.jackson.core:jackson-core` 3.1.8, and `opentelemetry-api` and `opentelemetry-context` 1.49.0 from `io.opentelemetry` |
+| 4.2.0 | `opentelemetry-api`, `opentelemetry-common` and `opentelemetry-context` 1.68.0 from `io.opentelemetry`. Boot's web starter already includes `jackson-core` 3.1.8. |
+
+The Jackson 2 that Boot 3.5.16 uses stays in place. Jackson 3 uses the group and package name `tools.jackson`, so both are included. The result can differ with another Boot version or if your app manages versions itself, so check it with `mvn dependency:tree` or `gradle dependencies --configuration runtimeClasspath`.
+
 For a complete app using Central, follow [Connect the order services](../README.en.md#connect-the-order-services) and [run it in LOCAL mode](../README.en.md#local). To use a modified starter from a checkout, see [Build from a local checkout](../README.en.md#build-from-a-local-checkout).
 
 ## Upgrade and rollback
 
-Align the source-built Starter and Core at `0.10.2`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and rerun LOCAL and REMOTE checks.
+### Roll back to 0.9.1
 
-0.10.2 keeps the public API, setting keys, wire formats and storage formats of 0.10.1, 0.10.0 and 0.9.1. Upgrade from 0.10.0 and 0.10.1, which can skip candidates that would finish in time. Compared with 0.9.1, candidate execution under overload and adaptive sampling without rates behave differently, so read the [0.10.0 migration notes](release-0.10.0.md#english) and the [0.10.2 notes](release-0.10.2.md#english). To roll back to 0.9.1, align both libraries at `0.9.1` and recheck LOCAL and REMOTE. To roll back to 0.9.0, align both libraries at `0.9.0` and rerun the same checks. Instances on 0.9.0 leave their Redis lease to expire at shutdown. To roll back to 0.8.0, restore both libraries and the previous operations and readiness settings, then rerun LOCAL and REMOTE checks and assess a fresh distributed window.
+1. Change the Starter dependency version to `0.9.1`. Core follows it. If you also declare Core explicitly, use the same version.
+2. Rebuild the app with `mvn clean package` or `gradle clean bootJar`, and restart it. If you used only APIs and settings that exist in 0.9.1, leave the code and settings as they are.
+3. If you use only LOCAL, check that the original responses and the comparison log appear, and you are done. You do not need the REMOTE checks. If you use REMOTE, roll back both SOURCE and TARGET and also check a comparison between them.
+
+The 0.9.1 startup log has no `annotationComparisons`. If you use readiness windows, set `operation` first, because 0.9.1 rejects default operation IDs such as `com.shop.Pricing#quote`. To take the library out completely, follow [Remove](../README.en.md#remove).
+
+### Other versions and REMOTE
+
+Align the source-built Starter and Core at `0.10.2`. If both APIs appear in one Java file, import `local.shadow.boot.annotation.Shadow` for the annotation and refer to the engine as `local.shadow.Shadow`. Before a REMOTE rollback to 0.4.0, restore the loopback Bearer configuration on both peers. Restore both libraries, rebuild the application, and check the modes you use.
+
+0.10.2 keeps the public API, setting keys, wire formats and storage formats of 0.10.1, 0.10.0 and 0.9.1. Upgrade from 0.10.0 and 0.10.1, which can skip candidates that would finish in time. Compared with 0.9.1, candidate execution under overload and adaptive sampling without rates behave differently, so read the [0.10.0 migration notes](release-0.10.0.md#english) and the [0.10.2 notes](release-0.10.2.md#english). To roll back to 0.9.0, align both libraries at `0.9.0` and rerun the same checks. Instances on 0.9.0 leave their Redis lease to expire at shutdown. To roll back to 0.8.0, restore both libraries and the previous operations and readiness settings, then rerun LOCAL and REMOTE checks and assess a fresh distributed window.
 
 Update the Maven or Gradle Starter dependency to `0.10.2`. If you also declare Core explicitly, use `0.10.2` for both. Keep the application's Boot parent or BOM. A library upgrade does not require a Boot major-version upgrade. Rebuild the app and rerun its LOCAL checks. For REMOTE, check both peers with the same operation IDs, contract version and hash, and replay registrations before rolling out.
 
@@ -185,7 +324,7 @@ JAVA_HOME="$JDK25" python3 scripts/verify-compatibility.py "$work/shadow-compati
 
 ## How comparison works
 
-When `shadow.enabled` is not set, `@Shadow` methods compare and `Shadow.compare` runs only the original. Setting `true` or `false` applies to both. When comparison is on, the starter allows sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. With `shadow.enabled=false`, Shadow runs only AS-IS and leaves its step advisor and auto-proxy creator unregistered.
+When `shadow.enabled` is not set, `@Shadow` methods compare and `Shadow.compare` runs only the original. Setting `true` or `false` applies to both. When comparison is on, the starter allows sampled, successful AS-IS calls to submit candidate work to a bounded executor and queue. AS-IS runs once on the request thread and returns its result or throws its original exception. Candidate execution, comparison, and report collection run asynchronously. An AS-IS exception stops candidate submission. With `shadow.enabled=false`, Shadow runs only AS-IS and leaves its advisors and auto-proxy creator unregistered. Adding `shadow.runtime-control.enabled=true` registers them.
 
 Pass immutable input to both implementations and keep the comparison results immutable. The candidate cannot assume access to the request scope or transaction of the original call. Shadow measures synchronous execution. The eventual completion time and result of work handed off to another thread or returned asynchronously fall outside that measurement.
 
@@ -673,6 +812,8 @@ The [isolated protection test](../shadow-spring-boot-starter/src/test/java/local
 
 ## Runtime controls
 
+`shadow.enabled` applies only at startup. To turn comparison off and on without a restart, deploy the app with code that calls `configureRuntime`.
+
 From a trusted application component that already has access to the `Shadow` bean, set both values in one update:
 
 ```java
@@ -680,9 +821,9 @@ shadow.configureRuntime(new Shadow.RuntimeConfiguration(true, 0.10));
 shadow.configureRuntime(new Shadow.RuntimeConfiguration(false, 0.10));
 ```
 
-The first call allows up to 10% of future requests to be selected. An individual request rate can further lower that probability. The second call stops new admissions, while already admitted jobs continue to their normal outcome. The rate range is 0–1 inclusive. The update is in memory on this instance. If you expose a management action, apply the application's existing access control and auditing. The library provides no network administration endpoint.
+The first call allows up to 10% of future requests to be selected. An individual request rate can further lower that probability. The second call stops new admissions, while already admitted jobs continue to their normal outcome. The rate range is 0–1 inclusive. Both calls apply to `@Shadow` and `Shadow.compare`, so in an app that omits `shadow.enabled` the first call also starts comparing `Shadow.compare`. The update is in memory on this instance. If you expose a management action, apply the application's existing access control and auditing. The library provides no network administration endpoint.
 
-To prepare LOCAL advisors, LOCAL contracts, or a REMOTE SOURCE when starting with `shadow.enabled=false`, also set `shadow.runtime-control.enabled=true`. A REMOTE TARGET is enabled at startup through its existing settings. Comparison decisions and report exports are advisory and leave production routing under the application's control.
+An app started with `shadow.enabled=false` does not compare `@Shadow` methods even if `configureRuntime` turns comparison on. To prepare LOCAL advisors, LOCAL contracts, or a REMOTE SOURCE when starting with `shadow.enabled=false`, also set `shadow.runtime-control.enabled=true`. A REMOTE TARGET is enabled at startup through its existing settings. Comparison decisions and report exports are advisory and leave production routing under the application's control.
 
 Enable failure isolation for named LOCAL operations as follows. The name is the exact programmatic or annotation operation ID.
 
