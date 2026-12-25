@@ -242,7 +242,7 @@ Central 의존성으로 실행 가능한 앱을 만들려면 [주문 서비스 �
 2. `mvn clean package` 또는 `gradle clean bootJar`로 앱을 다시 빌드해 재시작합니다. 0.9.1에 있던 API와 설정만 썼다면 코드와 설정은 그대로 둡니다.
 3. LOCAL만 쓴다면 원본 응답과 비교 로그가 나오는지 확인하면 끝입니다. REMOTE 확인은 필요 없습니다. REMOTE를 쓴다면 SOURCE와 TARGET을 모두 되돌리고 둘 사이의 비교도 확인합니다.
 
-0.9.1의 시작 로그에는 `annotationComparisons`가 없습니다. 준비도 시간창을 쓴다면 0.9.1은 `com.shop.Pricing#quote` 같은 기본 업무 ID를 거부하므로 먼저 `operation`을 지정하세요. 라이브러리를 완전히 빼려면 [제거하기](../README.md#제거하기)를 따르세요.
+0.9.1의 시작 로그에는 `annotationComparisons`가 없습니다. 준비도 시간창을 쓴다면 0.9.1은 `com.shop.Pricing#quote` 같은 기본 업무 ID를 거부하므로 `@Shadow`에 `operation`을 지정하고 `shadow.readiness-windows.operations` 목록도 같은 이름으로 바꿔야 앱이 시작됩니다. 라이브러리를 완전히 빼려면 [제거하기](../README.md#제거하기)를 따르세요.
 
 ### 다른 버전과 REMOTE
 
