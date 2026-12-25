@@ -18,7 +18,7 @@ Use a Boot 3 application with JDK 17 or later and Maven 3.9+. This example uses 
 </dependency>
 ```
 
-Add this Bean in a package scanned by your application and call `calculate(450)` from another Bean. You can copy the [complete independent app setup](docs/guide.en.md#try-the-annotation-in-a-separate-app) to run the same calculation.
+Add this Bean in a package scanned by your application and call `calculate(450)` from another Bean. To run the same calculation right away, copy the [complete example](docs/guide.en.md#try-the-annotation-in-a-separate-app) for Maven and Gradle.
 
 ```java
 import local.shadow.boot.annotation.Shadow;
@@ -39,7 +39,12 @@ public class Pricing {
 }
 ```
 
-The caller gets `Quote[totalCents=450]`. The default log reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` field with values withheld. To show `450` and `480`, set `shadow.differences.value-paths[0]=totalCents` for this synthetic example. Set `shadow.enabled=false` to pause comparisons. [Field differences and troubleshooting](docs/guide.en.md#field-differences-and-troubleshooting)
+The caller gets `Quote[totalCents=450]`. The default log reports `status=COMPARED`, `mismatches=1` and the changed `totalCents` field with values withheld. To show `450` and `480`, set `shadow.differences.value-paths[0]=totalCents` for this synthetic example. [Field differences and troubleshooting](docs/guide.en.md#field-differences-and-troubleshooting)
+
+- **More than one comparison**: The default log has no operation or method name. Register a [collector that logs the name](docs/guide.en.md#tell-comparisons-apart).
+- **Turn it off**: Set `shadow.enabled=false` and restart. To turn it off without a restart, the app must already contain code that calls `configureRuntime`.
+- **Check that it is off**: Set `shadow.diagnostics.enabled=true` and look for `annotationComparisons=false` in the startup log. `enabled=false annotationComparisons=true` means `shadow.enabled` is omitted, and `@Shadow` methods compare. [Turn off and check](docs/guide.en.md#turn-comparison-off-and-check-it)
+- **Go back or take it out**: [Roll back to 0.9.1](docs/guide.en.md#roll-back-to-091) · [Remove](#remove)
 
 ![LOCAL comparison with @Shadow. The caller receives the original result, and sampled calls run the candidate with the same arguments and generate a comparison report.](docs/images/local-comparison.en.png)
 
@@ -58,7 +63,7 @@ The caller gets `Quote[totalCents=450]`. The default log reports `status=COMPARE
 
 Spring Shadow 0.10.2 has a minimum of JDK 17 and, for the Starter, Spring Boot 3. The 0.2.0 release on Maven Central was tested with Boot 4.2.0 and OpenJDK 25.0.2 on macOS arm64, using Maven 3.9.12 and Gradle 9.9.4 independently. [0.2.0 JDK 25 release verification](docs/guide.en.md#jdk-25-release-verification) · [Compatibility matrix](docs/guide.en.md#compatibility) · [Automated Central verification](docs/releasing.md#verify-published-consumers)
 
-The complete example below uses Boot 4.2.0 and JDK 21. See [upgrade and rollback](docs/guide.en.md#upgrade-and-rollback) when moving from 0.1.3.
+The complete example below uses Boot 4.2.0 and JDK 21. If something goes wrong, you can [roll back to 0.9.1](docs/guide.en.md#roll-back-to-091) or [remove it](#remove). See [upgrade and rollback](docs/guide.en.md#upgrade-and-rollback) when moving from another version.
 
 With Maven 3.9 or later, add this dependency inside `<dependencies>` in `pom.xml`. Maven uses Central by default.
 
@@ -96,9 +101,19 @@ dependencies {
 }
 ```
 
-The starter brings in `shadow-core` automatically. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.10.2` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
+The starter brings in `shadow-core`, and also `jackson-core` from Jackson 3 and the OpenTelemetry API. Their versions are 3.1.8 and 1.49.0 on Boot 3.5.16, and 3.1.8 and 1.68.0 on Boot 4.2.0. The [install section of the guide](docs/guide.en.md#install) has the full list. For a Java app without Spring, use `io.github.youdozi:shadow-core:0.10.2` on its own. Java imports still use `local.shadow` and `local.shadow.boot`. [Starter POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-spring-boot-starter/0.10.2/shadow-spring-boot-starter-0.10.2.pom) · [Core POM](https://repo.maven.apache.org/maven2/io/github/youdozi/shadow-core/0.10.2/shadow-core-0.10.2.pom)
 
 To build a separate app from Central and send its first request, follow [Connect the order services](#connect-the-order-services) and [LOCAL](#local).
+
+### Remove
+
+Delete all three of the following and rebuild from scratch with `mvn clean package` or `gradle clean bootJar`. If you delete only the dependency, you get the error `package local.shadow.boot.annotation does not exist`. Without `clean`, Maven can reuse the old classes and hide this error.
+
+1. **Dependency**: `shadow-spring-boot-starter`, and `shadow-core` if you declared it
+2. **Code**: Imports that start with `local.shadow`, `@Shadow` and `@ShadowStep`. Replace `Shadow.compare` with a direct call to the existing calculation, and delete beans that use Shadow types, such as collectors. The candidate method stays as an ordinary method, so delete it if you no longer need it.
+3. **Settings**: `shadow.*` settings, environment variables that start with `SHADOW_`, `--shadow.*` arguments and the contract YAML file
+
+The library is gone when `jar tf <app>.jar | grep BOOT-INF/lib/shadow-` prints nothing. If your app uses the Jackson 3 or OpenTelemetry libraries that came along, declare those dependencies yourself.
 
 ### Build from a local checkout
 
@@ -544,14 +559,14 @@ The starter uses Spring Boot auto-configuration. Add the dependency and inject t
 | Mode | Starter beans and activation | Application registration |
 | --- | --- | --- |
 | All modes | `Shadow`, a logging `ReportCollector` and a deep-equality `ValueComparator` are supplied when missing. The starter also provides `ExternalHttp`, which uses its own replay settings. | Provide a collector or comparator bean to replace its default. The quote app provides its own collector in LOCAL and SOURCE. |
-| LOCAL | The `Shadow` engine runs both callbacks. The LOCAL contract is loaded when enabled and a path is configured. The annotation advisor is installed when `shadow.enabled=true`. | Inject `Shadow` and call `compare` with the existing and candidate service beans. |
+| LOCAL | The `Shadow` engine runs both callbacks. The LOCAL contract is loaded when enabled and a path is configured. The `@Shadow` advisor is installed when `shadow.enabled` is omitted or `true`, and the `@ShadowStep` advisor only when it is `true`. | Inject `Shadow` and call `compare` with the existing and candidate service beans. |
 | REMOTE SOURCE | `RemoteSource` is created when enabled with mode `REMOTE` and role `SOURCE`. When a contract file is configured, the starter supplies `RemoteContract` unless an application bean provides it. The advisor records the SOURCE methods. | Call `RemoteSource.register` once per operation with a contract, input encoder and existing callback. Use the returned calculation to handle requests. |
 | REMOTE TARGET | `RemoteTarget` starts a loopback listener when enabled with mode `REMOTE` and role `TARGET`. The same conditional `RemoteContract` bean is available, and the advisor records TARGET methods. | Provide at least one `RemoteTargetOperation` bean with a contract, decoder and candidate callback. Use a distinct operation ID for each bean. |
 | Optional reporting | A single or primary Micrometer `MeterRegistry` enables metrics when Micrometer is present. `shadow.html-report.enabled=true` enables the HTML observer. The auto-configured `Shadow` invokes these alongside the collector. | Supply a registry or enable HTML as needed. A TARGET capture supplies remote-side metrics when configured. Read pairwise comparison reports on SOURCE. |
 
 Use one collector, comparator or custom contract per injection point, or select a primary bean with `@Primary` when that type has multiple candidates. Duplicate operation IDs fail registration on SOURCE and fail startup on TARGET. In the example, the shipping beans share an interface, so `@Qualifier` identifies the two implementations. Keep the starter’s `Shadow` for contract, metrics and observer wiring. Supplying a custom `Shadow` replaces this wiring and must satisfy the configured candidate-protection and replay settings.
 
-When `shadow.enabled=false`, the starter still provides its fallback `Shadow` bean. It skips the comparison and runs the original callback. The starter does not install its annotation advisor or create REMOTE SOURCE/TARGET infrastructure, and skips loading the LOCAL contract file. The example applies the same enabled condition to the application’s TARGET operation bean so it does not require a contract while disabled.
+When `shadow.enabled=false`, the starter still provides its fallback `Shadow` bean. It skips the comparison and runs the original callback. The starter does not install its annotation advisor or create REMOTE SOURCE/TARGET infrastructure, and skips loading the LOCAL contract file. Adding `shadow.runtime-control.enabled=true` prepares all of these except TARGET for [runtime controls](docs/guide.en.md#runtime-controls). The example applies the same enabled condition to the application’s TARGET operation bean so it does not require a contract while disabled.
 
 <details>
 <summary>Register a contract directly or customize report handling</summary>
@@ -574,7 +589,7 @@ The `quoteReports` bean replaces the starter’s logging collector. `ReportColle
 ## Operational controls and reports
 
 - Reuse `shadow.sample-rate`, `shadow.timeout`, `shadow.workers` and `shadow.queue-capacity` for sampling and bounded background comparisons. Enable per-operation LOCAL circuit breakers through `shadow.circuit-breaker.local-operations`.
-- Change admission through the application-owned `Shadow.configureRuntime` API. See the [runtime controls](docs/guide.en.md#runtime-controls).
+- Turn comparison on or off and change the sample rate without a restart through the `Shadow.configureRuntime` API. The app must already contain code that calls it. See the [runtime controls](docs/guide.en.md#runtime-controls).
 - Export aggregate HTML and JSON. The [report guide](docs/guide.en.md#html-and-grafana) explains denominators, withheld values and timing coverage.
 - Version 0.6.0 adds [comparison rules](docs/guide.en.md#comparison-rules) and an opt-in [CI quality gate](docs/guide.en.md#quality-gate-for-ci) that checks coverage as well as matches.
 
