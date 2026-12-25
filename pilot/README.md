@@ -86,7 +86,7 @@ python3 pilot/report.py <받은 결과 폴더>
 
 ## 14일 시험
 
-예약은 꺼져 있습니다. 소유자가 시작을 정하면 `pilot.yml`의 `PILOT_VERSION` 기본값을 확인하고 `schedule` 두 줄의 주석을 풉니다. 예약 실행과 `trial=true`로 실행한 결과만 14일에 셉니다.
+0.10.2의 시험이 진행 중입니다. `pilot.yml`이 매일 01:23 UTC에 예약 실행되며, 첫날(UTC 2026-12-25)만 수동으로 시작합니다. 첫날은 이력 없이 시작하고, 그 전의 예행연습 이력은 읽지 않습니다. 시험을 멈추려면 `schedule` 두 줄을 다시 주석으로 막습니다. 예약 실행과 `trial=true`로 실행한 결과만 14일에 셉니다.
 
 - 하루는 공개 버전, 재시작, 강제 종료, 실행 중 끄기와 켜기, `shadow.enabled=false`, 0.9.1로 되돌리기, 다시 올리기 순서입니다. 요청량, 버스트, 표집, 후보 비용, Boot와 JDK는 14가지 계획이 날마다 바뀝니다.
 - 전날의 FILE 폴더와 Redis 덤프를 복원하고, 남아 있어야 할 시간창이 전날 읽은 값과 같은지 확인합니다. 시간창은 30분이고 60개를 보관하므로 이력은 30시간 동안 유효합니다.
@@ -104,7 +104,7 @@ This directory tests the published Spring Shadow in a separate application with 
 
 Run the [Pilot verification](../.github/workflows/pilot.yml) workflow with the commands above. `selftest` damages responses on purpose and passes only if the tool reports the exact number.
 
-The 14-day schedule is off. To start it, check the default of `PILOT_VERSION` in `pilot.yml` and uncomment the two `schedule` lines. Results accumulate on the `verify/1.0-ledger` branch. The trial needs 14 consecutive `PASS` days. A date without a record is `MISSED`, and `FAIL`, `INCOMPLETE` and `MISSED` all end the streak. A new library version restarts the count. Each day also records, for LOCAL and REMOTE, the share of valid comparisons, the share of `TIMED_OUT`, how many of those have `candidateStarted=false`, and the matches and mismatches. Failed originals are left out. In REMOTE, `candidateStarted` says that the source began to send, not that the candidate of the target ran. The application knows the right answers, so it also checks every verdict of the configured comparator. None of this decides a day. The p99 is recorded only.
+The trial of 0.10.2 is running. `pilot.yml` is scheduled every day at 01:23 UTC, and only the first day, 2026-12-25 UTC, is started by hand. That day starts without a history and does not read the history of earlier rehearsals. To stop the trial, comment out the two `schedule` lines. Results accumulate on the `verify/1.0-ledger` branch. The trial needs 14 consecutive `PASS` days. A date without a record is `MISSED`, and `FAIL`, `INCOMPLETE` and `MISSED` all end the streak. A new library version restarts the count. Each day also records, for LOCAL and REMOTE, the share of valid comparisons, the share of `TIMED_OUT`, how many of those have `candidateStarted=false`, and the matches and mismatches. Failed originals are left out. In REMOTE, `candidateStarted` says that the source began to send, not that the candidate of the target ran. The application knows the right answers, so it also checks every verdict of the configured comparator. None of this decides a day. The p99 is recorded only.
 
 ### Verdict on the original p95
 
