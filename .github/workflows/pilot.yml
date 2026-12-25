@@ -39,10 +39,9 @@ on:
         description: 'day: count this run in the 14-day trial'
         type: boolean
         default: false
-  # NOT ENABLED. The owner decides when the 14-day trial starts. To start it, set PILOT_VERSION below to the version
-  # under test and remove the comment signs from the next two lines. A scheduled run always counts in the trial.
-  # schedule:
-  #   - cron: '23 1 * * *'
+  # The 14-day trial of the version in PILOT_VERSION below. A scheduled run always counts in the trial.
+  schedule:
+    - cron: '23 1 * * *'
 
 permissions: {}
 
@@ -54,8 +53,9 @@ env:
   PILOT_WINDOW: ${{ inputs.window || '30' }}
   # Whether the day counts in the 14-day trial. The same condition as KIND in the record job.
   PILOT_TRIAL: ${{ github.event_name == 'schedule' || inputs.trial && inputs.candidate == '' }}
-  # A rehearsal keeps its history apart, so that the trial never reads one.
-  PILOT_STATE: pilot-state-window-${{ inputs.window || '30' }}${{ inputs.mode == 'day' && (!inputs.trial || inputs.candidate != '') && '-rehearsal' || '' }}
+  # A rehearsal keeps its history apart, so that the trial never reads one. Older runs, all of them rehearsals, used
+  # the name pilot-state-window-30, so the trial has another one.
+  PILOT_STATE: ${{ inputs.mode == 'day' && (!inputs.trial || inputs.candidate != '') && 'pilot-state-rehearsal' || 'pilot-state-trial' }}-window-${{ inputs.window || '30' }}
 
 concurrency:
   # Days of the trial share a history and wait for each other. Rehearsals of different plans run at the same time.
