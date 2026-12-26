@@ -33,6 +33,10 @@ The bundle upload is attempted once. The Publisher API gives no guarantee that a
 
 The publisher skips a fully available version and stops if only part of it is public. A rerun with a recorded Portal deployment ID resumes status checks for the same upload. For an ambiguous upload with no recorded ID, check the workflow log and look for `spring-shadow-X.Y.Z` in [Central Portal Deployments](https://central.sonatype.com/publishing/deployments). The GitHub `maven-central-upload-record` prevents another automatic upload. If you recover the matching Portal ID, an administrator can append a GitHub deployment status with the description `Portal deployment <UUID>` to that record, then rerun the publisher to verify it. For a partial publication or an unresolved upload, keep the record and resolve the deployment with Sonatype before choosing how to proceed.
 
+### Add the release to the compatibility checks
+
+Add the new version to `ci.yml` and `scripts/verify-release-baseline.py` in the first pull request that changes library code after the release, not before. Until then `main` has the same library classes as the release, and the check that requires two different builds fails on purpose, even for a pull request that only changes documentation.
+
 ### Verify published consumers
 
 Once the publisher confirms a Portal deployment and both coordinates are public, it starts **Verify published Maven Central consumers** with the verified release version. A Central build dry run or a publisher that skips an already-public version without confirming a Portal deployment leaves the automatic check skipped.
@@ -56,6 +60,8 @@ Direct Central reference POM and JAR downloads retry HTTP 429 for up to three at
 `maven-central` 환경에서 `main` 브랜치만 허용하고 **Allow administrators to bypass configured protection rules**를 끄세요. 신뢰할 수 있는 관리자만 `main`을 수정할 수 있게 하고 GitHub 릴리스 불변성도 활성화하세요. Central Portal에서 `io.github.youdozi`를 인증하고 발행 권한이 있는 토큰을 준비하세요. 서명용 OpenPGP 공개키를 지원 키 서버에 등록하고, 위 표의 환경 시크릿 네 개와 변수 `CENTRAL_GPG_FINGERPRINT`를 설정하세요.
 
 업로드 전과 공개 반영 확인 중의 Maven Central HEAD 요청, Portal 배포 상태 조회 POST가 HTTP 429를 받으면 최초 요청을 포함해 요청당 최대 세 번 시도합니다. Central 조회에 쓰는 429 재시도 대기 시간은 게시 실행 한 번에 합계 60초로 제한합니다. GitHub API 읽기에도 최대 세 번을 적용하며 대기 시간은 각 요청에 60초씩 따로 적용합니다. `Retry-After`가 초 또는 HTTP 날짜로 오면 그만큼 기다립니다. 헤더가 없거나 잘못된 경우에는 지수적으로 늘어나는 대기 시간에 무작위 편차를 적용합니다. 로그에서 대기 시간과 다음 시도 또는 중단 원인을 확인할 수 있습니다. 서버가 요구한 대기가 남은 한도를 넘거나 시도 횟수를 모두 쓰면 제한이 해제된 뒤 게시를 재개하세요. 업로드 전 조회에서 중단되면 새 업로드 기록은 생성되기 전입니다.
+
+새 버전은 릴리스 뒤 라이브러리 코드를 처음 바꾸는 PR에서 `ci.yml`과 `scripts/verify-release-baseline.py`에 추가합니다. 그전에는 `main`과 릴리스의 라이브러리 클래스가 같아서, 서로 다른 빌드인지 확인하는 검사가 문서만 바꾼 PR에서도 일부러 실패합니다.
 
 번들 업로드는 한 번만 시도합니다. Portal API는 업로드 응답이 429여도 배포가 생성되지 않았다고 보장하지 않으므로 아래 절차로 기존 기록을 확인하세요.
 

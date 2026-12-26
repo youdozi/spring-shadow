@@ -242,7 +242,9 @@ For a complete app using Central, follow [Connect the order services](../README.
 2. Rebuild the app with `mvn clean package` or `gradle clean bootJar`, and restart it. If you used only APIs and settings that exist in 0.9.1, leave the code and settings as they are.
 3. If you use only LOCAL, check that the original responses and the comparison log appear, and you are done. You do not need the REMOTE checks. If you use REMOTE, roll back both SOURCE and TARGET and also check a comparison between them.
 
-The 0.9.1 startup log has no `annotationComparisons`. If you use readiness windows, set `operation` on `@Shadow` and change the `shadow.readiness-windows.operations` list to the same name, or the app will not start, because 0.9.1 rejects default operation IDs such as `com.shop.Pricing#quote`. To take the library out completely, follow [Remove](../README.en.md#remove).
+The 0.9.1 startup log has no `annotationComparisons`. To take the library out completely, follow [Remove](../README.en.md#remove).
+
+If you use readiness windows, check the names in `shadow.readiness-windows.operations` before you roll back. 0.9.1 accepts only names of up to 80 characters that start with an ASCII letter or digit and contain only ASCII letters, digits, `_`, `.`, `:` and `-`. The app does not start if the list has any other name, such as a default operation ID like `com.shop.Pricing#quote` or a name you wrote in Korean. Change such a name both in the list and in `operation` on `@Shadow`, or wherever your code passes it. After a rename, earlier windows are not continued and a new history starts.
 
 ### Other versions and REMOTE
 
