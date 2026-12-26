@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
+import random
 import re
 import secrets
 import shutil
@@ -227,10 +228,23 @@ def assert_closed(port):
         raise AssertionError(f"Loopback port {port} still accepts connections")
 
 
+def free_target_port():
+    """A free port below the ranges that Linux (32768) and macOS (49152) use for port 0 and outgoing connections.
+
+    TARGET binds it only after SOURCE has started, so the system must not hand it to SOURCE or another process first.
+    """
+    for port in random.sample(range(20_000, 30_000), 100):
+        with socket.socket() as probe:
+            try:
+                probe.bind(("127.0.0.1", port))
+                return port
+            except OSError:
+                pass
+    raise AssertionError("No free TARGET port")
+
+
 def verify_remote(source_jar, target_jar, logs, source_runtime=None, target_runtime=None):
-    with socket.socket() as reserve:
-        reserve.bind(("127.0.0.1", 0))
-        target_port = reserve.getsockname()[1]
+    target_port = free_target_port()
     token = secrets.token_hex(32)
     target_log = logs / "target.log"
     source_log = logs / "source.log"
