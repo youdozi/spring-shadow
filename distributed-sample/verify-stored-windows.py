@@ -2,7 +2,8 @@
 """Check that a released version and this checkout read each other's stored FILE and Redis windows.
 
 One instance runs the released version, then this checkout, then the released version again. Each start keeps the same
-settings and store, so it must report every retained window exactly as the version that stored it did.
+settings and store, so it must report every retained window exactly as the version that stored it did. This is checked
+for READY windows, and for NOT_READY windows that also list an operation with a default annotation ID.
 """
 
 import argparse
@@ -17,6 +18,9 @@ from urllib.request import urlopen
 
 INSTANCE = "shop-a"
 VALID = 20
+DEFAULT_ID = "com.shop.Pricing#quote"
+# The released sample has no operation with a default ID, so that one is stored with zero comparisons.
+CASES = {"READY": (["demo-quote"], False), "NOT_READY": (["demo-quote", DEFAULT_ID], True)}
 
 
 def call(*args):
@@ -53,7 +57,7 @@ def boot(java, jar, log, options):
             "--management.health.redis.enabled=false", "--shadow.readiness-windows.enabled=true",
             "--shadow.readiness-windows.deployment=stored-verify", f"--shadow.readiness-windows.instance={INSTANCE}",
             f"--shadow.readiness-windows.expected-instances={INSTANCE}",
-            "--shadow.readiness-windows.operations=demo-quote", "--shadow.readiness-windows.window=2s",
+            "--shadow.readiness-windows.window=2s",
             "--shadow.readiness-windows.settlement=500ms", "--shadow.readiness-windows.refresh=250ms",
             # Retain two minutes, so a window outlives both restarts.
             "--shadow.readiness-windows.history-windows=60",
@@ -86,40 +90,48 @@ def history(port, start):
                                          "instances")}
 
 
-def store_window(port):
-    """Compare under load until this process reports a READY window that it stored itself."""
+def store_window(port, decision):
+    """Compare under load until this process reports a complete window with this decision that it stored itself."""
+    operations, mismatch = CASES[decision]
     deadline = time.monotonic() + 30
     report = None
     while time.monotonic() < deadline:
         for _ in range(5):
             assert get(port, "/demo/comparison?amount=100") == {"total": 105}
         report = get(port, "/demo/readiness")["distributed_readiness"]
-        if report["decision"] == "READY":
+        instance = report["instances"][INSTANCE]
+        # Mismatches make a window NOT_READY even when it is partial or has few comparisons.
+        if (report["decision"] == decision and instance["state"] == "complete"
+                and report["aggregate"]["metrics"]["valid_comparisons"] >= VALID):
             stored = history(port, report["window_start_ms"])
-            assert stored["decision"] == "READY", stored
-            assert stored["instances"][INSTANCE]["state"] == "complete", stored
-            assert stored["aggregate"]["metrics"]["valid_comparisons"] >= VALID, stored
+            instance = stored["instances"][INSTANCE]
+            assert (stored["decision"], instance["state"]) == (decision, "complete"), stored
+            assert stored["aggregate"]["metrics"]["match_percent"] == (0 if mismatch else 100), stored
+            assert set(operations) < set(instance["operations"]), stored
             return stored
         time.sleep(0.03)
-    raise AssertionError(f"no READY window was stored: {report}")
+    raise AssertionError(f"no {decision} window was stored: {report}")
 
 
-def verify(backend, versions, java, out, options, raw_windows):
+def verify(backend, decision, versions, java, out, options, raw_windows):
+    operations, mismatch = CASES[decision]
+    options = [*options, f"--shadow.readiness-windows.operations={','.join(operations)}",
+               f"--shadow.demo.candidate-mismatch={str(mismatch).lower()}"]
     windows = []  # (version that stored it, what that version reported)
     checks = []
     for index, (version, jar) in enumerate(versions):
-        process, port = boot(java, jar, out / f"{backend.lower()}-{index}-{version}.log", options)
+        process, port = boot(java, jar, out / f"{backend}-{decision}-{index}-{version}.log".lower(), options)
         try:
             before = raw_windows()
             for writer, expected in windows:
                 start = expected["window_start_ms"]
                 assert any(str(start) in name for name in before), f"{backend} window {start} is no longer stored"
                 actual = history(port, start)
-                assert actual == expected, (f"{version} reads the {backend} window stored by {writer} differently:\n"
+                assert actual == expected, (f"{version} reads the {decision} {backend} window stored by {writer} differently:\n"
                                             f"stored {json.dumps(expected)}\nread   {json.dumps(actual)}")
-                checks.append({"backend": backend, "stored_by": writer, "read_by": version, "window_start_ms": start,
+                checks.append({"backend": backend, "decision": decision, "stored_by": writer, "read_by": version, "window_start_ms": start,
                                "valid_comparisons": actual["aggregate"]["metrics"]["valid_comparisons"]})
-            windows.append((version, store_window(port)))
+            windows.append((version, store_window(port, decision)))
             after = raw_windows()
             for _, expected in windows[:-1]:
                 kept = {name: data for name, data in before.items() if str(expected["window_start_ms"]) in name}
@@ -147,9 +159,11 @@ def main():
         return {str(path.relative_to(directory)): path.read_text() for path in directory.rglob("*")
                 if path.suffix in {".window", ".conflict"}}
 
-    checks = verify("FILE", versions, args.java, args.out, [
-        "--shadow.readiness-windows.backend=FILE",
-        f"--shadow.readiness-windows.history-directory={directory.resolve()}"], files)
+    checks = []
+    for decision in CASES:
+        checks += verify("FILE", decision, versions, args.java, args.out, [
+            "--shadow.readiness-windows.backend=FILE",
+            f"--shadow.readiness-windows.history-directory={directory.resolve()}"], files)
 
     redis = call("docker", "run", "--rm", "-d", "-p", "127.0.0.1::6379", args.redis_image)
     try:
@@ -162,15 +176,17 @@ def main():
             names = redis_cli("--scan", "--pattern", "shadow:readiness:*:window:*").split()
             return {name: redis_cli("GET", name) for name in names}
 
-        checks += verify("REDIS", versions, args.java, args.out, [
-            "--shadow.readiness-windows.backend=REDIS", "--spring.data.redis.host=127.0.0.1",
-            f"--spring.data.redis.port={port}", "--spring.data.redis.timeout=2s"], keys)
+        for decision in CASES:
+            checks += verify("REDIS", decision, versions, args.java, args.out, [
+                "--shadow.readiness-windows.backend=REDIS", "--spring.data.redis.host=127.0.0.1",
+                f"--spring.data.redis.port={port}", "--spring.data.redis.timeout=2s"], keys)
     finally:
         subprocess.run(["docker", "rm", "-f", redis], capture_output=True)
     for backend in ("FILE", "REDIS"):
-        for pair in (("released", "current"), ("current", "released")):
-            assert any((check["backend"], check["stored_by"], check["read_by"]) == (backend, *pair)
-                       for check in checks), (backend, pair)
+        for decision in CASES:
+            for pair in (("released", "current"), ("current", "released")):
+                assert any((check["backend"], check["decision"], check["stored_by"], check["read_by"])
+                           == (backend, decision, *pair) for check in checks), (backend, decision, pair)
     print(json.dumps({"verdict": "passed", "checks": checks}))
 
 
