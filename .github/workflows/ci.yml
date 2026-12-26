@@ -204,6 +204,10 @@ jobs:
           build_release 0.9.1 51b061a1efcd2a63cde229cae2828db5a7ffe17c
           build_release 0.10.0 5119a35c7dcaf1771930ed66b98a5c7364f1173c
           build_release 0.10.1 4e4f2743a67bb9d9122b57d9509c687d8dd39649
+          build_release 0.10.2 a55683be9fb3c93f4f59d964401bb90455653b18
+          # This checkout can still be numbered 0.10.2. Require another build, or the mixed check compares it to itself.
+          python3 scripts/verify-release-baseline.py apps --release 0.10.2 \
+            --released-app "$RUNNER_TEMP/order-rest-0.10.2.jar" --candidate-app "$RUNNER_TEMP/order-rest-boot3.jar"
 
       - name: Verify the Boot 4 order REST application on JDK 17
         run: |
@@ -231,7 +235,7 @@ jobs:
 
       - name: Verify bidirectional REMOTE wire compatibility with released Spring Shadow versions
         run: |
-          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0 0.9.0 0.9.1 0.10.0 0.10.1; do
+          for version in 0.3.0 0.4.0 0.5.0 0.6.0 0.6.1 0.7.0 0.8.0 0.9.0 0.9.1 0.10.0 0.10.1 0.10.2; do
             python3 -u order-rest-sample/scripts/verify-http.py \
               --boot3-jar "$RUNNER_TEMP/order-rest-$version.jar" \
               --boot3-java "$ORDER_JAVA_17" --boot4-java "$JAVA_HOME/bin/java"
@@ -303,16 +307,22 @@ jobs:
           version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("pom.xml").findtext("{*}version"))')
           echo "SHADOW_COMPAT_VERSION=$version" >> "$GITHUB_ENV"
 
-      - name: Build the released distributed sample on Boot 3 and JDK 17
+      - name: Build the released distributed samples on Boot 3 and JDK 17
         run: |
           set -euo pipefail
-          release=51b061a1efcd2a63cde229cae2828db5a7ffe17c source="$RUNNER_TEMP/shadow-release-0.9.1"
-          git fetch --no-tags --depth=1 origin "$release"
-          mkdir "$source"
-          git archive "$release" | tar -xf - -C "$source"
-          cd "$source"
-          mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
-            -Preadiness-redis -pl distributed-sample -am -DskipTests package
+          build_release() {
+            local release=$2 source="$RUNNER_TEMP/shadow-release-$1"
+            git fetch --no-tags --depth=1 origin "$release"
+            mkdir "$source"
+            git archive "$release" | tar -xf - -C "$source"
+            (
+              cd "$source"
+              mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
+                -Preadiness-redis -pl distributed-sample -am -DskipTests package
+            )
+          }
+          build_release 0.9.1 51b061a1efcd2a63cde229cae2828db5a7ffe17c
+          build_release 0.10.2 a55683be9fb3c93f4f59d964401bb90455653b18
 
       - name: Verify distributed readiness on Boot 3 and JDK 17
         run: |
@@ -325,6 +335,17 @@ jobs:
             --jar "distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar" \
             --peer-jar "$RUNNER_TEMP/shadow-release-0.9.1/distributed-sample/target/distributed-sample-0.9.1.jar" \
             --out "$RUNNER_TEMP/shadow-readiness-released-peer"
+
+      - name: Verify stored windows and a mixed deployment with the released 0.10.2 on Boot 3 and JDK 17
+        run: |
+          current="distributed-sample/target/distributed-sample-$SHADOW_COMPAT_VERSION.jar"
+          released="$RUNNER_TEMP/shadow-release-0.10.2/distributed-sample/target/distributed-sample-0.10.2.jar"
+          python3 scripts/verify-release-baseline.py apps --release 0.10.2 \
+            --released-app "$released" --candidate-app "$current"
+          python3 distributed-sample/verify-stored-windows.py --jar "$current" --released-jar "$released" \
+            --out "$RUNNER_TEMP/shadow-stored-windows-0.10.2"
+          python3 distributed-sample/verify-readiness.py --jar "$current" --peer-jar "$released" \
+            --out "$RUNNER_TEMP/shadow-readiness-released-peer-0.10.2"
 
       - *jdk25
 
@@ -381,7 +402,7 @@ jobs:
           mvn --batch-mode --no-transfer-progress --strict-checksums --settings .github/maven-settings.xml \
             -Preadiness-redis -pl distributed-sample -am -DskipTests package
 
-      - name: Check API compatibility with the public 0.8.0 through 0.10.1 and reject a deliberate break
+      - name: Check API compatibility with the public 0.8.0 through 0.10.2 and reject a deliberate break
         run: python3 scripts/verify-release-baseline.py api --out "$RUNNER_TEMP/shadow-api"
 
       - name: Compare 120-second paced phases against the public 0.8.0
@@ -431,7 +452,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        exercise: ${{ fromJSON(inputs.extended_exercises || '["comparison","comparison-0.9.1","comparison-0.10.0","comparison-0.10.1","stability","stress","http","sentinel"]') }}
+        exercise: ${{ fromJSON(inputs.extended_exercises || '["comparison","comparison-0.9.1","comparison-0.10.0","comparison-0.10.1","comparison-0.10.2","stability","stress","http","sentinel"]') }}
     steps:
       - name: Verify the feature SHA
         env:
@@ -495,6 +516,12 @@ jobs:
         run: |
           python3 scripts/verify-release-baseline.py performance --release 0.10.1 --seconds 3660 --isolated --exact \
             --out "$RUNNER_TEMP/shadow-extended/comparison-0.10.1"
+
+      - name: Compare against 0.10.2 under independently paced 61-minute windows
+        if: matrix.exercise == 'comparison-0.10.2'
+        run: |
+          python3 scripts/verify-release-baseline.py performance --release 0.10.2 --seconds 3660 --isolated --exact \
+            --out "$RUNNER_TEMP/shadow-extended/comparison-0.10.2"
 
       - name: Run three hours of stability and verify shutdown
         if: matrix.exercise == 'stability'

@@ -1,6 +1,9 @@
 import importlib.util
+from io import BytesIO
 from pathlib import Path
+import tempfile
 import unittest
+from zipfile import ZipFile
 
 
 MODULE_PATH = Path(__file__).with_name("verify-release-baseline.py")
@@ -143,8 +146,9 @@ class VerifyReleaseBaselineTest(unittest.TestCase):
         for coverage, expected in ((0.66, False), (0.64, False), (0.62, True)):
             runs = {"baseline": make_run(fixed_overload_coverage=0.66),
                     "candidate": make_run(fixed_overload_coverage=coverage)}
-            _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.10.1")
-            self.assertEqual(failed, expected)
+            for release in ("0.10.1", "0.10.2"):
+                _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release=release)
+                self.assertEqual(failed, expected)
             _, failed = VERIFIER.evaluate_comparison(runs, [], 3660, 120, {}, exact=True, baseline_release="0.9.1")
             self.assertTrue(failed)
 
@@ -152,6 +156,29 @@ class VerifyReleaseBaselineTest(unittest.TestCase):
         runs = {"candidate": make_run()}
         with self.assertRaises(ValueError):
             VERIFIER.evaluate_comparison(runs, [], 60, 120, {}, required_goals=("nonexistent_goal",))
+
+    def test_apps_must_run_the_release_and_a_different_build_from_the_same_jdk(self):
+        def app(name, *, version="0.10.2", jdk="17", starter=b"released"):
+            path = Path(directory) / name
+            with ZipFile(path, "w") as archive:
+                for module, content in (("shadow-core", b"same"), ("shadow-spring-boot-starter", starter)):
+                    library = BytesIO()
+                    with ZipFile(library, "w") as jar:
+                        jar.writestr("META-INF/MANIFEST.MF", f"Manifest-Version: 1.0\nBuild-Jdk-Spec: {jdk}\n")
+                        jar.writestr("local/shadow/Example.class", content)
+                    archive.writestr(f"BOOT-INF/lib/{module}-{version}.jar", library.getvalue())
+            return path
+
+        with tempfile.TemporaryDirectory() as directory:
+            released = app("released.jar")
+            VERIFIER.compare_apps("0.10.2", released, app("changed.jar", starter=b"changed"))
+            for arguments, reason in (
+                ((released, app("same.jar")), "same library classes"),
+                ((app("old.jar", version="0.10.1"), released), "not 0.10.2"),
+                ((released, app("jdk.jar", jdk="21", starter=b"changed")), "same build JDK"),
+            ):
+                with self.subTest(reason=reason), self.assertRaisesRegex(ValueError, reason):
+                    VERIFIER.compare_apps("0.10.2", *arguments)
 
 
 if __name__ == "__main__":

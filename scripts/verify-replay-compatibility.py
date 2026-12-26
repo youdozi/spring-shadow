@@ -25,6 +25,9 @@ RELEASES = {
     "0.9.1": (17, {
         "shadow-core": "4c28defae8a5faacd80b641f12a56138b6ab2e2d6e9ca86ac7ccc917ec90742a",
         "shadow-spring-boot-starter": "cffc3fd9bfb538eb2531e838c7671ca8f3d4917dff47887b47ae02a9b4e81163"}),
+    "0.10.2": (17, {
+        "shadow-core": "8769b063e644d54d0ce8a678b866c8d1bc71d55d53ce32020eaeb4065f1602b1",
+        "shadow-spring-boot-starter": "d78a3aab98a4a6ee14486aa417f6b97c75d8baf3f7e8f203d98bbaa70313da7a"}),
 }
 PRIOR_V3_SHA256 = "5a8b557935e0369d540081a49aeb7f9e35d049f24ad586caba95c275e6801aca"
 REPORTS = Path("shadow-spring-boot-starter/target/surefire-reports")

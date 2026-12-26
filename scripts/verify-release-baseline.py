@@ -5,9 +5,11 @@ import argparse
 from collections import Counter
 from contextlib import ExitStack
 from hashlib import sha256
+from io import BytesIO
 import json
 import os
 from pathlib import Path
+import re
 import struct
 import subprocess
 import time
@@ -43,9 +45,13 @@ LATER_RELEASES = {
         "shadow-core": "33e8fdd2f44a0d9df90eaa248aef32ea81360bb434f75e24e8656a56f8e25559",
         "shadow-spring-boot-starter": "370d20fbece21c1ed1e17ca13c2aa7cc671b8971a959e42b32a430d406235885",
     },
+    "0.10.2": {
+        "shadow-core": "8769b063e644d54d0ce8a678b866c8d1bc71d55d53ce32020eaeb4065f1602b1",
+        "shadow-spring-boot-starter": "d78a3aab98a4a6ee14486aa417f6b97c75d8baf3f7e8f203d98bbaa70313da7a",
+    },
 }
 # These already skip late candidates, so fixed overload coverage has to stay within 3 points instead of rising.
-SKIPS_LATE_CANDIDATES = {"0.10.0", "0.10.1"}
+SKIPS_LATE_CANDIDATES = {"0.10.0", "0.10.1", "0.10.2"}
 DEPENDENCIES = {
     "opentelemetry-api": "921398d19e2723a356a4e86442daa8e7cb3d8edd84e97e44f5e34807e9b46c2a",
     "opentelemetry-context": "9ca2a322fbe6736c610086e2fecec8d292daca6fd755bd5670f751bb373c2b70",
@@ -83,6 +89,44 @@ def fetch(directory, relative, expected):
     if sha256(path.read_bytes()).hexdigest() != expected:
         raise ValueError(f"Unexpected local bytes for {path.name}")
     return path
+
+
+def packaged_library(app, module):
+    """The version, build JDK and class digests of one library inside a Spring Boot application JAR."""
+    with ZipFile(app) as archive:
+        name, = [name for name in archive.namelist()
+                 if re.fullmatch(rf"BOOT-INF/lib/{module}-\d[^/]*\.jar", name)]
+        with ZipFile(BytesIO(archive.read(name))) as library:
+            manifest = library.read("META-INF/MANIFEST.MF").decode().splitlines()
+            classes = {entry: sha256(library.read(entry)).hexdigest()
+                       for entry in library.namelist() if entry.endswith(".class")}
+    jdk, = [line for line in manifest if line.startswith("Build-Jdk-Spec: ")]
+    if not classes:
+        raise ValueError(f"{name} in {app} has no classes")
+    return name.removeprefix(f"BOOT-INF/lib/{module}-").removesuffix(".jar"), jdk, classes
+
+
+def compare_apps(release, released_app, candidate_app):
+    """Prove that a mixed-version check runs two different builds, even while both have the same version number.
+
+    Build both with the same JDK. Another compiler changes class files of the same source, which would hide that both
+    applications run the same library.
+    """
+    changed = []
+    for module in MODULES:
+        version, released_jdk, released = packaged_library(released_app, module)
+        if version != release:
+            raise ValueError(f"{released_app} runs {module} {version}, not {release}")
+        _, candidate_jdk, candidate = packaged_library(candidate_app, module)
+        if released_jdk != candidate_jdk:
+            raise ValueError(f"The applications need the same build JDK: {released_jdk}, {candidate_jdk}")
+        changed += sorted(name for name in released.keys() | candidate.keys()
+                          if released.get(name) != candidate.get(name))
+    if not changed:
+        raise ValueError(f"Both applications run the same library classes, so nothing would test {release} "
+                         "against another build")
+    print(f"{candidate_app.name} differs from {released_app.name} in {len(changed)} library classes, "
+          f"including {', '.join(changed[:3])}")
 
 
 def compare_api(output, release, baseline, candidate):
@@ -280,17 +324,26 @@ def compare_performance(args, baseline, candidate):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=["api", "performance"])
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("mode", choices=["api", "apps", "performance"])
+    parser.add_argument("--out", type=Path, help="Evidence directory, required except for the apps check")
     parser.add_argument("--seconds", type=int, default=60)
     parser.add_argument("--rate", type=int, default=120)
     parser.add_argument("--isolated", action="store_true")
     parser.add_argument("--candidate-only", action="store_true")
     parser.add_argument("--release", choices=[RELEASE, *LATER_RELEASES], default=RELEASE,
-                        help="Published baseline for the performance comparison")
+                        help="Published baseline for the performance comparison and the released version for the apps check")
+    parser.add_argument("--released-app", type=Path, help="Spring Boot JAR built from the --release source")
+    parser.add_argument("--candidate-app", type=Path, help="Spring Boot JAR built from this checkout")
     parser.add_argument("--exact", action="store_true")
     parser.add_argument("--require-goal", action="append", choices=GOALS, default=[])
     args = parser.parse_args()
+    if args.mode == "apps":
+        if not (args.released_app and args.candidate_app):
+            parser.error("The apps check requires --released-app and --candidate-app")
+        compare_apps(args.release, args.released_app, args.candidate_app)
+        return 0
+    if not args.out:
+        parser.error("--out is required")
     args.out = args.out.resolve()
     args.out.mkdir(parents=True, exist_ok=True)
     version = ET.parse(ROOT / "pom.xml").findtext("{*}version")
@@ -300,6 +353,9 @@ def main():
     baseline = [fetch(args.out, f"io/github/youdozi/{name}/{args.release}/{name}-{args.release}.jar", digest)
                 for name, digest in releases[args.release].items()]
     candidate = [(ROOT / name / "target" / f"{name}-{version}.jar").resolve(strict=True) for name in MODULES]
+    published = {digest for modules in releases.values() for digest in modules.values()}
+    if any(sha256(jar.read_bytes()).hexdigest() in published for jar in candidate):
+        raise ValueError("A candidate JAR is a published JAR, not a build of this checkout")
     if args.mode == "api":
         compare_api(args.out, RELEASE, baseline, candidate)
         for release, modules in LATER_RELEASES.items():
