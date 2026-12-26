@@ -10,6 +10,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest import mock
 
 
 SCRIPT = Path(__file__).with_name("verify-http.py").resolve()
@@ -140,6 +141,17 @@ class DemoTest(unittest.TestCase):
             with VERIFIER["start"](jar, directory / "jvm.log", runtime=runtime) as process:
                 raise RuntimeError("verification failed")
         self.assertIsNotNone(process.poll())
+
+    def test_target_port_is_free_and_never_assigned_by_the_system(self):
+        assigned = Path("/proc/sys/net/ipv4/ip_local_port_range")
+        first = int(assigned.read_text().split()[0]) if assigned.exists() else 49_152
+        port = VERIFIER["free_target_port"]()
+        self.assertLess(port, first)
+        with socket.socket() as busy:
+            busy.bind(("127.0.0.1", port))
+            free = port - 1 if port > 20_000 else port + 1
+            with mock.patch("random.sample", return_value=[port, free]):
+                self.assertEqual(VERIFIER["free_target_port"](), free)
 
 
 if __name__ == "__main__":
