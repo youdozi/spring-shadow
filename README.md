@@ -1,6 +1,6 @@
 # 14-day trial
 
-Version `0.10.2`. **5 of 14 consecutive days passed.**
+Version `0.10.2`. **6 of 14 consecutive days passed.**
 
 `MISSED` means that no run was recorded for the date. It ends the streak, as `FAIL` and `INCOMPLETE` do.
 
@@ -11,6 +11,7 @@ Version `0.10.2`. **5 of 14 consecutive days passed.**
 | 2026-12-27 | PASS | 3 | 2 | shadow +0.1 (+0.1), source +0.3 (+0.3) | shadow 5/5, source 5/5 | [52048085868](https://github.com/youdozi/spring-shadow/actions/runs/52048085868) |
 | 2026-12-28 | PASS | 4 | 2 | shadow +0.0 (+0.2), source +0.3 (+0.3) | shadow 5/5, source 5/5 | [52213961065](https://github.com/youdozi/spring-shadow/actions/runs/52213961065) |
 | 2026-12-29 | PASS | 5 | 1 | shadow +2.5 (+2.5), source +2.2 (+2.2) | shadow 5/5, source 5/5 | [52437971024](https://github.com/youdozi/spring-shadow/actions/runs/52437971024) |
+| 2026-12-30 | PASS | 6 | 2 | shadow +0.7 (+0.7), source +0.8 (+0.8) | shadow 5/5, source 5/5 | [52667802298](https://github.com/youdozi/spring-shadow/actions/runs/52667802298) |
 
 ## Comparisons
 
@@ -38,5 +39,9 @@ Recorded only. They do not decide a day.
 | 2026-12-29 | LOCAL | rollback | 15.587% | 0.0% | - | 27050 / 0 | 0 |
 | 2026-12-29 | REMOTE | tested | 83.867% | 0.0% | - | 193600 / 0 | 0 |
 | 2026-12-29 | REMOTE | rollback | 5.427% | 0.002% | 0.0% | 4510 / 0 | 0 |
+| 2026-12-30 | LOCAL | tested | 99.196% | 0.0% | - | 605460 / 5132 | 0 |
+| 2026-12-30 | LOCAL | rollback | 99.212% | 0.0% | - | 217945 / 1869 | 0 |
+| 2026-12-30 | REMOTE | tested | 99.05% | 0.0% | - | 301768 / 3088 | 0 |
+| 2026-12-30 | REMOTE | rollback | 45.391% | 42.909% | 18.2% | 49775 / 515 | 0 |
 
 In REMOTE, `not started` means that the source did not begin to send. Whether the candidate of the target ran is unknown.
